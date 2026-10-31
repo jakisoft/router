@@ -31,7 +31,7 @@ function cleanTurns(raw) {
 function cleanEntry(raw) {
   if (!raw || typeof raw !== "object") return null;
   const base = {
-    position: raw.position === "prepend" ? "prepend" : "append",
+    position: raw.position === "append" ? "append" : raw.mode === "append" ? "append" : "prepend",
     enabled: raw.enabled !== false,
     updatedAt: raw.updatedAt || null,
     templateName: typeof raw.templateName === "string" && raw.templateName.trim() ? raw.templateName.trim().slice(0, 100) : null,
@@ -41,7 +41,7 @@ function cleanEntry(raw) {
     if (!turns.length) return null;
     return { ...base, mode: "chat", turns };
   }
-  const content = typeof raw.content === "string" ? raw.content : typeof raw.text === "string" ? raw.text : "";
+  const content = typeof raw.content === "string" ? raw.content : typeof raw.text === "string" ? raw.text : typeof raw.prompt === "string" ? raw.prompt : "";
   if (!content.trim()) return null;
   return { ...base, mode: "single", content };
 }
