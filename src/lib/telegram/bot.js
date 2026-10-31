@@ -32,18 +32,30 @@ export function parseClientInfo(uaString) {
 
 export function extractRealIp(request) {
   try {
-    const r9 = request?.headers?.get?.("x-9r-real-ip");
-    if (r9 && r9.trim()) return r9.trim();
+    const isInternal = (s) => {
+      if (!s) return true;
+      const c = String(s).replace(/^::ffff:/, "").trim();
+      return c === "127.0.0.1" || c === "::1" || c === "localhost" ||
+             c.startsWith("10.") || c.startsWith("172.") || c.startsWith("192.168.");
+    };
+
     const cf = request?.headers?.get?.("cf-connecting-ip");
-    if (cf && cf.trim()) return cf.trim();
+    if (cf && cf.trim() && !isInternal(cf)) return cf.trim();
+
     const real = request?.headers?.get?.("x-real-ip");
-    if (real && real.trim() && !real.startsWith("127.")) return real.trim();
+    if (real && real.trim() && !isInternal(real)) return real.trim();
+
     const fwd = request?.headers?.get?.("x-forwarded-for");
     if (fwd && fwd.trim()) {
-      const parts = fwd.split(",").map((s) => s.trim()).filter((s) => s && !s.startsWith("127.") && s !== "::1");
+      const parts = fwd.split(",").map((s) => s.trim()).filter((s) => s && !isInternal(s));
       if (parts.length > 0) return parts[0];
     }
+
+    const r9 = request?.headers?.get?.("x-9r-real-ip");
+    if (r9 && r9.trim() && !isInternal(r9)) return r9.trim();
+
     if (real && real.trim()) return real.trim();
+    if (r9 && r9.trim()) return r9.trim();
     if (fwd && fwd.trim()) return fwd.split(",")[0].trim();
   } catch {}
   return "127.0.0.1";

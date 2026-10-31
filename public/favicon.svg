@@ -1,11 +1,41 @@
-<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="32" height="32" rx="6" fill="url(#gradient)"/>
-  <text x="16" y="24" font-family="system-ui, -apple-system, sans-serif" font-size="20" font-weight="700" fill="white" text-anchor="middle">9</text>
-  <defs>
-    <linearGradient id="gradient" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#f97815"/>
-      <stop offset="1" stop-color="#c2590a"/>
-    </linearGradient>
-  </defs>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" shape-rendering="crispEdges">
+  <!-- Pixel Dark Chassis -->
+  <rect x="3" y="3" width="26" height="26" rx="4" fill="#0B0F19"/>
+  <rect x="4" y="4" width="24" height="24" fill="#111827"/>
+  
+  <!-- Pixel Antennas -->
+  <rect x="7" y="1" width="2" height="4" fill="#374151"/>
+  <rect x="7" y="0" width="2" height="1" fill="#10B981"/>
+  <rect x="23" y="1" width="2" height="4" fill="#374151"/>
+  <rect x="23" y="0" width="2" height="1" fill="#00F0FF"/>
 
+  <!-- Pixel 9 Glyph -->
+  <!-- Top Bar -->
+  <rect x="9" y="8" width="13" height="3" fill="#FFB340"/>
+  <rect x="10" y="9" width="12" height="2" fill="#FF6B00"/>
+  
+  <!-- Left Pillar of loop -->
+  <rect x="9" y="11" width="3" height="5" fill="#FFB340"/>
+  <rect x="10" y="11" width="2" height="5" fill="#FF6B00"/>
+  
+  <!-- Right Pillar of loop & vertical stem -->
+  <rect x="19" y="11" width="3" height="11" fill="#FF6B00"/>
+  <rect x="21" y="11" width="1" height="11" fill="#C2410C"/>
+  
+  <!-- Middle Crossbar of 9 -->
+  <rect x="9" y="15" width="13" height="3" fill="#FF6B00"/>
+  <rect x="10" y="15" width="11" height="2" fill="#FFB340"/>
+  
+  <!-- Bottom Tail of 9 -->
+  <rect x="10" y="20" width="12" height="3" fill="#FF6B00"/>
+  <rect x="10" y="21" width="11" height="2" fill="#C2410C"/>
+
+  <!-- Status Pixel LEDs -->
+  <rect x="6" y="25" width="2" height="2" fill="#10B981"/>
+  <rect x="10" y="25" width="2" height="2" fill="#00F0FF"/>
+  <rect x="14" y="25" width="2" height="2" fill="#F59E0B"/>
+  
+  <!-- Decorative Grid Dots -->
+  <rect x="24" y="25" width="1" height="1" fill="#374151"/>
+  <rect x="26" y="25" width="1" height="1" fill="#374151"/>
+</svg>

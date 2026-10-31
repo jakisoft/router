@@ -184,12 +184,15 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-start bg-bg relative overflow-hidden px-8 md:px-20 lg:px-28">
+    <div className="min-h-screen flex items-center justify-center lg:justify-start bg-bg relative overflow-y-auto px-6 sm:px-12 md:px-16 lg:pl-28 xl:pl-36 2xl:pl-48 py-10 sm:py-16">
       <div className="landing-grid absolute inset-0 pointer-events-none opacity-40" aria-hidden="true" />
       <div className="relative z-10 w-full max-w-sm text-left">
-        <div className="mb-8">
-          <div className="inline-block px-2.5 py-1 mb-3 rounded text-[11px] font-semibold tracking-wider uppercase bg-primary/10 text-primary border border-primary/20">
-            Gateway
+        <div className="mb-7">
+          <div className="flex items-center gap-2.5 mb-2.5">
+            <img src="/favicon.svg" alt="9Router Icon" className="w-6 h-6 rounded-md shadow-sm" />
+            <span className="px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider uppercase bg-primary/10 text-primary border border-primary/20">
+              Gateway
+            </span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-text">9Router</h1>
           <p className="text-xs text-text-muted mt-1">
@@ -197,7 +200,7 @@ export default function LoginPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-border/70 bg-card/60 backdrop-blur-md p-6 shadow-sm">
+        <div className="rounded-2xl border border-border/80 bg-card/70 backdrop-blur-xl p-7 shadow-xl shadow-black/5">
           {mustChange ? (
             <form onSubmit={handleSetNewPassword} className="flex flex-col gap-4">
               <p className="text-xs text-amber-500">

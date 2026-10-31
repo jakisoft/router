@@ -47,17 +47,33 @@ http.createServer = (...args) => {
     const socketIp = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : "";
     const xff = req.headers["x-forwarded-for"];
     const xRealIp = req.headers["x-real-ip"];
-    const viaProxy = !!(xff || xRealIp);
-    const isLoopbackProxy = socketIp === "127.0.0.1" || socketIp === "::1" || socketIp === "::ffff:127.0.0.1";
-    const proxyIp = xRealIp || (xff ? String(xff).split(",")[0].trim() : "");
-    const ip = isLoopbackProxy && proxyIp ? proxyIp : socketIp;
-    delete req.headers["x-9r-real-ip"];
-    delete req.headers["x-forwarded-for"];
-    delete req.headers["x-9r-via-proxy"];
-    delete req.headers["x-9r-peer-token"];
-    req.headers["x-9r-real-ip"] = ip;
+    const cfIp = req.headers["cf-connecting-ip"];
+
+    const isInternal = (val) => {
+      if (!val) return true;
+      const clean = String(val).replace(/^::ffff:/, "").trim();
+      return clean === "127.0.0.1" || clean === "::1" || clean === "localhost" ||
+             clean.startsWith("10.") || clean.startsWith("172.") || clean.startsWith("192.168.");
+    };
+
+    let realClientIp = "";
+    if (cfIp && !isInternal(cfIp)) {
+      realClientIp = String(cfIp).trim();
+    } else if (xRealIp && !isInternal(xRealIp)) {
+      realClientIp = String(xRealIp).trim();
+    } else if (xff) {
+      const parts = String(xff).split(",").map((s) => s.trim()).filter((s) => s && !isInternal(s));
+      if (parts.length > 0) realClientIp = parts[0];
+    }
+
+    if (!realClientIp) {
+      realClientIp = (xRealIp && String(xRealIp).trim()) || (xff ? String(xff).split(",")[0].trim() : "") || socketIp || "127.0.0.1";
+    }
+
+    req.headers["x-9r-real-ip"] = realClientIp;
+    req.headers["x-real-ip"] = realClientIp;
     req.headers["x-9r-peer-token"] = PEER_TOKEN;
-    if (viaProxy) req.headers["x-9r-via-proxy"] = "1";
+    if (xff || xRealIp || cfIp) req.headers["x-9r-via-proxy"] = "1";
     return handler(req, res);
   };
   const server = origCreate(...rest, wrapped);
