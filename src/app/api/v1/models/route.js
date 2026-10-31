@@ -358,11 +358,11 @@ export async function buildModelsList(kindFilter, options = {}) {
         for (const [name, entry] of Object.entries(variants)) {
             if (combosByName.has(name))
                 continue;
-            if (typeof entry?.model !== "string" || !entry.model.includes("/"))
+            if (typeof entry?.model !== "string" || !entry.model)
                 continue;
             const slash = entry.model.indexOf("/");
-            const alias = entry.model.slice(0, slash);
-            const modelId = entry.model.slice(slash + 1);
+            const alias = slash !== -1 ? entry.model.slice(0, slash) : "custom";
+            const modelId = slash !== -1 ? entry.model.slice(slash + 1) : entry.model;
             let capabilities;
             try {
                 capabilities = getCapabilitiesForModel(alias, modelId) || undefined;
