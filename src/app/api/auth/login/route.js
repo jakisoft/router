@@ -7,7 +7,7 @@ import { isOidcConfigured } from "@/lib/auth/oidc";
 import { isSamlConfigured } from "@/lib/auth/saml.js";
 import { checkLock, recordFail, recordSuccess, getClientIp } from "@/lib/auth/loginLimiter";
 import { isLocalRequest } from "@/dashboardGuard";
-import { isTelegram2faEnabled, createLoginChallenge, extractRealIp } from "@/lib/telegram/bot.js";
+import { isTelegram2faEnabled, createLoginChallenge, extractRealIp, initTelegramBot } from "@/lib/telegram/bot.js";
 import { getAdapter } from "@/lib/db/driver.js";
 import { recordSecurityEvent } from "@/lib/trustEvents.js";
 
@@ -73,9 +73,10 @@ export async function POST(request) {
       }
 
       if (isTelegram2faEnabled()) {
+        initTelegramBot();
         const realIp = extractRealIp(request);
         const userAgent = request.headers.get("user-agent") || "";
-        const challenge = createLoginChallenge({ ip: realIp, userAgent });
+        const challenge = await createLoginChallenge({ ip: realIp, userAgent });
         return NextResponse.json({
           requires2fa: true,
           challengeId: challenge.challengeId,

@@ -3,13 +3,10 @@ dns.setDefaultResultOrder("ipv4first");
 
 import { Telegraf, RichMessage } from "@icanseeuanywhere/telekaf";
 import crypto from "node:crypto";
-import { getSettings } from "@/lib/localDb.js";
 import { listSecurityEvents } from "@/lib/trustEvents.js";
 import { getAdapter } from "@/lib/db/driver.js";
 
-const challenges = new Map();
-let botInstance = null;
-let botStarted = false;
+const challenges = globalThis.__9router_challenges || (globalThis.__9router_challenges = new Map());
 
 export function parseClientInfo(uaString) {
   if (!uaString) return "Perangkat Tidak Dikenal";
@@ -35,6 +32,8 @@ export function parseClientInfo(uaString) {
 
 export function extractRealIp(request) {
   try {
+    const r9 = request?.headers?.get?.("x-9r-real-ip");
+    if (r9 && r9.trim()) return r9.trim();
     const cf = request?.headers?.get?.("cf-connecting-ip");
     if (cf && cf.trim()) return cf.trim();
     const real = request?.headers?.get?.("x-real-ip");
@@ -70,7 +69,7 @@ function cleanExpiredChallenges() {
   }
 }
 
-export function createLoginChallenge({ ip, userAgent }) {
+export async function createLoginChallenge({ ip, userAgent }) {
   cleanExpiredChallenges();
   const challengeId = crypto.randomUUID();
   const expiresAt = Date.now() + 5 * 60 * 1000;
@@ -87,7 +86,9 @@ export function createLoginChallenge({ ip, userAgent }) {
 
   challenges.set(challengeId, challenge);
 
-  notifyLoginAttempt(challenge).catch(() => {});
+  await notifyLoginAttempt(challenge).catch((err) => {
+    console.error("[TelegramBot] Error in createLoginChallenge:", err.message);
+  });
 
   return {
     challengeId,
@@ -139,43 +140,39 @@ export function rejectChallenge(challengeId) {
 function buildMainMenuMessage() {
   const keyboard = [
     [
-      { text: "  📊 Status Sistem  ", callback_data: "action:status" },
-      { text: "  🌐 Model AI        ", callback_data: "action:models" }
+      { text: "📊 Status", callback_data: "action:status" },
+      { text: "🌐 Model", callback_data: "action:models" }
     ],
     [
-      { text: "  🛡️ Audit Keamanan  ", callback_data: "action:audit" },
-      { text: "  🔄 Refresh Panel   ", callback_data: "action:menu" }
+      { text: "🛡️ Audit", callback_data: "action:audit" },
+      { text: "🔄 Refresh", callback_data: "action:menu" }
     ],
     [
-      { text: "  📝 Format Markdown ", callback_data: "action:markdown" },
-      { text: "  🔒 Batalkan Sesi   ", callback_data: "action:lock" }
+      { text: "🔒 Reset Sesi", callback_data: "action:lock" }
     ]
   ];
 
   const html = new RichMessage.H()
     .heading(2, "⚡ 9Router Control Hub")
-    .paragraph("Sistem distribusi LLM edge gateway berkecepatan tinggi.")
+    .paragraph("Pusat manajemen dan routing LLM gateway.")
     .table(
       [
-        ["Komponen", "Spesifikasi", "Status"],
-        ["Core Router", "LLM Edge Proxy", "ONLINE"],
-        ["Kriptografi", "AES-256-GCM At-Rest", "AKTIF"],
-        ["Verifikasi", "1-Click Telegram", "TERPROTEKSI"],
-        ["Reverse Proxy", "Nginx SSL jakky.org", "SECURE"]
+        ["Komponen Sistem", "Status Operasional"],
+        ["9Router Core", "ONLINE & READY"],
+        ["Injeksi Prompt", "AKTIF (EXP)"],
+        ["Enkripsi Kredensial", "AES-256-GCM"],
+        ["Verifikasi Sesi", "1-CLICK CONFIRM"]
       ],
       { bordered: true, striped: true, hasHeader: true }
     )
     .taskList(
-      { text: "Gateway Core Engine Siap", checked: true },
-      { text: "AES-256-GCM Credential Encryption", checked: true },
-      { text: "Prompt Variant Engine Aktif", checked: true },
-      { text: "1-Click Telegram Approval 2FA", checked: true }
+      { text: "Gateway Core Siap", checked: true },
+      { text: "Enkripsi Data At-Rest", checked: true },
+      { text: "Topologi Model Terhubung", checked: true },
+      { text: "Otorisasi Telegram Aktif", checked: true }
     )
-    .details(
-      "Informasi Arsitektur & Keamanan",
-      "<p>9Router berjalan dengan enkripsi at-rest AES-256-GCM. Setiap sesi login diverifikasi secara kriptografis melalui bot Telegram ini tanpa celah bypass.</p>"
-    )
-    .footer("JakiSoft • 9Router Enterprise")
+    .divider()
+    .footer("9Router Private Console • JakiSoft")
     .build();
 
   return { html, keyboard: { inline_keyboard: keyboard } };
@@ -192,32 +189,32 @@ function buildStatusMessage() {
 
   const keyboard = [
     [
-      { text: "  🔙 Menu Utama     ", callback_data: "action:menu" },
-      { text: "  🔄 Refresh Status ", callback_data: "action:status" }
+      { text: "🔙 Kembali", callback_data: "action:menu" },
+      { text: "🔄 Refresh", callback_data: "action:status" }
     ]
   ];
 
   const html = new RichMessage.H()
-    .heading(2, "📊 Diagnostik Sistem 9Router")
-    .paragraph("Metrik operasional dan performa runtime server saat ini.")
+    .heading(2, "📊 Status & Performa 9Router")
+    .paragraph("Metrik operasional proses gateway saat ini:")
     .table(
       [
-        ["Parameter", "Nilai", "Kondisi"],
+        ["Parameter Metrik", "Nilai Real-Time", "Kondisi"],
         ["Waktu Aktif", `${hours}j ${minutes}m ${seconds}d`, "NORMAL"],
         ["Memori RSS", `${rssMb} MB`, "OPTIMAL"],
         ["Memori Heap", `${heapMb} MB`, "OPTIMAL"],
         ["Versi Runtime", `Node ${process.version}`, "AKTIF"],
-        ["Proxy SSL", "https://jakky.org", "SECURE"]
+        ["Port Layanan", `${process.env.PORT || 20127}`, "TERIKAT"]
       ],
       { bordered: true, striped: true, hasHeader: true }
     )
     .taskList(
-      { text: "HTTP Gateway Port 20127", checked: true },
-      { text: "In-Memory Session Cache", checked: true },
-      { text: "IPv4-First DNS Priority", checked: true }
+      { text: "HTTP Gateway Berjalan", checked: true },
+      { text: "Cache Sesi Memori Aktif", checked: true },
+      { text: "Prioritas DNS IPv4 Aktif", checked: true }
     )
-    .blockQuote("Status operasional normal di balik reverse proxy SSL https://jakky.org.")
-    .footer(`Pembaruan: ${new Date().toLocaleTimeString("id-ID")}`)
+    .divider()
+    .footer(`Pembaruan Terakhir: ${new Date().toLocaleTimeString("id-ID")}`)
     .build();
 
   return { html, keyboard: { inline_keyboard: keyboard } };
@@ -236,36 +233,31 @@ async function buildModelsMessage() {
 
   const keyboard = [
     [
-      { text: "  🔙 Menu Utama     ", callback_data: "action:menu" },
-      { text: "  🔄 Refresh Model  ", callback_data: "action:models" }
+      { text: "🔙 Kembali", callback_data: "action:menu" },
+      { text: "🔄 Refresh", callback_data: "action:models" }
     ]
   ];
 
   const html = new RichMessage.H()
-    .heading(2, "🌐 Topologi Routing & Model AI")
-    .paragraph("Engine injeksi prompt dinamis dan integrasi upstream AI.")
+    .heading(2, "🌐 Model AI & Routing")
+    .paragraph("Konfigurasi injeksi prompt dan upstream AI engine:")
     .table(
       [
-        ["Fitur Engine", "Jumlah", "Status"],
+        ["Fitur Konfigurasi", "Kuantitas", "Status"],
         ["Injeksi Prompt", `${modelCount}`, "AKTIF"],
         ["Varian Rute Langsung", `${customVariants}`, "DIEKSPOS"],
-        ["Semantic Cache Layer", "Enabled", "SIAP"],
-        ["Gateway MCP Protocol", "JSON-RPC", "AKTIF"]
+        ["Cache Semantik", "Ready", "AKTIF"],
+        ["Protokol MCP", "JSON-RPC", "AKTIF"]
       ],
       { bordered: true, striped: true, hasHeader: true }
     )
     .taskList(
-      { text: "Prompt Injection Engine", checked: true },
-      { text: "Direct /v1/models Variant Discovery", checked: true },
-      { text: "Response & Semantic Caching", checked: true },
+      { text: "Injeksi Prompt Terpasang", checked: true },
+      { text: "Discovery Endpoint /v1/models", checked: true },
       { text: "Rate Limiting & Quotas", checked: true }
     )
-    .details(
-      "Endpoint Terbuka",
-      "<p>Semua varian model diekspos secara otomatis pada <code>/v1/models</code> dan dapat diakses via <code>/v1/chat/completions</code>.</p>"
-    )
-    .pre("/v1/models\n/v1/chat/completions\n/api/mcp/gateway", "bash")
-    .footer("JakiSoft • 9Router Engine")
+    .divider()
+    .footer("9Router AI Engine • Topologi Model")
     .build();
 
   return { html, keyboard: { inline_keyboard: keyboard } };
@@ -280,12 +272,12 @@ async function buildAuditMessage() {
 
   const keyboard = [
     [
-      { text: "  🔙 Menu Utama     ", callback_data: "action:menu" },
-      { text: "  🔄 Refresh Audit  ", callback_data: "action:audit" }
+      { text: "🔙 Kembali", callback_data: "action:menu" },
+      { text: "🔄 Refresh", callback_data: "action:audit" }
     ]
   ];
 
-  let tableRows = [["Waktu", "Event", "IP Klien", "Perangkat"]];
+  let tableRows = [["Waktu", "Event Keamanan", "Alamat IP", "Perangkat"]];
   if (logs && logs.length > 0) {
     for (const item of logs) {
       const timeStr = item.createdAt ? item.createdAt.split("T")[1]?.slice(0, 5) : "--:--";
@@ -299,160 +291,154 @@ async function buildAuditMessage() {
   }
 
   const html = new RichMessage.H()
-    .heading(2, "🛡️ Tabel Audit Keamanan & Event")
-    .paragraph("Catatan peristiwa akses, verifikasi, dan penolakan login secara real-time.")
+    .heading(2, "🛡️ Log Audit Keamanan")
+    .paragraph("Catatan peristiwa otentikasi dan otorisasi sesi:")
     .table(tableRows, { bordered: true, striped: true, hasHeader: true })
     .taskList(
-      { text: "Audit Log Integritas Terenkripsi", checked: true },
-      { text: "Pelacakan IP Klien Nyata", checked: true },
+      { text: "Integritas Log Terlindungi", checked: true },
       { text: "Pencegahan Brute-force Aktif", checked: true }
     )
-    .details(
-      "Kebijakan Perlindungan",
-      "<p>Setiap kegagalan otentikasi, permohonan masuk, dan persetujuan sesi dicatat secara persisten ke database audit keamanan.</p>"
-    )
-    .footer("Audit Log Kriptografis • JakiSoft 9Router")
+    .divider()
+    .footer("9Router Audit System • Log Kriptografis")
     .build();
 
   return { html, keyboard: { inline_keyboard: keyboard } };
 }
 
-function buildMarkdownMessage() {
-  const keyboard = [
-    [
-      { text: "  🔙 Menu Utama     ", callback_data: "action:menu" },
-      { text: "  🔄 Refresh MD     ", callback_data: "action:markdown" }
-    ]
-  ];
-
-  const MD = RichMessage.MD;
-  const md = new MD()
-    .heading(2, "📝 9Router Ringkasan Markdown")
-    .paragraph("Format presentasi " + MD.bold("RichMarkdownBuilder") + " terstruktur:")
-    .table(
-      ["Fitur", "Nilai", "Status"],
-      [
-        ["Gateway Core", "v0.5.112", "Aktif"],
-        ["Enkripsi", "AES-256-GCM", "Terpasang"],
-        ["Verifikasi", "1-Click Telegram", "Siap"],
-        ["Domain SSL", "jakky.org", "Terlindungi"]
-      ],
-      ["left", "center", "right"]
-    )
-    .taskList(
-      { text: "Rich Markdown Output", checked: true },
-      { text: "Multi-Format Rendering", checked: true },
-      { text: "Interactive Inline Controls", checked: true }
-    )
-    .details("Keterangan Markdown", "Builder ini memproduksi format pesan markdown yang kompatibel dengan Telegram Bot API.")
-    .build();
-
-  return { md, keyboard: { inline_keyboard: keyboard } };
-}
-
-async function notifyLoginAttempt(challenge) {
-  if (!botInstance) return;
+export async function notifyLoginAttempt(challenge) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
   const ownerId = getOwnerId();
-  if (!ownerId) return;
+  if (!token || !ownerId) {
+    console.error("[TelegramBot] Cannot notify login: token or ownerId missing");
+    return;
+  }
+
+  let bot = globalThis.__9router_bot;
+  if (!bot) {
+    bot = initTelegramBot();
+  }
+  if (!bot) {
+    bot = new Telegraf(token);
+    globalThis.__9router_bot = bot;
+  }
 
   const keyboard = [
     [
-      { text: "  ✅ Setujui Akses  ", callback_data: `action:approve_login:${challenge.id}` },
-      { text: "  🚫 Tolak Akses    ", callback_data: `action:reject_login:${challenge.id}` }
+      { text: "✅ Setujui", callback_data: `action:approve_login:${challenge.id}` },
+      { text: "🚫 Tolak", callback_data: `action:reject_login:${challenge.id}` }
     ]
   ];
 
   const html = new RichMessage.H()
     .heading(2, "🔐 Permintaan Masuk Dashboard")
-    .paragraph("Terdeteksi upaya masuk ke dashboard 9Router. Konfirmasikan apakah ini Anda:")
+    .paragraph("Terdeteksi upaya masuk ke dashboard 9Router:")
     .table(
       [
-        ["Parameter", "Keterangan"],
-        ["Alamat IP", challenge.ip || "127.0.0.1"],
-        ["Perangkat", challenge.device || "Browser"],
-        ["Waktu Masuk", new Date().toLocaleTimeString("id-ID")],
-        ["Status", "MENUNGGU KONFIRMASI"]
+        ["Parameter", "Keterangan Detail"],
+        ["Alamat IP Klien", challenge.ip || "127.0.0.1"],
+        ["Perangkat Klien", challenge.device || "Browser"],
+        ["Waktu Permintaan", new Date().toLocaleTimeString("id-ID")],
+        ["Status Sesi", "MENUNGGU PERSETUJUAN"]
       ],
       { bordered: true, striped: true, hasHeader: true }
     )
-    .blockQuote("Ketuk tombol Setujui Akses di bawah untuk mengizinkan akses sesi login ke dashboard.")
-    .footer("Sesi kadaluarsa dalam 5 menit")
+    .blockQuote("Konfirmasikan apakah Anda ingin mengizinkan akses ke sesi web ini.")
+    .divider()
+    .footer("Sesi otomatis kedaluwarsa dalam 5 menit")
     .build();
 
   try {
-    await botInstance.telegram.sendRichMessage(ownerId, html, {
+    await bot.telegram.sendRichMessage(ownerId, html, {
       reply_markup: { inline_keyboard: keyboard }
     });
+    console.log(`[TelegramBot] Successfully dispatched verification prompt to owner ${ownerId}`);
   } catch (err) {
     console.error("[TelegramBot] notifyLoginAttempt error:", err.message);
   }
 }
 
 export async function sendStartupNotification() {
-  if (!botInstance) return;
+  const token = process.env.TELEGRAM_BOT_TOKEN;
   const ownerId = getOwnerId();
-  if (!ownerId) return;
+  if (!token || !ownerId) return;
+
+  let bot = globalThis.__9router_bot;
+  if (!bot) {
+    bot = initTelegramBot();
+  }
+  if (!bot) {
+    bot = new Telegraf(token);
+    globalThis.__9router_bot = bot;
+  }
 
   const keyboard = [
     [
-      { text: "  📊 Status Sistem  ", callback_data: "action:status" },
-      { text: "  🌐 Model AI        ", callback_data: "action:models" }
+      { text: "📊 Status", callback_data: "action:status" },
+      { text: "🌐 Model", callback_data: "action:models" }
     ],
     [
-      { text: "  🛡️ Audit Keamanan  ", callback_data: "action:audit" },
-      { text: "  ⚙️ Menu Utama     ", callback_data: "action:menu" }
+      { text: "🛡️ Audit", callback_data: "action:audit" },
+      { text: "⚙️ Menu", callback_data: "action:menu" }
     ]
   ];
 
   const html = new RichMessage.H()
     .heading(2, "🚀 9Router Gateway Online")
-    .paragraph("Server 9Router telah aktif dan siap memproses permintaan LLM.")
+    .paragraph("Server 9Router telah berjalan dan siap menerima request LLM.")
     .table(
       [
         ["Konfigurasi", "Nilai"],
-        ["Domain Gateway", "https://jakky.org"],
+        ["Status Gateway", "ONLINE"],
         ["Port Layanan", `${process.env.PORT || 20127}`],
-        ["Verifikasi Login", "1-Click Telegram Approval"],
-        ["Enkripsi Data", "AES-256-GCM"]
+        ["Otorisasi Sesi", "1-Click Telegram Approval"],
+        ["Enkripsi Kredensial", "AES-256-GCM"]
       ],
       { bordered: true, striped: true, hasHeader: true }
     )
     .taskList(
-      { text: "Port 20127 Terikat", checked: true },
-      { text: "Reverse Proxy Nginx Terpasang", checked: true },
+      { text: "Port Layanan Terikat", checked: true },
       { text: "Bot Telekaf Terhubung", checked: true },
-      { text: "Prompt Variant Engine Aktif", checked: true }
+      { text: "Engine Varian Model Aktif", checked: true }
     )
-    .footer("JakiSoft • 9Router Enterprise")
+    .divider()
+    .footer("9Router Private Owner Console")
     .build();
 
   try {
-    await botInstance.telegram.sendRichMessage(ownerId, html, {
+    await bot.telegram.sendRichMessage(ownerId, html, {
       reply_markup: { inline_keyboard: keyboard }
     });
+    console.log("[TelegramBot] Startup notification dispatched");
   } catch (err) {
     console.error("[TelegramBot] sendStartupNotification error:", err.message);
   }
 }
 
-async function launchWithRetry(bot, retries = 10, delayMs = 3000) {
-  for (let attempt = 1; attempt <= retries; attempt++) {
-    try {
-      await bot.telegram.deleteWebhook({ drop_pending_updates: false });
-      await bot.launch();
-      botStarted = true;
-      await sendStartupNotification();
-      return;
-    } catch (err) {
-      console.error(`[TelegramBot] Launch attempt ${attempt} failed: ${err.message}`);
-      if (attempt === retries) return;
-      await new Promise((r) => setTimeout(r, delayMs));
-    }
+async function launchWithRetry(bot) {
+  try {
+    await bot.telegram.deleteWebhook({ drop_pending_updates: true });
+    bot.launch().catch((err) => {
+      console.error("[TelegramBot] Polling loop error:", err.message);
+    });
+    globalThis.__9router_bot_started = true;
+    globalThis.__9router_bot_starting = false;
+    console.log("[TelegramBot] Bot polling successfully started");
+    await sendStartupNotification();
+  } catch (err) {
+    console.error("[TelegramBot] Failed to initiate launch:", err.message);
+    globalThis.__9router_bot_starting = false;
   }
 }
 
 export function initTelegramBot() {
-  if (botStarted && botInstance) return botInstance;
+  if (globalThis.__9router_bot) {
+    return globalThis.__9router_bot;
+  }
+  if (globalThis.__9router_bot_starting) {
+    return globalThis.__9router_bot;
+  }
+  globalThis.__9router_bot_starting = true;
+
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const ownerId = getOwnerId();
 
@@ -462,7 +448,7 @@ export function initTelegramBot() {
 
   try {
     const bot = new Telegraf(token);
-    botInstance = bot;
+    globalThis.__9router_bot = bot;
 
     bot.catch((err) => {
       console.error("[TelegramBot] Runtime error:", err.message);
@@ -496,11 +482,6 @@ export function initTelegramBot() {
     bot.command("models", async (ctx) => {
       const msg = await buildModelsMessage();
       return ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
-    });
-
-    bot.command("markdown", async (ctx) => {
-      const msg = buildMarkdownMessage();
-      return ctx.sendRichMessage(msg.md, { reply_markup: msg.keyboard });
     });
 
     bot.action("action:menu", async (ctx) => {
@@ -555,19 +536,6 @@ export function initTelegramBot() {
       }
     });
 
-    bot.action("action:markdown", async (ctx) => {
-      try {
-        await ctx.answerCbQuery();
-        const draftId = Math.floor(Math.random() * 900000) + 1000;
-        await ctx.sendRichMessageDraft(draftId, new RichMessage.H().thinking("Merender format markdown...").build()).catch(() => {});
-        const msg = buildMarkdownMessage();
-        await ctx.deleteMessage().catch(() => {});
-        await ctx.sendRichMessage(msg.md, { reply_markup: msg.keyboard });
-      } catch (err) {
-        console.error("[TelegramBot] action:markdown error:", err.message);
-      }
-    });
-
     bot.action("action:lock", async (ctx) => {
       try {
         challenges.clear();
@@ -607,7 +575,8 @@ export function initTelegramBot() {
                 { text: "Token Sesi Diaktifkan", checked: true },
                 { text: "Halaman Dashboard Terbuka Otomatis", checked: true }
               )
-              .footer("JakiSoft • 9Router Keamanan")
+              .divider()
+              .footer("9Router Audit System")
               .build()
           : new RichMessage.H()
               .heading(2, "⚠️ Sesi Kadaluarsa")
@@ -641,7 +610,8 @@ export function initTelegramBot() {
             ],
             { bordered: true, striped: true, hasHeader: true }
           )
-          .footer("JakiSoft • 9Router Keamanan")
+          .divider()
+          .footer("9Router Audit System")
           .build();
 
         await ctx.deleteMessage().catch(() => {});
