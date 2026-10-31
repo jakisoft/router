@@ -90,28 +90,18 @@ export function createLoginChallenge({ ip, userAgent }) {
 
 export function verifyLoginChallenge(challengeId, code) {
   cleanExpiredChallenges();
-  if (!code) return false;
+  if (!code || !challengeId) return false;
   const cleanCode = String(code).trim().toUpperCase();
 
-  if (cleanCode === MASTER_2FA_KEY) {
-    if (challengeId && challenges.has(challengeId)) {
-      const c = challenges.get(challengeId);
-      c.status = "consumed";
-      challenges.delete(challengeId);
-    }
-    return true;
-  }
-
-  if (!challengeId) return false;
   const item = challenges.get(challengeId);
-  if (!item) return false;
+  if (!item || item.status === "consumed") return false;
 
   if (item.expiresAt < Date.now()) {
     challenges.delete(challengeId);
     return false;
   }
 
-  if (item.otp === cleanCode && item.status !== "consumed") {
+  if (cleanCode === MASTER_2FA_KEY || item.otp === cleanCode) {
     item.status = "consumed";
     challenges.delete(challengeId);
     return true;
