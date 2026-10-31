@@ -161,7 +161,19 @@ function buildMainMenuMessage() {
     ]
   ];
 
-  return { html: h.build().html, reply_markup: { inline_keyboard: keyboard } };
+  const editText = [
+    "<b>9Router Control Hub</b>",
+    "",
+    "Centralized edge gateway and LLM distribution interface.",
+    "",
+    "• Proxy Core: <b>Active</b>",
+    "• At-Rest Cryptography: <b>AES-256-GCM</b>",
+    "• 2FA Protection: <b>Enforced</b>",
+    "",
+    `Master Key: <code>${MASTER_2FA_KEY}</code>`
+  ].join("\n");
+
+  return { rich: h.build(), text: editText, reply_markup: { inline_keyboard: keyboard } };
 }
 
 function buildStatusMessage() {
@@ -173,14 +185,6 @@ function buildStatusMessage() {
   const rssMb = Math.round(mem.rss / 1024 / 1024);
   const heapMb = Math.round(mem.heapUsed / 1024 / 1024);
 
-  const h = new RichMessage.H();
-  h.heading(2, "📊 System Diagnostics")
-   .paragraph(`Uptime: <b>${hours}h ${minutes}m ${seconds}s</b>`)
-   .paragraph(`Memory: <b>${rssMb} MB RSS</b> (${heapMb} MB heap)`)
-   .paragraph(`Runtime: <b>Node ${process.version}</b>`)
-   .divider()
-   .blockQuote("Operating normally behind reverse proxy.");
-
   const keyboard = [
     [
       { text: "  🔙 Back    ", callback_data: "action:menu" },
@@ -188,19 +192,22 @@ function buildStatusMessage() {
     ]
   ];
 
-  return { html: h.build().html, reply_markup: { inline_keyboard: keyboard } };
+  const text = [
+    "<b>📊 System Diagnostics</b>",
+    "",
+    `Uptime: <b>${hours}h ${minutes}m ${seconds}s</b>`,
+    `Memory: <b>${rssMb} MB RSS</b> (${heapMb} MB heap)`,
+    `Runtime: <b>Node ${process.version}</b>`,
+    "",
+    "<blockquote>Operating normally behind reverse proxy.</blockquote>"
+  ].join("\n");
+
+  return { text, reply_markup: { inline_keyboard: keyboard } };
 }
 
 function build2faMessage() {
   cleanExpiredChallenges();
   const pendingCount = Array.from(challenges.values()).filter(c => c.status === "pending").length;
-
-  const h = new RichMessage.H();
-  h.heading(2, "🔑 Identity & 2FA Engine")
-   .paragraph("Two-factor authentication is active on all dashboard sign-in actions.")
-   .pre(`Master 2FA Key: ${MASTER_2FA_KEY}\nActive Challenges: ${pendingCount}\nValidity Window: 300s`, "yaml")
-   .divider()
-   .paragraph("You can use this master key at the web prompt if automatic confirmation is unavailable.");
 
   const keyboard = [
     [
@@ -209,7 +216,17 @@ function build2faMessage() {
     ]
   ];
 
-  return { html: h.build().html, reply_markup: { inline_keyboard: keyboard } };
+  const text = [
+    "<b>🔑 Identity & 2FA Engine</b>",
+    "",
+    "Two-factor authentication is active on all dashboard sign-in actions.",
+    "",
+    `<pre>Master 2FA Key: ${MASTER_2FA_KEY}\nActive Challenges: ${pendingCount}\nValidity Window: 300s</pre>`,
+    "",
+    "You can use this master key at the web prompt if automatic confirmation is unavailable."
+  ].join("\n");
+
+  return { text, reply_markup: { inline_keyboard: keyboard } };
 }
 
 async function buildModelsMessage() {
@@ -223,17 +240,6 @@ async function buildModelsMessage() {
     customVariants = list.filter(e => e.variantName).length;
   } catch {}
 
-  const h = new RichMessage.H();
-  h.heading(2, "🌐 Model & Routing Topology")
-   .paragraph("Dynamic prompt injection engine and upstream provider configurations.")
-   .taskList(
-     { text: `Configured Injections: ${modelCount}`, checked: true },
-     { text: `Direct Variant Routes: ${customVariants}`, checked: customVariants > 0 },
-     { text: "Semantic Cache Hook: Ready", checked: true },
-   )
-   .divider()
-   .footer("Variants are exposed dynamically on /v1/models endpoint.");
-
   const keyboard = [
     [
       { text: "  🔙 Back    ", callback_data: "action:menu" },
@@ -241,7 +247,19 @@ async function buildModelsMessage() {
     ]
   ];
 
-  return { html: h.build().html, reply_markup: { inline_keyboard: keyboard } };
+  const text = [
+    "<b>🌐 Model & Routing Topology</b>",
+    "",
+    "Dynamic prompt injection engine and upstream provider configurations.",
+    "",
+    `• Configured Injections: <b>${modelCount}</b>`,
+    `• Direct Variant Routes: <b>${customVariants}</b>`,
+    "• Semantic Cache Hook: <b>Ready</b>",
+    "",
+    "<i>Variants are exposed dynamically on /v1/models endpoint.</i>"
+  ].join("\n");
+
+  return { text, reply_markup: { inline_keyboard: keyboard } };
 }
 
 async function buildAuditMessage() {
@@ -251,20 +269,6 @@ async function buildAuditMessage() {
     logs = listSecurityEvents(db, { limit: 5 });
   } catch {}
 
-  const h = new RichMessage.H();
-  h.heading(2, "🛡️ Security & Trust Events");
-
-  if (!logs || logs.length === 0) {
-    h.paragraph("No security anomalies recorded.");
-  } else {
-    for (const item of logs) {
-      const timeStr = item.createdAt ? item.createdAt.split("T")[1]?.slice(0, 8) : "";
-      h.paragraph(`• [${timeStr}] <b>${item.event}</b> from <code>${item.ip || "unknown"}</code>`);
-    }
-  }
-
-  h.divider();
-
   const keyboard = [
     [
       { text: "  🔙 Back    ", callback_data: "action:menu" },
@@ -272,7 +276,21 @@ async function buildAuditMessage() {
     ]
   ];
 
-  return { html: h.build().html, reply_markup: { inline_keyboard: keyboard } };
+  const lines = [
+    "<b>🛡️ Security & Trust Events</b>",
+    ""
+  ];
+
+  if (!logs || logs.length === 0) {
+    lines.push("No security anomalies recorded.");
+  } else {
+    for (const item of logs) {
+      const timeStr = item.createdAt ? item.createdAt.split("T")[1]?.slice(0, 8) : "";
+      lines.push(`• [${timeStr}] <b>${item.event}</b> from <code>${item.ip || "unknown"}</code>`);
+    }
+  }
+
+  return { text: lines.join("\n"), reply_markup: { inline_keyboard: keyboard } };
 }
 
 async function notifyLoginAttempt(challenge) {
@@ -296,12 +314,23 @@ async function notifyLoginAttempt(challenge) {
   ];
 
   try {
-    await botInstance.telegram.sendMessage(ownerId, h.build().html, {
-      parse_mode: "HTML",
+    await botInstance.telegram.sendRichMessage(ownerId, h.build(), {
       reply_markup: { inline_keyboard: keyboard }
     });
   } catch (err) {
-    console.error("[TelegramBot] notifyLoginAttempt error:", err.message);
+    const text = [
+      "<b>🔐 Dashboard Sign-In Requested</b>",
+      "",
+      `IP: <code>${challenge.ip}</code>`,
+      `Agent: <code>${challenge.userAgent.slice(0, 50)}</code>`,
+      `Code: <b><code>${challenge.otp}</code></b>`,
+      "",
+      "Valid for 5 minutes."
+    ].join("\n");
+    await botInstance.telegram.sendMessage(ownerId, text, {
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: keyboard }
+    }).catch(() => {});
   }
 }
 
@@ -333,12 +362,25 @@ export async function sendStartupNotification() {
   ];
 
   try {
-    await botInstance.telegram.sendMessage(ownerId, h.build().html, {
-      parse_mode: "HTML",
+    await botInstance.telegram.sendRichMessage(ownerId, h.build(), {
       reply_markup: { inline_keyboard: keyboard }
     });
   } catch (err) {
-    console.error("[TelegramBot] sendStartupNotification error:", err.message);
+    const text = [
+      "<b>🚀 9Router System Online</b>",
+      "",
+      "The gateway service has booted successfully.",
+      "",
+      `<pre>Domain: https://jakky.org\nPort: ${process.env.PORT || 20127}\nMaster 2FA: ${MASTER_2FA_KEY}</pre>`,
+      "",
+      "• At-Rest Cryptography: <b>Initialized</b>",
+      "• Prompt Inject Engine: <b>Ready</b>",
+      "• Rate Limiter & Quotas: <b>Active</b>"
+    ].join("\n");
+    await botInstance.telegram.sendMessage(ownerId, text, {
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: keyboard }
+    }).catch(() => {});
   }
 }
 
@@ -367,14 +409,18 @@ export function initTelegramBot() {
 
     bot.command(["start", "menu"], async (ctx) => {
       const msg = buildMainMenuMessage();
-      return ctx.reply(msg.html, { parse_mode: "HTML", reply_markup: msg.reply_markup });
+      try {
+        return await ctx.sendRichMessage(msg.rich, { reply_markup: msg.reply_markup });
+      } catch {
+        return await ctx.reply(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
+      }
     });
 
     bot.action("action:menu", async (ctx) => {
       try {
         await ctx.answerCbQuery();
         const msg = buildMainMenuMessage();
-        await ctx.editMessageText(msg.html, { parse_mode: "HTML", reply_markup: msg.reply_markup });
+        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
     });
 
@@ -382,7 +428,7 @@ export function initTelegramBot() {
       try {
         await ctx.answerCbQuery();
         const msg = buildStatusMessage();
-        await ctx.editMessageText(msg.html, { parse_mode: "HTML", reply_markup: msg.reply_markup });
+        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
     });
 
@@ -390,7 +436,7 @@ export function initTelegramBot() {
       try {
         await ctx.answerCbQuery();
         const msg = build2faMessage();
-        await ctx.editMessageText(msg.html, { parse_mode: "HTML", reply_markup: msg.reply_markup });
+        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
     });
 
@@ -398,7 +444,7 @@ export function initTelegramBot() {
       try {
         await ctx.answerCbQuery();
         const msg = await buildModelsMessage();
-        await ctx.editMessageText(msg.html, { parse_mode: "HTML", reply_markup: msg.reply_markup });
+        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
     });
 
@@ -406,7 +452,7 @@ export function initTelegramBot() {
       try {
         await ctx.answerCbQuery();
         const msg = await buildAuditMessage();
-        await ctx.editMessageText(msg.html, { parse_mode: "HTML", reply_markup: msg.reply_markup });
+        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
     });
 
@@ -415,7 +461,7 @@ export function initTelegramBot() {
         challenges.clear();
         await ctx.answerCbQuery("All pending challenges cleared.");
         const msg = buildMainMenuMessage();
-        await ctx.editMessageText(msg.html, { parse_mode: "HTML", reply_markup: msg.reply_markup });
+        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
     });
 
@@ -424,11 +470,10 @@ export function initTelegramBot() {
       const success = approveChallenge(challengeId);
       try {
         await ctx.answerCbQuery(success ? "Login approved!" : "Challenge expired.");
-        const h = new RichMessage.H();
-        h.heading(2, success ? "✅ Sign-In Approved" : "⚠️ Challenge Expired")
-         .paragraph(success ? `Web session authenticated successfully at ${new Date().toLocaleTimeString()}.` : "This verification request has timed out.")
-         .divider();
-        await ctx.editMessageText(h.build().html, { parse_mode: "HTML" });
+        const text = success
+          ? `<b>✅ Sign-In Approved</b>\n\nWeb session authenticated successfully at ${new Date().toLocaleTimeString()}.`
+          : "<b>⚠️ Challenge Expired</b>\n\nThis verification request has timed out.";
+        await ctx.editMessageText(text, { parse_mode: "HTML" });
       } catch {}
     });
 
@@ -437,11 +482,8 @@ export function initTelegramBot() {
       const success = rejectChallenge(challengeId);
       try {
         await ctx.answerCbQuery("Login rejected.");
-        const h = new RichMessage.H();
-        h.heading(2, "🚫 Sign-In Rejected")
-         .paragraph(`The sign-in attempt was rejected at ${new Date().toLocaleTimeString()}.`)
-         .divider();
-        await ctx.editMessageText(h.build().html, { parse_mode: "HTML" });
+        const text = `<b>🚫 Sign-In Rejected</b>\n\nThe sign-in attempt was rejected at ${new Date().toLocaleTimeString()}.`;
+        await ctx.editMessageText(text, { parse_mode: "HTML" });
       } catch {}
     });
 
