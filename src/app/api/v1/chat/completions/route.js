@@ -53,7 +53,7 @@ export async function POST(request) {
       if (hit) {
         return new Response(JSON.stringify(hit), {
           status: 200,
-          headers: { "Content-Type": "application/json", "X-9Router-Cache": "HIT" },
+          headers: { "Content-Type": "application/json", "X-JakyRouter-Cache": "HIT" },
         });
       }
     } catch {}
@@ -67,7 +67,7 @@ export async function POST(request) {
       if (hit) {
         return new Response(JSON.stringify(hit.response), {
           status: 200,
-          headers: { "Content-Type": "application/json", "X-9Router-Cache": "SEMANTIC" },
+          headers: { "Content-Type": "application/json", "X-JakyRouter-Cache": "SEMANTIC" },
         });
       }
     } catch {}

@@ -64,17 +64,11 @@ function getHeader(port) {
  * @param {number} port - Server port number
  */
 async function startTerminalUI(port) {
-  // Configure API client
   api.configure({ port });
-
-  const basePath = ["9Router"];
-
-  // Prime header cache before first render
+  const basePath = ["JakyRouter"];
   await refreshHeaderBg(port);
-
-  // Main menu
   await showMenuWithBack({
-    title: "📡 9Router Terminal UI",
+    title: "📡 JakyRouter Terminal UI",
     breadcrumb: basePath,
     headerContent: () => getHeader(port),
     items: [

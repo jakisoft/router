@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import { listSecurityEvents } from "@/lib/trustEvents.js";
 import { getAdapter } from "@/lib/db/driver.js";
 
-const challenges = globalThis.__9router_challenges || (globalThis.__9router_challenges = new Map());
+const challenges = globalThis.__jakyrouter_challenges || (globalThis.__jakyrouter_challenges = new Map());
 
 export function parseClientInfo(uaString) {
   if (!uaString) return "Perangkat Tidak Dikenal";
@@ -165,12 +165,12 @@ function buildMainMenuMessage() {
   ];
 
   const html = new RichMessage.H()
-    .heading(2, "⚡ 9Router Control Hub")
+    .heading(2, "⚡ JakyRouter Control Hub")
     .paragraph("Pusat manajemen dan routing LLM gateway.")
     .table(
       [
         ["Komponen Sistem", "Status Operasional"],
-        ["9Router Core", "ONLINE & READY"],
+        ["JakyRouter Core", "ONLINE & READY"],
         ["Injeksi Prompt", "AKTIF (EXP)"],
         ["Enkripsi Kredensial", "AES-256-GCM"],
         ["Verifikasi Sesi", "1-CLICK CONFIRM"]
@@ -184,7 +184,7 @@ function buildMainMenuMessage() {
       { text: "Otorisasi Telegram Aktif", checked: true }
     )
     .divider()
-    .footer("9Router Private Console • JakiSoft")
+    .footer("JakyRouter Private Console • JakiSoft")
     .build();
 
   return { html, keyboard: { inline_keyboard: keyboard } };
@@ -207,7 +207,7 @@ function buildStatusMessage() {
   ];
 
   const html = new RichMessage.H()
-    .heading(2, "📊 Status & Performa 9Router")
+    .heading(2, "📊 Status & Performa JakyRouter")
     .paragraph("Metrik operasional proses gateway saat ini:")
     .table(
       [
@@ -269,7 +269,7 @@ async function buildModelsMessage() {
       { text: "Rate Limiting & Quotas", checked: true }
     )
     .divider()
-    .footer("9Router AI Engine • Topologi Model")
+    .footer("JakyRouter AI Engine • Topologi Model")
     .build();
 
   return { html, keyboard: { inline_keyboard: keyboard } };
@@ -311,7 +311,7 @@ async function buildAuditMessage() {
       { text: "Pencegahan Brute-force Aktif", checked: true }
     )
     .divider()
-    .footer("9Router Audit System • Log Kriptografis")
+    .footer("JakyRouter Audit System • Log Kriptografis")
     .build();
 
   return { html, keyboard: { inline_keyboard: keyboard } };
@@ -325,13 +325,13 @@ export async function notifyLoginAttempt(challenge) {
     return;
   }
 
-  let bot = globalThis.__9router_bot;
+  let bot = globalThis.__jakyrouter_bot;
   if (!bot) {
     bot = initTelegramBot();
   }
   if (!bot) {
     bot = new Telegraf(token);
-    globalThis.__9router_bot = bot;
+    globalThis.__jakyrouter_bot = bot;
   }
 
   const keyboard = [
@@ -343,7 +343,7 @@ export async function notifyLoginAttempt(challenge) {
 
   const html = new RichMessage.H()
     .heading(2, "🔐 Permintaan Masuk Dashboard")
-    .paragraph("Terdeteksi upaya masuk ke dashboard 9Router:")
+    .paragraph("Terdeteksi upaya masuk ke dashboard JakyRouter:")
     .table(
       [
         ["Parameter", "Keterangan Detail"],
@@ -374,13 +374,13 @@ export async function sendStartupNotification() {
   const ownerId = getOwnerId();
   if (!token || !ownerId) return;
 
-  let bot = globalThis.__9router_bot;
+  let bot = globalThis.__jakyrouter_bot;
   if (!bot) {
     bot = initTelegramBot();
   }
   if (!bot) {
     bot = new Telegraf(token);
-    globalThis.__9router_bot = bot;
+    globalThis.__jakyrouter_bot = bot;
   }
 
   const keyboard = [
@@ -395,8 +395,8 @@ export async function sendStartupNotification() {
   ];
 
   const html = new RichMessage.H()
-    .heading(2, "🚀 9Router Gateway Online")
-    .paragraph("Server 9Router telah berjalan dan siap menerima request LLM.")
+    .heading(2, "🚀 JakyRouter Gateway Online")
+    .paragraph("Server JakyRouter telah berjalan dan siap menerima request LLM.")
     .table(
       [
         ["Konfigurasi", "Nilai"],
@@ -413,7 +413,7 @@ export async function sendStartupNotification() {
       { text: "Engine Varian Model Aktif", checked: true }
     )
     .divider()
-    .footer("9Router Private Owner Console")
+    .footer("JakyRouter Private Owner Console")
     .build();
 
   try {
@@ -432,24 +432,24 @@ async function launchWithRetry(bot) {
     bot.launch().catch((err) => {
       console.error("[TelegramBot] Polling loop error:", err.message);
     });
-    globalThis.__9router_bot_started = true;
-    globalThis.__9router_bot_starting = false;
+    globalThis.__jakyrouter_bot_started = true;
+    globalThis.__jakyrouter_bot_starting = false;
     console.log("[TelegramBot] Bot polling successfully started");
     await sendStartupNotification();
   } catch (err) {
     console.error("[TelegramBot] Failed to initiate launch:", err.message);
-    globalThis.__9router_bot_starting = false;
+    globalThis.__jakyrouter_bot_starting = false;
   }
 }
 
 export function initTelegramBot() {
-  if (globalThis.__9router_bot) {
-    return globalThis.__9router_bot;
+  if (globalThis.__jakyrouter_bot) {
+    return globalThis.__jakyrouter_bot;
   }
-  if (globalThis.__9router_bot_starting) {
-    return globalThis.__9router_bot;
+  if (globalThis.__jakyrouter_bot_starting) {
+    return globalThis.__jakyrouter_bot;
   }
-  globalThis.__9router_bot_starting = true;
+  globalThis.__jakyrouter_bot_starting = true;
 
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const ownerId = getOwnerId();
@@ -460,7 +460,7 @@ export function initTelegramBot() {
 
   try {
     const bot = new Telegraf(token);
-    globalThis.__9router_bot = bot;
+    globalThis.__jakyrouter_bot = bot;
 
     bot.catch((err) => {
       console.error("[TelegramBot] Runtime error:", err.message);
@@ -588,7 +588,7 @@ export function initTelegramBot() {
                 { text: "Halaman Dashboard Terbuka Otomatis", checked: true }
               )
               .divider()
-              .footer("9Router Audit System")
+              .footer("JakyRouter Audit System")
               .build()
           : new RichMessage.H()
               .heading(2, "⚠️ Sesi Kadaluarsa")
@@ -623,7 +623,7 @@ export function initTelegramBot() {
             { bordered: true, striped: true, hasHeader: true }
           )
           .divider()
-          .footer("9Router Audit System")
+          .footer("JakyRouter Audit System")
           .build();
 
         await ctx.deleteMessage().catch(() => {});

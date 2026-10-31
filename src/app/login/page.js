@@ -189,12 +189,12 @@ export default function LoginPage() {
       <div className="relative z-10 w-full max-w-sm text-left">
         <div className="mb-7">
           <div className="flex items-center gap-2.5 mb-2.5">
-            <img src="/favicon.svg" alt="9Router Icon" className="w-6 h-6 rounded-md shadow-sm" />
+            <img src="/favicon.svg" alt="JakyRouter Icon" className="w-6 h-6 rounded-md shadow-sm" />
             <span className="px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider uppercase bg-primary/10 text-primary border border-primary/20">
               Gateway
             </span>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-text">9Router</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-text">JakyRouter</h1>
           <p className="text-xs text-text-muted mt-1">
             {is2faPending ? "Konfirmasi Akses" : "Autentikasi Gateway"}
           </p>

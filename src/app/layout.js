@@ -17,7 +17,7 @@ const inter = Inter({
 
 export const metadata = {
   metadataBase: new URL("https://jakky.org"),
-  title: "9Router - AI Infrastructure Management",
+  title: "JakyRouter - AI Infrastructure Management",
   description: "One endpoint for all your AI providers. Manage keys, monitor usage, and scale effortlessly.",
   icons: {
     icon: [
@@ -28,16 +28,16 @@ export const metadata = {
     shortcut: "/favicon.ico",
   },
   openGraph: {
-    title: "9Router - AI Infrastructure Management",
+    title: "JakyRouter - AI Infrastructure Management",
     description: "One endpoint for all your AI providers. Manage keys, monitor usage, and scale effortlessly.",
     url: "https://jakky.org",
-    siteName: "9Router",
+    siteName: "JakyRouter",
     images: [
       {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "9Router AI Infrastructure",
+        alt: "JakyRouter AI Infrastructure",
       },
     ],
     locale: "id_ID",
@@ -45,7 +45,7 @@ export const metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "9Router - AI Infrastructure Management",
+    title: "JakyRouter - AI Infrastructure Management",
     description: "One endpoint for all your AI providers. Manage keys, monitor usage, and scale effortlessly.",
     images: ["/og-image.png"],
   },

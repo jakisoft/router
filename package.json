@@ -1,13 +1,13 @@
 {
-  "name": "9router",
+  "name": "jakyrouter",
   "version": "0.5.112",
-  "description": "9Router AI Gateway by JakiSoft",
+  "description": "JakyRouter AI Gateway by JakiSoft",
   "author": "JakiSoft",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jakisoft/9router.git"
+    "url": "git+https://github.com/jakisoft/router.git"
   },
-  "homepage": "https://github.com/jakisoft/9router#readme",
+  "homepage": "https://github.com/jakisoft/router#readme",
   "private": true,
   "scripts": {
     "dev": "next dev --port 20127",
