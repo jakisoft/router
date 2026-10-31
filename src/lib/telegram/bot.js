@@ -1,31 +1,38 @@
+import dns from "node:dns";
+dns.setDefaultResultOrder("ipv4first");
+
 import { Telegraf, RichMessage } from "@icanseeuanywhere/telekaf";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { DATA_DIR } from "@/lib/dataDir.js";
 import { getSettings } from "@/lib/localDb.js";
-import { listSecurityEvents } from "@/lib/trustEvents.js";
+import { listSecurityEvents, listTrustEvents } from "@/lib/trustEvents.js";
 import { getAdapter } from "@/lib/db/driver.js";
 
 const challenges = new Map();
 let botInstance = null;
 let botStarted = false;
 
+function generate32DigitKey() {
+  return crypto.randomBytes(16).toString("hex").toUpperCase();
+}
+
 function loadMasterKey() {
   const filePath = path.join(DATA_DIR, "2fa-master-key");
   try {
     if (fs.existsSync(filePath)) {
       const saved = fs.readFileSync(filePath, "utf8").trim();
-      if (saved) return saved;
+      if (saved && saved.length === 32) return saved;
     }
   } catch {}
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    const generated = "9R-" + crypto.randomBytes(4).toString("hex").toUpperCase();
+    const generated = generate32DigitKey();
     fs.writeFileSync(filePath, generated, { mode: 0o600 });
     return generated;
   } catch {
-    return "9R-SEC-DEFAULT";
+    return generate32DigitKey();
   }
 }
 
@@ -58,7 +65,7 @@ function cleanExpiredChallenges() {
 export function createLoginChallenge({ ip, userAgent }) {
   cleanExpiredChallenges();
   const challengeId = crypto.randomUUID();
-  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const otp = generate32DigitKey();
   const expiresAt = Date.now() + 5 * 60 * 1000;
 
   const challenge = {
@@ -84,10 +91,13 @@ export function createLoginChallenge({ ip, userAgent }) {
 export function verifyLoginChallenge(challengeId, code) {
   cleanExpiredChallenges();
   if (!code) return false;
-  const cleanCode = String(code).trim();
+  const cleanCode = String(code).trim().toUpperCase();
+
   if (cleanCode === MASTER_2FA_KEY) {
     if (challengeId && challenges.has(challengeId)) {
-      challenges.get(challengeId).status = "approved";
+      const c = challenges.get(challengeId);
+      c.status = "consumed";
+      challenges.delete(challengeId);
     }
     return true;
   }
@@ -95,13 +105,15 @@ export function verifyLoginChallenge(challengeId, code) {
   if (!challengeId) return false;
   const item = challenges.get(challengeId);
   if (!item) return false;
+
   if (item.expiresAt < Date.now()) {
     challenges.delete(challengeId);
     return false;
   }
 
-  if (item.otp === cleanCode) {
-    item.status = "approved";
+  if (item.otp === cleanCode && item.status !== "consumed") {
+    item.status = "consumed";
+    challenges.delete(challengeId);
     return true;
   }
 
@@ -120,9 +132,24 @@ export function getChallengeStatus(challengeId) {
   return { status: item.status, ip: item.ip, expiresAt: item.expiresAt };
 }
 
+export function consumeApprovedChallenge(challengeId) {
+  const item = challenges.get(challengeId);
+  if (!item) return false;
+  if (item.status === "approved") {
+    item.status = "consumed";
+    challenges.delete(challengeId);
+    return true;
+  }
+  return false;
+}
+
 export function approveChallenge(challengeId) {
   const item = challenges.get(challengeId);
   if (!item) return false;
+  if (item.expiresAt < Date.now()) {
+    challenges.delete(challengeId);
+    return false;
+  }
   item.status = "approved";
   return true;
 }
@@ -142,38 +169,40 @@ function buildMainMenuMessage() {
    .taskList(
      { text: "Proxy Core: Active", checked: true },
      { text: "At-Rest Cryptography: AES-256-GCM", checked: true },
-     { text: "2FA Protection: Enforced", checked: true },
+     { text: "2FA Protection: Enforced (32-Digit)", checked: true },
    )
    .paragraph(`Master Key: <code>${MASTER_2FA_KEY}</code>`);
 
   const keyboard = [
     [
-      { text: "  📊 Status  ", callback_data: "action:status" },
-      { text: "  🔑 2FA Key ", callback_data: "action:2fa" }
+      { text: "  📊 Status Sistem  ", callback_data: "action:status" },
+      { text: "  🔑 Kunci 2FA      ", callback_data: "action:2fa" }
     ],
     [
-      { text: "  🌐 Models  ", callback_data: "action:models" },
-      { text: "  🛡️ Audit   ", callback_data: "action:audit" }
+      { text: "  🌐 Model AI        ", callback_data: "action:models" },
+      { text: "  🛡️ Audit Keamanan  ", callback_data: "action:audit" }
     ],
     [
-      { text: "  🔄 Refresh ", callback_data: "action:menu" },
-      { text: "  🔒 Lock    ", callback_data: "action:lock" }
+      { text: "  🔄 Refresh Panel   ", callback_data: "action:menu" },
+      { text: "  🔒 Kunci Sesi     ", callback_data: "action:lock" }
     ]
   ];
 
-  const editText = [
-    "<b>9Router Control Hub</b>",
+  const text = [
+    "<b>⚡ 9Router Control Hub</b>",
     "",
-    "Centralized edge gateway and LLM distribution interface.",
+    "Sistem distribusi LLM edge gateway berkecepatan tinggi.",
     "",
-    "• Proxy Core: <b>Active</b>",
-    "• At-Rest Cryptography: <b>AES-256-GCM</b>",
-    "• 2FA Protection: <b>Enforced</b>",
+    "• Gateway Core: <b>Aktif & Siap</b>",
+    "• Enkripsi Data: <b>AES-256-GCM</b>",
+    "• Proteksi 2FA: <b>32-Digit Enforced</b>",
     "",
-    `Master Key: <code>${MASTER_2FA_KEY}</code>`
+    "<b>Master Key 2FA:</b>",
+    `<code>${MASTER_2FA_KEY}</code>`,
+    "<i>(Ketuk kunci di atas untuk langsung copy)</i>"
   ].join("\n");
 
-  return { rich: h.build(), text: editText, reply_markup: { inline_keyboard: keyboard } };
+  return { rich: h.build(), text, reply_markup: { inline_keyboard: keyboard } };
 }
 
 function buildStatusMessage() {
@@ -187,19 +216,20 @@ function buildStatusMessage() {
 
   const keyboard = [
     [
-      { text: "  🔙 Back    ", callback_data: "action:menu" },
-      { text: "  🔄 Refresh ", callback_data: "action:status" }
+      { text: "  🔙 Menu Utama     ", callback_data: "action:menu" },
+      { text: "  🔄 Refresh Status ", callback_data: "action:status" }
     ]
   ];
 
   const text = [
-    "<b>📊 System Diagnostics</b>",
+    "<b>📊 Diagnostik Sistem 9Router</b>",
     "",
-    `Uptime: <b>${hours}h ${minutes}m ${seconds}s</b>`,
-    `Memory: <b>${rssMb} MB RSS</b> (${heapMb} MB heap)`,
-    `Runtime: <b>Node ${process.version}</b>`,
+    `• Uptime: <b>${hours}j ${minutes}m ${seconds}d</b>`,
+    `• Memory: <b>${rssMb} MB RSS</b> (${heapMb} MB heap)`,
+    `• Runtime: <b>Node ${process.version}</b>`,
+    `• Platform: <b>Linux x64</b>`,
     "",
-    "<blockquote>Operating normally behind reverse proxy.</blockquote>"
+    "<blockquote>Status operasional normal di balik reverse proxy SSL https://jakky.org</blockquote>"
   ].join("\n");
 
   return { text, reply_markup: { inline_keyboard: keyboard } };
@@ -211,19 +241,22 @@ function build2faMessage() {
 
   const keyboard = [
     [
-      { text: "  🔙 Back    ", callback_data: "action:menu" },
-      { text: "  🔄 Refresh ", callback_data: "action:2fa" }
+      { text: "  🔙 Menu Utama     ", callback_data: "action:menu" },
+      { text: "  🔄 Refresh Kunci  ", callback_data: "action:2fa" }
     ]
   ];
 
   const text = [
-    "<b>🔑 Identity & 2FA Engine</b>",
+    "<b>🔑 Manajemen Identitas & Kunci 2FA</b>",
     "",
-    "Two-factor authentication is active on all dashboard sign-in actions.",
+    "Setiap login web wajib lolos verifikasi kunci 32-digit atau persetujuan inline.",
     "",
-    `<pre>Master 2FA Key: ${MASTER_2FA_KEY}\nActive Challenges: ${pendingCount}\nValidity Window: 300s</pre>`,
+    "<b>Master Key 2FA (32-Digit):</b>",
+    `<code>${MASTER_2FA_KEY}</code>`,
+    "<i>(Ketuk kunci di atas untuk langsung menyalin)</i>",
     "",
-    "You can use this master key at the web prompt if automatic confirmation is unavailable."
+    `• Tantangan Aktif: <b>${pendingCount} sesi pending</b>`,
+    `• Masa Berlaku: <b>300 detik (5 menit)</b>`
   ].join("\n");
 
   return { text, reply_markup: { inline_keyboard: keyboard } };
@@ -242,21 +275,21 @@ async function buildModelsMessage() {
 
   const keyboard = [
     [
-      { text: "  🔙 Back    ", callback_data: "action:menu" },
-      { text: "  🔄 Refresh ", callback_data: "action:models" }
+      { text: "  🔙 Menu Utama     ", callback_data: "action:menu" },
+      { text: "  🔄 Refresh Model  ", callback_data: "action:models" }
     ]
   ];
 
   const text = [
-    "<b>🌐 Model & Routing Topology</b>",
+    "<b>🌐 Topologi Routing & Model AI</b>",
     "",
-    "Dynamic prompt injection engine and upstream provider configurations.",
+    "Engine prompt injection dan upstream AI providers.",
     "",
-    `• Configured Injections: <b>${modelCount}</b>`,
-    `• Direct Variant Routes: <b>${customVariants}</b>`,
-    "• Semantic Cache Hook: <b>Ready</b>",
+    `• Total Injeksi Prompt: <b>${modelCount}</b>`,
+    `• Rute Variant Langsung: <b>${customVariants}</b>`,
+    `• Semantic Cache: <b>Siap & Aktif</b>`,
     "",
-    "<i>Variants are exposed dynamically on /v1/models endpoint.</i>"
+    "<i>Semua varian model diekspos secara dinamis pada endpoint /v1/models</i>"
   ].join("\n");
 
   return { text, reply_markup: { inline_keyboard: keyboard } };
@@ -266,27 +299,29 @@ async function buildAuditMessage() {
   let logs = [];
   try {
     const db = await getAdapter();
-    logs = listSecurityEvents(db, { limit: 5 });
+    logs = listSecurityEvents(db, { limit: 8 });
   } catch {}
 
   const keyboard = [
     [
-      { text: "  🔙 Back    ", callback_data: "action:menu" },
-      { text: "  🔄 Refresh ", callback_data: "action:audit" }
+      { text: "  🔙 Menu Utama     ", callback_data: "action:menu" },
+      { text: "  🔄 Refresh Audit  ", callback_data: "action:audit" }
     ]
   ];
 
   const lines = [
-    "<b>🛡️ Security & Trust Events</b>",
+    "<b>🛡️ Log Audit Keamanan & Event</b>",
     ""
   ];
 
   if (!logs || logs.length === 0) {
-    lines.push("No security anomalies recorded.");
+    lines.push("Belum ada anomali atau ancaman keamanan tercatat.");
   } else {
     for (const item of logs) {
       const timeStr = item.createdAt ? item.createdAt.split("T")[1]?.slice(0, 8) : "";
-      lines.push(`• [${timeStr}] <b>${item.event}</b> from <code>${item.ip || "unknown"}</code>`);
+      const statusIcon = item.breach ? "🔴" : "🟢";
+      lines.push(`${statusIcon} [${timeStr}] <b>${item.event}</b>`);
+      lines.push(`   └ IP: <code>${item.ip || "unknown"}</code>`);
     }
   }
 
@@ -298,39 +333,35 @@ async function notifyLoginAttempt(challenge) {
   const ownerId = getOwnerId();
   if (!ownerId) return;
 
-  const h = new RichMessage.H();
-  h.heading(2, "🔐 Dashboard Sign-In Requested")
-   .paragraph("A web login attempt requires your authorization.")
-   .pre(`IP: ${challenge.ip}\nClient: ${challenge.userAgent.slice(0, 50)}\nCode: ${challenge.otp}`, "yaml")
-   .paragraph(`One-Time Code: <b><code>${challenge.otp}</code></b>`)
-   .divider()
-   .footer("Valid for 5 minutes.");
-
   const keyboard = [
     [
-      { text: "  ✅ Approve ", callback_data: `action:approve_login:${challenge.id}` },
-      { text: "  🚫 Reject  ", callback_data: `action:reject_login:${challenge.id}` }
+      { text: "  ✅ Setujui Akses  ", callback_data: `action:approve_login:${challenge.id}` },
+      { text: "  🚫 Tolak Akses    ", callback_data: `action:reject_login:${challenge.id}` }
     ]
   ];
 
+  const text = [
+    "<b>🔐 Permintaan Masuk Dashboard</b>",
+    "",
+    "Terdeteksi percobaan login yang membutuhkan verifikasi Anda:",
+    `• IP Pengakses: <code>${challenge.ip}</code>`,
+    `• Perangkat: <code>${challenge.userAgent.slice(0, 50)}</code>`,
+    `• Waktu: <code>${new Date().toLocaleTimeString("id-ID")}</code>`,
+    "",
+    "<b>Kunci 2FA Anda (32-Digit):</b>",
+    `<code>${challenge.otp}</code>`,
+    "<i>(Ketuk kunci di atas untuk langsung menyalin ke clipboard)</i>",
+    "",
+    "Anda dapat menyetujui langsung dengan tombol di bawah, atau masukkan kunci di layar browser."
+  ].join("\n");
+
   try {
-    await botInstance.telegram.sendRichMessage(ownerId, h.build(), {
-      reply_markup: { inline_keyboard: keyboard }
-    });
-  } catch (err) {
-    const text = [
-      "<b>🔐 Dashboard Sign-In Requested</b>",
-      "",
-      `IP: <code>${challenge.ip}</code>`,
-      `Agent: <code>${challenge.userAgent.slice(0, 50)}</code>`,
-      `Code: <b><code>${challenge.otp}</code></b>`,
-      "",
-      "Valid for 5 minutes."
-    ].join("\n");
     await botInstance.telegram.sendMessage(ownerId, text, {
       parse_mode: "HTML",
       reply_markup: { inline_keyboard: keyboard }
-    }).catch(() => {});
+    });
+  } catch (err) {
+    console.error("[TelegramBot] notifyLoginAttempt error:", err.message);
   }
 }
 
@@ -339,48 +370,58 @@ export async function sendStartupNotification() {
   const ownerId = getOwnerId();
   if (!ownerId) return;
 
-  const h = new RichMessage.H();
-  h.heading(1, "🚀 9Router System Online")
-   .paragraph("The gateway service has booted successfully.")
-   .pre(`Domain: https://jakky.org\nPort: ${process.env.PORT || 20127}\nMaster 2FA: ${MASTER_2FA_KEY}`, "yaml")
-   .divider()
-   .taskList(
-     { text: "At-Rest Cryptography: Initialized", checked: true },
-     { text: "Prompt Inject Engine: Ready", checked: true },
-     { text: "Rate Limiter & Quotas: Active", checked: true }
-   );
-
   const keyboard = [
     [
-      { text: "  📊 Status  ", callback_data: "action:status" },
-      { text: "  🔑 2FA Key ", callback_data: "action:2fa" }
+      { text: "  📊 Status Sistem  ", callback_data: "action:status" },
+      { text: "  🔑 Kunci 2FA      ", callback_data: "action:2fa" }
     ],
     [
-      { text: "  🌐 Models  ", callback_data: "action:models" },
-      { text: "  ⚙️ Config  ", callback_data: "action:menu" }
+      { text: "  🌐 Model AI        ", callback_data: "action:models" },
+      { text: "  ⚙️ Menu Utama     ", callback_data: "action:menu" }
     ]
   ];
 
+  const text = [
+    "<b>🚀 9Router Gateway Online</b>",
+    "",
+    "Server 9Router telah berjalan dan siap memproses permintaan AI.",
+    "",
+    "<b>Informasi Server:</b>",
+    `• Domain: <code>https://jakky.org</code>`,
+    `• Port: <code>${process.env.PORT || 20127}</code>`,
+    "",
+    "<b>Master 2FA Key (32-Digit):</b>",
+    `<code>${MASTER_2FA_KEY}</code>`,
+    "<i>(Ketuk kunci di atas untuk langsung copy)</i>",
+    "",
+    "• Enkripsi At-Rest: <b>Aktif</b>",
+    "• Injeksi Prompt: <b>Siap</b>",
+    "• Proteksi 2FA: <b>Enforced</b>"
+  ].join("\n");
+
   try {
-    await botInstance.telegram.sendRichMessage(ownerId, h.build(), {
-      reply_markup: { inline_keyboard: keyboard }
-    });
-  } catch (err) {
-    const text = [
-      "<b>🚀 9Router System Online</b>",
-      "",
-      "The gateway service has booted successfully.",
-      "",
-      `<pre>Domain: https://jakky.org\nPort: ${process.env.PORT || 20127}\nMaster 2FA: ${MASTER_2FA_KEY}</pre>`,
-      "",
-      "• At-Rest Cryptography: <b>Initialized</b>",
-      "• Prompt Inject Engine: <b>Ready</b>",
-      "• Rate Limiter & Quotas: <b>Active</b>"
-    ].join("\n");
     await botInstance.telegram.sendMessage(ownerId, text, {
       parse_mode: "HTML",
       reply_markup: { inline_keyboard: keyboard }
-    }).catch(() => {});
+    });
+  } catch (err) {
+    console.error("[TelegramBot] sendStartupNotification error:", err.message);
+  }
+}
+
+async function launchWithRetry(bot, retries = 10, delayMs = 3000) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      await bot.telegram.deleteWebhook({ drop_pending_updates: false });
+      await bot.launch();
+      botStarted = true;
+      await sendStartupNotification();
+      return;
+    } catch (err) {
+      console.error(`[TelegramBot] Launch attempt ${attempt} failed: ${err.message}`);
+      if (attempt === retries) return;
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
   }
 }
 
@@ -397,28 +438,29 @@ export function initTelegramBot() {
     const bot = new Telegraf(token);
     botInstance = bot;
 
+    bot.catch((err) => {
+      console.error("[TelegramBot] Runtime error:", err.message);
+    });
+
     const authMiddleware = (ctx, next) => {
       const senderId = ctx.from?.id;
       if (senderId && String(senderId) === String(ownerId)) {
         return next();
       }
-      return ctx.reply("Unauthorized access.");
+      return ctx.reply("Akses ditolak. Bot ini hanya untuk pemilik sah.");
     };
 
     bot.use(authMiddleware);
 
     bot.command(["start", "menu"], async (ctx) => {
       const msg = buildMainMenuMessage();
-      try {
-        return await ctx.sendRichMessage(msg.rich, { reply_markup: msg.reply_markup });
-      } catch {
-        return await ctx.reply(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
-      }
+      return ctx.reply(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
     });
 
     bot.action("action:menu", async (ctx) => {
       try {
         await ctx.answerCbQuery();
+        await ctx.editMessageText("<i>⏳ Sedang memuat menu utama...</i>", { parse_mode: "HTML" });
         const msg = buildMainMenuMessage();
         await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
@@ -427,6 +469,7 @@ export function initTelegramBot() {
     bot.action("action:status", async (ctx) => {
       try {
         await ctx.answerCbQuery();
+        await ctx.editMessageText("<i>⏳ Sedang memuat status sistem...</i>", { parse_mode: "HTML" });
         const msg = buildStatusMessage();
         await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
@@ -435,6 +478,7 @@ export function initTelegramBot() {
     bot.action("action:2fa", async (ctx) => {
       try {
         await ctx.answerCbQuery();
+        await ctx.editMessageText("<i>⏳ Sedang memeriksa data 2FA...</i>", { parse_mode: "HTML" });
         const msg = build2faMessage();
         await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
@@ -443,6 +487,7 @@ export function initTelegramBot() {
     bot.action("action:models", async (ctx) => {
       try {
         await ctx.answerCbQuery();
+        await ctx.editMessageText("<i>⏳ Sedang menganalisis model AI...</i>", { parse_mode: "HTML" });
         const msg = await buildModelsMessage();
         await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
@@ -451,6 +496,7 @@ export function initTelegramBot() {
     bot.action("action:audit", async (ctx) => {
       try {
         await ctx.answerCbQuery();
+        await ctx.editMessageText("<i>⏳ Sedang mengambil log audit...</i>", { parse_mode: "HTML" });
         const msg = await buildAuditMessage();
         await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
@@ -459,7 +505,7 @@ export function initTelegramBot() {
     bot.action("action:lock", async (ctx) => {
       try {
         challenges.clear();
-        await ctx.answerCbQuery("All pending challenges cleared.");
+        await ctx.answerCbQuery("Semua tantangan aktif berhasil dibatalkan!");
         const msg = buildMainMenuMessage();
         await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
@@ -467,31 +513,30 @@ export function initTelegramBot() {
 
     bot.action(/^action:approve_login:(.+)$/, async (ctx) => {
       const challengeId = ctx.match[1];
-      const success = approveChallenge(challengeId);
       try {
-        await ctx.answerCbQuery(success ? "Login approved!" : "Challenge expired.");
+        await ctx.answerCbQuery("Memproses persetujuan...");
+        await ctx.editMessageText("<i>⏳ Mengesahkan login...</i>", { parse_mode: "HTML" });
+        const success = approveChallenge(challengeId);
         const text = success
-          ? `<b>✅ Sign-In Approved</b>\n\nWeb session authenticated successfully at ${new Date().toLocaleTimeString()}.`
-          : "<b>⚠️ Challenge Expired</b>\n\nThis verification request has timed out.";
+          ? `<b>✅ Login Berhasil Disetujui!</b>\n\nSesi web telah diizinkan pada ${new Date().toLocaleTimeString("id-ID")}. Halaman dashboard akan langsung terbuka.`
+          : "<b>⚠️ Sesi Kadaluarsa</b>\n\nPermintaan verifikasi ini telah berakhir atau tidak ditemukan.";
         await ctx.editMessageText(text, { parse_mode: "HTML" });
       } catch {}
     });
 
     bot.action(/^action:reject_login:(.+)$/, async (ctx) => {
       const challengeId = ctx.match[1];
-      const success = rejectChallenge(challengeId);
       try {
-        await ctx.answerCbQuery("Login rejected.");
-        const text = `<b>🚫 Sign-In Rejected</b>\n\nThe sign-in attempt was rejected at ${new Date().toLocaleTimeString()}.`;
+        await ctx.answerCbQuery("Akses ditolak.");
+        await ctx.editMessageText("<i>⏳ Membatalkan akses...</i>", { parse_mode: "HTML" });
+        rejectChallenge(challengeId);
+        const text = `<b>🚫 Login Ditolak</b>\n\nPercobaan akses telah dibatalkan pada ${new Date().toLocaleTimeString("id-ID")}. Pengakses diblokir.`;
         await ctx.editMessageText(text, { parse_mode: "HTML" });
       } catch {}
     });
 
-    bot.launch().then(() => {
-      botStarted = true;
-      sendStartupNotification().catch(() => {});
-    }).catch((err) => {
-      console.error("[TelegramBot] launch error:", err.message);
+    launchWithRetry(bot).catch((err) => {
+      console.error("[TelegramBot] launchWithRetry final error:", err.message);
     });
 
     const stop = () => {

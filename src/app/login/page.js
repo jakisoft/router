@@ -80,15 +80,15 @@ export default function LoginPage() {
           window.location.assign("/dashboard");
         } else if (data.rejected) {
           clearInterval(pollInterval);
-          setError("Sign-in request rejected via Telegram.");
+          setError("Permintaan login ditolak via Telegram.");
           setIs2faPending(false);
         } else if (data.expired) {
           clearInterval(pollInterval);
-          setError("Verification request timed out. Please try again.");
+          setError("Sesi verifikasi kadaluarsa. Silakan ulangi login.");
           setIs2faPending(false);
         }
       } catch {}
-    }, 2000);
+    }, 1500);
 
     return () => {
       active = false;
@@ -123,12 +123,12 @@ export default function LoginPage() {
         window.location.assign("/dashboard");
       } else {
         const data = await res.json();
-        setError(data.error || "Invalid password");
+        setError(data.error || "Password tidak valid");
         if (data.resetHint) setResetHint(data.resetHint);
         if (data.retryAfter) setRetryAfter(Number(data.retryAfter));
       }
     } catch (err) {
-      setError("An error occurred. Please try again.");
+      setError("Terjadi kesalahan. Silakan coba kembali.");
     } finally {
       setLoading(false);
     }
@@ -143,17 +143,17 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/2fa-verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ challengeId, code: otpCode }),
+        body: JSON.stringify({ challengeId, code: otpCode.trim() }),
       });
 
       if (res.ok) {
         window.location.assign("/dashboard");
       } else {
         const data = await res.json();
-        setError(data.error || "Invalid 2FA code");
+        setError(data.error || "Kunci 2FA tidak valid atau kadaluarsa");
       }
     } catch (err) {
-      setError("Failed to verify code. Please try again.");
+      setError("Gagal memverifikasi kunci 2FA. Silakan coba lagi.");
     } finally {
       setLoading(false);
     }
@@ -216,14 +216,14 @@ export default function LoginPage() {
       <div className="relative z-10 w-full max-w-md">
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold text-primary mb-2">9Router</h1>
-          <p className="text-text-muted">
+          <p className="text-text-muted text-sm">
             {is2faPending
-              ? "Two-Factor Verification Required"
+              ? "Autentikasi Dua Langkah (2FA) Aktif"
               : samlAvailable
               ? "Sign in with SAML 2.0 Single Sign-On"
               : oidcAvailable
               ? "Sign in with your OIDC provider to access the dashboard"
-              : "Enter your password to access the dashboard"}
+              : "Masukkan password untuk membuka dashboard"}
           </p>
         </div>
 
@@ -254,20 +254,21 @@ export default function LoginPage() {
               <div className="text-center py-2">
                 <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary/10 text-primary text-xs font-medium mb-3">
                   <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-                  Awaiting Telegram Confirmation
+                  Menunggu Verifikasi Telegram
                 </div>
                 <p className="text-xs text-text-muted">
-                  Tap <b>Approve</b> in Telegram, or enter the 6-digit OTP code below.
+                  Klik <b>Setujui Akses</b> di bot Telegram, atau masukkan <b>Kunci 2FA (32-Digit)</b> di bawah:
                 </p>
               </div>
 
               <div className="flex flex-col gap-2">
-                <label className="text-sm font-medium">Verification Code</label>
+                <label className="text-xs font-semibold text-text">Kunci 2FA (32-Digit)</label>
                 <Input
                   type="text"
-                  placeholder="6-digit code or Master Key"
+                  placeholder="Tempel 32-Digit Kunci / Master Key"
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value)}
+                  className="font-mono text-center tracking-wider text-xs"
                   autoFocus
                 />
                 {error && <p className="text-xs text-red-500">{error}</p>}
@@ -276,11 +277,11 @@ export default function LoginPage() {
               <Button
                 type="submit"
                 variant="primary"
-                className="w-full"
+                className="w-full text-xs font-semibold"
                 loading={loading}
                 disabled={!otpCode.trim()}
               >
-                Verify Code
+                Verifikasi Kunci 2FA
               </Button>
 
               <Button
@@ -293,7 +294,7 @@ export default function LoginPage() {
                   setError("");
                 }}
               >
-                Back to Sign In
+                Kembali ke Halaman Login
               </Button>
             </form>
           ) : (
@@ -330,7 +331,7 @@ export default function LoginPage() {
                     <label className="text-sm font-medium">Password</label>
                     <Input
                       type="password"
-                      placeholder="Enter password"
+                      placeholder="Masukkan password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       required
@@ -339,12 +340,12 @@ export default function LoginPage() {
                     {error && <p className="text-xs text-red-500">{error}</p>}
                     {retryAfter > 0 && (
                       <p className="text-xs text-amber-600 dark:text-amber-400">
-                        Locked. Retry in <span className="font-mono">{retryAfter}s</span>.
+                        Terkunci. Coba lagi dalam <span className="font-mono">{retryAfter}s</span>.
                       </p>
                     )}
                     {resetHint && (
                       <p className="text-xs text-text-muted">
-                        Forgot password? Reset via INITIAL_PASSWORD environment variable.
+                        Lupa password? Atur melalui environment variable INITIAL_PASSWORD.
                       </p>
                     )}
                   </div>
@@ -356,7 +357,7 @@ export default function LoginPage() {
                     loading={loading}
                     disabled={retryAfter > 0}
                   >
-                    {retryAfter > 0 ? `Wait ${retryAfter}s` : "Login"}
+                    {retryAfter > 0 ? `Wait ${retryAfter}s` : "Masuk"}
                   </Button>
 
                   {hasPassword === false && (

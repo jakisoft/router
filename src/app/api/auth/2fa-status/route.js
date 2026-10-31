@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { setDashboardAuthCookie } from "@/lib/auth/dashboardSession";
-import { getChallengeStatus } from "@/lib/telegram/bot.js";
+import { getChallengeStatus, consumeApprovedChallenge } from "@/lib/telegram/bot.js";
+import { getAdapter } from "@/lib/db/driver.js";
+import { recordSecurityEvent } from "@/lib/trustEvents.js";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 
@@ -17,12 +19,23 @@ export async function GET(request) {
     const state = getChallengeStatus(challengeId);
 
     if (state.status === "approved") {
-      const cookieStore = await cookies();
-      await setDashboardAuthCookie(cookieStore, request);
-      return NextResponse.json({ success: true, authenticated: true }, { headers: NO_STORE_HEADERS });
+      const consumed = consumeApprovedChallenge(challengeId);
+      if (consumed) {
+        const cookieStore = await cookies();
+        await setDashboardAuthCookie(cookieStore, request);
+        try {
+          const db = await getAdapter();
+          recordSecurityEvent(db, { event: "login-telegram-approved", ip: state.ip });
+        } catch {}
+        return NextResponse.json({ success: true, authenticated: true }, { headers: NO_STORE_HEADERS });
+      }
     }
 
     if (state.status === "rejected") {
+      try {
+        const db = await getAdapter();
+        recordSecurityEvent(db, { event: "login-telegram-rejected", ip: state.ip });
+      } catch {}
       return NextResponse.json({ success: false, rejected: true }, { headers: NO_STORE_HEADERS });
     }
 
