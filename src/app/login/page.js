@@ -18,8 +18,10 @@ export default function LoginPage() {
   const [samlLoginLabel, setSamlLoginLabel] = useState("Sign in with SAML SSO");
   const [mustChange, setMustChange] = useState(false);
   const [newPassword, setNewPassword] = useState("");
+  const [is2faPending, setIs2faPending] = useState(false);
+  const [challengeId, setChallengeId] = useState("");
+  const [otpCode, setOtpCode] = useState("");
 
-  // Countdown for rate-limit
   useEffect(() => {
     if (retryAfter <= 0) return;
     const id = setInterval(() => setRetryAfter((s) => (s > 0 ? s - 1 : 0)), 1000);
@@ -52,7 +54,6 @@ export default function LoginPage() {
           setSamlConfigured(data.samlConfigured === true);
           setSamlLoginLabel(data.samlLoginLabel || "Sign in with SAML SSO");
         } else {
-          // Safe fallback on non-OK response to avoid infinite loading state.
           setHasPassword(true);
         }
       } catch (err) {
@@ -62,6 +63,38 @@ export default function LoginPage() {
     }
     checkAuth();
   }, []);
+
+  useEffect(() => {
+    if (!is2faPending || !challengeId) return;
+
+    let active = true;
+    const pollInterval = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/auth/2fa-status?challengeId=${encodeURIComponent(challengeId)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!active) return;
+
+        if (data.authenticated) {
+          clearInterval(pollInterval);
+          window.location.assign("/dashboard");
+        } else if (data.rejected) {
+          clearInterval(pollInterval);
+          setError("Sign-in request rejected via Telegram.");
+          setIs2faPending(false);
+        } else if (data.expired) {
+          clearInterval(pollInterval);
+          setError("Verification request timed out. Please try again.");
+          setIs2faPending(false);
+        }
+      } catch {}
+    }, 2000);
+
+    return () => {
+      active = false;
+      clearInterval(pollInterval);
+    };
+  }, [is2faPending, challengeId]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -82,6 +115,11 @@ export default function LoginPage() {
           setMustChange(true);
           return;
         }
+        if (data.requires2fa) {
+          setChallengeId(data.challengeId);
+          setIs2faPending(true);
+          return;
+        }
         window.location.assign("/dashboard");
       } else {
         const data = await res.json();
@@ -96,7 +134,31 @@ export default function LoginPage() {
     }
   };
 
-  // Force a new password before entering the dashboard (default + remote).
+  const handleVerify2fa = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+
+    try {
+      const res = await fetch("/api/auth/2fa-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challengeId, code: otpCode }),
+      });
+
+      if (res.ok) {
+        window.location.assign("/dashboard");
+      } else {
+        const data = await res.json();
+        setError(data.error || "Invalid 2FA code");
+      }
+    } catch (err) {
+      setError("Failed to verify code. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSetNewPassword = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -137,7 +199,6 @@ export default function LoginPage() {
 
   const passwordAvailable = authMode === "password" || authMode === "both" || !ssoAvailable;
 
-  // Show loading state while checking password
   if (hasPassword === null) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-bg p-4">
@@ -151,13 +212,14 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-bg p-4 relative overflow-hidden">
-      {/* Faint grid background */}
       <div className="landing-grid absolute inset-0 pointer-events-none" aria-hidden="true" />
       <div className="relative z-10 w-full max-w-md">
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold text-primary mb-2">9Router</h1>
           <p className="text-text-muted">
-            {samlAvailable
+            {is2faPending
+              ? "Two-Factor Verification Required"
+              : samlAvailable
               ? "Sign in with SAML 2.0 Single Sign-On"
               : oidcAvailable
               ? "Sign in with your OIDC provider to access the dashboard"
@@ -187,82 +249,126 @@ export default function LoginPage() {
                 Set password
               </Button>
             </form>
-          ) : (
-          <div className="flex flex-col gap-4">
-            {samlAvailable && (
-              <Button type="button" variant="primary" className="w-full" onClick={handleSamlLogin}>
-                {samlLoginLabel}
-              </Button>
-            )}
-
-            {oidcAvailable && (
-              <Button type="button" variant="primary" className="w-full" onClick={handleOidcLogin}>
-                {oidcLoginLabel}
-              </Button>
-            )}
-
-            {ssoAvailable && passwordAvailable && <div className="h-px bg-border/60" />}
-
-            {passwordAvailable ? (
-              <form onSubmit={handleLogin} className="flex flex-col gap-4">
-                {isSsoEnabled && !ssoAvailable && (
-                  <p className="text-xs text-amber-600 dark:text-amber-400 text-center">
-                    {activeSsoType === "saml" ? "SAML SSO" : "OIDC"} login is enabled, but configuration is incomplete. Password login is still available for recovery.
-                  </p>
-                )}
-
-                {authMode === "both" && ssoAvailable && (
-                  <p className="text-xs text-text-muted text-center">
-                    Password and {activeSsoType === "saml" ? "SAML SSO" : "OIDC"} login are both enabled.
-                  </p>
-                )}
-
-                <div className="flex flex-col gap-2">
-                  <label className="text-sm font-medium">Password</label>
-                  <Input
-                    type="password"
-                    placeholder="Enter password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    autoFocus={!oidcAvailable}
-                  />
-                  {error && <p className="text-xs text-red-500">{error}</p>}
-                  {retryAfter > 0 && (
-                    <p className="text-xs text-amber-600 dark:text-amber-400">
-                      Locked. Retry in <span className="font-mono">{retryAfter}s</span>.
-                    </p>
-                  )}
-                  {resetHint && (
-                    <p className="text-xs text-text-muted">
-                      Forgot password? Open <code className="bg-sidebar px-1 rounded">9router</code> CLI on the host → <b>Settings</b> → <b>Reset Password to Default</b>.
-                    </p>
-                  )}
+          ) : is2faPending ? (
+            <form onSubmit={handleVerify2fa} className="flex flex-col gap-4">
+              <div className="text-center py-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary/10 text-primary text-xs font-medium mb-3">
+                  <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
+                  Awaiting Telegram Confirmation
                 </div>
-
-                <Button
-                  type="submit"
-                  variant="primary"
-                  className="w-full"
-                  loading={loading}
-                  disabled={retryAfter > 0}
-                >
-                  {retryAfter > 0 ? `Wait ${retryAfter}s` : "Login"}
-                </Button>
-
-                <p className="text-xs text-center text-text-muted mt-2">
-                  Default password is <code className="bg-sidebar px-1 rounded">123456</code>
+                <p className="text-xs text-text-muted">
+                  Tap <b>Approve</b> in Telegram, or enter the 6-digit OTP code below.
                 </p>
-                {hasPassword === false && (
-                  <p className="text-xs text-center text-amber-600 dark:text-amber-400">
-                    Security risk: no password set. You will be asked to set one when logging in remotely.
-                  </p>
-                )}
-              </form>
-            ) : (
-              error && <p className="text-xs text-red-500">{error}</p>
-            )}
-          </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-medium">Verification Code</label>
+                <Input
+                  type="text"
+                  placeholder="6-digit code or Master Key"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  autoFocus
+                />
+                {error && <p className="text-xs text-red-500">{error}</p>}
+              </div>
+
+              <Button
+                type="submit"
+                variant="primary"
+                className="w-full"
+                loading={loading}
+                disabled={!otpCode.trim()}
+              >
+                Verify Code
+              </Button>
+
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full text-xs"
+                onClick={() => {
+                  setIs2faPending(false);
+                  setOtpCode("");
+                  setError("");
+                }}
+              >
+                Back to Sign In
+              </Button>
+            </form>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {samlAvailable && (
+                <Button type="button" variant="primary" className="w-full" onClick={handleSamlLogin}>
+                  {samlLoginLabel}
+                </Button>
+              )}
+
+              {oidcAvailable && (
+                <Button type="button" variant="primary" className="w-full" onClick={handleOidcLogin}>
+                  {oidcLoginLabel}
+                </Button>
+              )}
+
+              {ssoAvailable && passwordAvailable && <div className="h-px bg-border/60" />}
+
+              {passwordAvailable ? (
+                <form onSubmit={handleLogin} className="flex flex-col gap-4">
+                  {isSsoEnabled && !ssoAvailable && (
+                    <p className="text-xs text-amber-600 dark:text-amber-400 text-center">
+                      {activeSsoType === "saml" ? "SAML SSO" : "OIDC"} login is enabled, but configuration is incomplete. Password login is still available for recovery.
+                    </p>
+                  )}
+
+                  {authMode === "both" && ssoAvailable && (
+                    <p className="text-xs text-text-muted text-center">
+                      Password and {activeSsoType === "saml" ? "SAML SSO" : "OIDC"} login are both enabled.
+                    </p>
+                  )}
+
+                  <div className="flex flex-col gap-2">
+                    <label className="text-sm font-medium">Password</label>
+                    <Input
+                      type="password"
+                      placeholder="Enter password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      autoFocus={!oidcAvailable}
+                    />
+                    {error && <p className="text-xs text-red-500">{error}</p>}
+                    {retryAfter > 0 && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400">
+                        Locked. Retry in <span className="font-mono">{retryAfter}s</span>.
+                      </p>
+                    )}
+                    {resetHint && (
+                      <p className="text-xs text-text-muted">
+                        Forgot password? Reset via INITIAL_PASSWORD environment variable.
+                      </p>
+                    )}
+                  </div>
+
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    className="w-full"
+                    loading={loading}
+                    disabled={retryAfter > 0}
+                  >
+                    {retryAfter > 0 ? `Wait ${retryAfter}s` : "Login"}
+                  </Button>
+
+                  {hasPassword === false && (
+                    <p className="text-xs text-center text-amber-600 dark:text-amber-400">
+                      Security risk: no password set. You will be asked to set one when logging in remotely.
+                    </p>
+                  )}
+                </form>
+              ) : (
+                error && <p className="text-xs text-red-500">{error}</p>
+              )}
+            </div>
           )}
         </Card>
       </div>

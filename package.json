@@ -1,7 +1,13 @@
 {
-  "name": "9router-app",
+  "name": "9router",
   "version": "0.5.112",
-  "description": "9Router web dashboard",
+  "description": "9Router AI Gateway by JakiSoft",
+  "author": "JakiSoft",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jakisoft/9router.git"
+  },
+  "homepage": "https://github.com/jakisoft/9router#readme",
   "private": true,
   "scripts": {
     "dev": "next dev --port 20127",
@@ -21,6 +27,7 @@
     "@dnd-kit/modifiers": "^9.0.0",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@icanseeuanywhere/telekaf": "^4.17.1",
     "@monaco-editor/react": "^4.7.0",
     "@next/third-parties": "^16.2.9",
     "@node-saml/node-saml": "^5.1.0",
