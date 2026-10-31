@@ -25,7 +25,6 @@ const PUBLIC_API_PATHS = [
   "/api/locale",
   "/api/auth/login",
   "/api/auth/2fa-status",
-  "/api/auth/2fa-verify",
   "/api/auth/logout",
   "/api/auth/status",
   "/api/auth/oidc",

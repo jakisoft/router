@@ -2,44 +2,52 @@ import dns from "node:dns";
 dns.setDefaultResultOrder("ipv4first");
 
 import { Telegraf, RichMessage } from "@icanseeuanywhere/telekaf";
-import fs from "node:fs";
-import path from "node:path";
 import crypto from "node:crypto";
-import { DATA_DIR } from "@/lib/dataDir.js";
 import { getSettings } from "@/lib/localDb.js";
-import { listSecurityEvents, listTrustEvents } from "@/lib/trustEvents.js";
+import { listSecurityEvents } from "@/lib/trustEvents.js";
 import { getAdapter } from "@/lib/db/driver.js";
 
 const challenges = new Map();
 let botInstance = null;
 let botStarted = false;
 
-function generate32DigitKey() {
-  return crypto.randomBytes(16).toString("hex").toUpperCase();
+export function parseClientInfo(uaString) {
+  if (!uaString) return "Perangkat Tidak Dikenal";
+  let os = "OS Tidak Dikenal";
+  if (/windows nt 10/i.test(uaString)) os = "Windows 10/11";
+  else if (/windows nt 6\.3/i.test(uaString)) os = "Windows 8.1";
+  else if (/windows nt 6\.1/i.test(uaString)) os = "Windows 7";
+  else if (/windows/i.test(uaString)) os = "Windows";
+  else if (/android/i.test(uaString)) os = "Android";
+  else if (/iphone|ipad|ipod/i.test(uaString)) os = "iOS";
+  else if (/macintosh|mac os x/i.test(uaString)) os = "macOS";
+  else if (/linux/i.test(uaString)) os = "Linux";
+
+  let browser = "Browser";
+  if (/edg\//i.test(uaString)) browser = "Edge " + (uaString.match(/edg\/([\d.]+)/i)?.[1]?.split(".")[0] || "");
+  else if (/chrome\/|crios\//i.test(uaString)) browser = "Chrome " + (uaString.match(/(?:chrome|crios)\/([\d.]+)/i)?.[1]?.split(".")[0] || "");
+  else if (/firefox\/|fxios\//i.test(uaString)) browser = "Firefox " + (uaString.match(/(?:firefox|fxios)\/([\d.]+)/i)?.[1]?.split(".")[0] || "");
+  else if (/safari/i.test(uaString) && !/chrome/i.test(uaString)) browser = "Safari " + (uaString.match(/version\/([\d.]+)/i)?.[1]?.split(".")[0] || "");
+  else if (/curl/i.test(uaString)) browser = "cURL Terminal";
+
+  return `${browser} (${os})`;
 }
 
-function loadMasterKey() {
-  const filePath = path.join(DATA_DIR, "2fa-master-key");
+export function extractRealIp(request) {
   try {
-    if (fs.existsSync(filePath)) {
-      const saved = fs.readFileSync(filePath, "utf8").trim();
-      if (saved && saved.length === 32) return saved;
+    const cf = request?.headers?.get?.("cf-connecting-ip");
+    if (cf && cf.trim()) return cf.trim();
+    const real = request?.headers?.get?.("x-real-ip");
+    if (real && real.trim() && !real.startsWith("127.")) return real.trim();
+    const fwd = request?.headers?.get?.("x-forwarded-for");
+    if (fwd && fwd.trim()) {
+      const parts = fwd.split(",").map((s) => s.trim()).filter((s) => s && !s.startsWith("127.") && s !== "::1");
+      if (parts.length > 0) return parts[0];
     }
+    if (real && real.trim()) return real.trim();
+    if (fwd && fwd.trim()) return fwd.split(",")[0].trim();
   } catch {}
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const generated = generate32DigitKey();
-    fs.writeFileSync(filePath, generated, { mode: 0o600 });
-    return generated;
-  } catch {
-    return generate32DigitKey();
-  }
-}
-
-const MASTER_2FA_KEY = loadMasterKey();
-
-export function getMaster2faKey() {
-  return MASTER_2FA_KEY;
+  return "127.0.0.1";
 }
 
 export function isTelegram2faEnabled() {
@@ -65,14 +73,13 @@ function cleanExpiredChallenges() {
 export function createLoginChallenge({ ip, userAgent }) {
   cleanExpiredChallenges();
   const challengeId = crypto.randomUUID();
-  const otp = generate32DigitKey();
   const expiresAt = Date.now() + 5 * 60 * 1000;
+  const device = parseClientInfo(userAgent);
 
   const challenge = {
     id: challengeId,
-    otp,
-    ip: ip || "unknown",
-    userAgent: userAgent || "unknown",
+    ip: ip || "127.0.0.1",
+    device,
     status: "pending",
     createdAt: Date.now(),
     expiresAt,
@@ -88,28 +95,6 @@ export function createLoginChallenge({ ip, userAgent }) {
   };
 }
 
-export function verifyLoginChallenge(challengeId, code) {
-  cleanExpiredChallenges();
-  if (!code || !challengeId) return false;
-  const cleanCode = String(code).trim().toUpperCase();
-
-  const item = challenges.get(challengeId);
-  if (!item || item.status === "consumed") return false;
-
-  if (item.expiresAt < Date.now()) {
-    challenges.delete(challengeId);
-    return false;
-  }
-
-  if (cleanCode === MASTER_2FA_KEY || item.otp === cleanCode) {
-    item.status = "consumed";
-    challenges.delete(challengeId);
-    return true;
-  }
-
-  return false;
-}
-
 export function getChallengeStatus(challengeId) {
   cleanExpiredChallenges();
   if (!challengeId) return { status: "not_found" };
@@ -119,7 +104,7 @@ export function getChallengeStatus(challengeId) {
     challenges.delete(challengeId);
     return { status: "expired" };
   }
-  return { status: item.status, ip: item.ip, expiresAt: item.expiresAt };
+  return { status: item.status, ip: item.ip, device: item.device, expiresAt: item.expiresAt };
 }
 
 export function consumeApprovedChallenge(challengeId) {
@@ -152,28 +137,16 @@ export function rejectChallenge(challengeId) {
 }
 
 function buildMainMenuMessage() {
-  const h = new RichMessage.H();
-  h.heading(1, "9Router Control Hub")
-   .paragraph("Centralized edge gateway and LLM distribution interface.")
-   .divider()
-   .taskList(
-     { text: "Proxy Core: Active", checked: true },
-     { text: "At-Rest Cryptography: AES-256-GCM", checked: true },
-     { text: "2FA Protection: Enforced (32-Digit)", checked: true },
-   )
-   .paragraph(`Master Key: <code>${MASTER_2FA_KEY}</code>`);
-
   const keyboard = [
     [
       { text: "  📊 Status Sistem  ", callback_data: "action:status" },
-      { text: "  🔑 Kunci 2FA      ", callback_data: "action:2fa" }
+      { text: "  🌐 Model AI        ", callback_data: "action:models" }
     ],
     [
-      { text: "  🌐 Model AI        ", callback_data: "action:models" },
-      { text: "  🛡️ Audit Keamanan  ", callback_data: "action:audit" }
+      { text: "  🛡️ Audit Keamanan  ", callback_data: "action:audit" },
+      { text: "  🔄 Refresh Panel   ", callback_data: "action:menu" }
     ],
     [
-      { text: "  🔄 Refresh Panel   ", callback_data: "action:menu" },
       { text: "  🔒 Kunci Sesi     ", callback_data: "action:lock" }
     ]
   ];
@@ -185,14 +158,12 @@ function buildMainMenuMessage() {
     "",
     "• Gateway Core: <b>Aktif & Siap</b>",
     "• Enkripsi Data: <b>AES-256-GCM</b>",
-    "• Proteksi 2FA: <b>32-Digit Enforced</b>",
+    "• Verifikasi Login: <b>1-Click Telegram Approval</b>",
     "",
-    "<b>Master Key 2FA:</b>",
-    `<code>${MASTER_2FA_KEY}</code>`,
-    "<i>(Ketuk kunci di atas untuk langsung copy)</i>"
+    "Pilih menu di bawah untuk mengelola sistem secara interaktif."
   ].join("\n");
 
-  return { rich: h.build(), text, reply_markup: { inline_keyboard: keyboard } };
+  return { text, reply_markup: { inline_keyboard: keyboard } };
 }
 
 function buildStatusMessage() {
@@ -220,33 +191,6 @@ function buildStatusMessage() {
     `• Platform: <b>Linux x64</b>`,
     "",
     "<blockquote>Status operasional normal di balik reverse proxy SSL https://jakky.org</blockquote>"
-  ].join("\n");
-
-  return { text, reply_markup: { inline_keyboard: keyboard } };
-}
-
-function build2faMessage() {
-  cleanExpiredChallenges();
-  const pendingCount = Array.from(challenges.values()).filter(c => c.status === "pending").length;
-
-  const keyboard = [
-    [
-      { text: "  🔙 Menu Utama     ", callback_data: "action:menu" },
-      { text: "  🔄 Refresh Kunci  ", callback_data: "action:2fa" }
-    ]
-  ];
-
-  const text = [
-    "<b>🔑 Manajemen Identitas & Kunci 2FA</b>",
-    "",
-    "Setiap login web wajib lolos verifikasi kunci 32-digit atau persetujuan inline.",
-    "",
-    "<b>Master Key 2FA (32-Digit):</b>",
-    `<code>${MASTER_2FA_KEY}</code>`,
-    "<i>(Ketuk kunci di atas untuk langsung menyalin)</i>",
-    "",
-    `• Tantangan Aktif: <b>${pendingCount} sesi pending</b>`,
-    `• Masa Berlaku: <b>300 detik (5 menit)</b>`
   ].join("\n");
 
   return { text, reply_markup: { inline_keyboard: keyboard } };
@@ -299,23 +243,35 @@ async function buildAuditMessage() {
     ]
   ];
 
-  const lines = [
-    "<b>🛡️ Log Audit Keamanan & Event</b>",
-    ""
-  ];
-
   if (!logs || logs.length === 0) {
-    lines.push("Belum ada anomali atau ancaman keamanan tercatat.");
-  } else {
-    for (const item of logs) {
-      const timeStr = item.createdAt ? item.createdAt.split("T")[1]?.slice(0, 8) : "";
-      const statusIcon = item.breach ? "🔴" : "🟢";
-      lines.push(`${statusIcon} [${timeStr}] <b>${item.event}</b>`);
-      lines.push(`   └ IP: <code>${item.ip || "unknown"}</code>`);
-    }
+    const text = [
+      "<b>🛡️ Tabel Audit Keamanan & Event</b>",
+      "",
+      "Belum ada catatan aktivitas keamanan baru."
+    ].join("\n");
+    return { text, reply_markup: { inline_keyboard: keyboard } };
   }
 
-  return { text: lines.join("\n"), reply_markup: { inline_keyboard: keyboard } };
+  const header = "┌───────┬───────────────────┬─────────────────┐\n│ WAKTU │ EVENT             │ IP ALAMAT       │\n├───────┼───────────────────┼─────────────────┤\n";
+  const rows = logs.map((item) => {
+    const timeStr = item.createdAt ? item.createdAt.split("T")[1]?.slice(0, 5) : "--:--";
+    const ev = (item.event || "unknown").slice(0, 17).padEnd(17);
+    const ip = (item.ip || "unknown").slice(0, 15).padEnd(15);
+    return `│ ${timeStr} │ ${ev} │ ${ip} │`;
+  }).join("\n");
+  const footer = "\n└───────┴───────────────────┴─────────────────┘";
+
+  const tableAscii = `<pre>${header}${rows}${footer}</pre>`;
+
+  const text = [
+    "<b>🛡️ Tabel Audit Keamanan & Event</b>",
+    "",
+    tableAscii,
+    "",
+    "<i>Catatan peristiwa akses, verifikasi, dan penolakan login tercatat secara real-time.</i>"
+  ].join("\n");
+
+  return { text, reply_markup: { inline_keyboard: keyboard } };
 }
 
 async function notifyLoginAttempt(challenge) {
@@ -333,16 +289,13 @@ async function notifyLoginAttempt(challenge) {
   const text = [
     "<b>🔐 Permintaan Masuk Dashboard</b>",
     "",
-    "Terdeteksi percobaan login yang membutuhkan verifikasi Anda:",
-    `• IP Pengakses: <code>${challenge.ip}</code>`,
-    `• Perangkat: <code>${challenge.userAgent.slice(0, 50)}</code>`,
+    "Terdeteksi percobaan masuk ke dashboard 9Router:",
+    `• IP Asli: <code>${challenge.ip}</code>`,
+    `• Perangkat: <b>${challenge.device}</b>`,
     `• Waktu: <code>${new Date().toLocaleTimeString("id-ID")}</code>`,
     "",
-    "<b>Kunci 2FA Anda (32-Digit):</b>",
-    `<code>${challenge.otp}</code>`,
-    "<i>(Ketuk kunci di atas untuk langsung menyalin ke clipboard)</i>",
-    "",
-    "Anda dapat menyetujui langsung dengan tombol di bawah, atau masukkan kunci di layar browser."
+    "Apakah Anda ingin mengizinkan akses sesi login ini?",
+    "<i>Ketuk tombol Setujui Akses di bawah untuk langsung membuka dashboard.</i>"
   ].join("\n");
 
   try {
@@ -363,10 +316,10 @@ export async function sendStartupNotification() {
   const keyboard = [
     [
       { text: "  📊 Status Sistem  ", callback_data: "action:status" },
-      { text: "  🔑 Kunci 2FA      ", callback_data: "action:2fa" }
+      { text: "  🌐 Model AI        ", callback_data: "action:models" }
     ],
     [
-      { text: "  🌐 Model AI        ", callback_data: "action:models" },
+      { text: "  🛡️ Audit Keamanan  ", callback_data: "action:audit" },
       { text: "  ⚙️ Menu Utama     ", callback_data: "action:menu" }
     ]
   ];
@@ -379,14 +332,9 @@ export async function sendStartupNotification() {
     "<b>Informasi Server:</b>",
     `• Domain: <code>https://jakky.org</code>`,
     `• Port: <code>${process.env.PORT || 20127}</code>`,
-    "",
-    "<b>Master 2FA Key (32-Digit):</b>",
-    `<code>${MASTER_2FA_KEY}</code>`,
-    "<i>(Ketuk kunci di atas untuk langsung copy)</i>",
-    "",
-    "• Enkripsi At-Rest: <b>Aktif</b>",
-    "• Injeksi Prompt: <b>Siap</b>",
-    "• Proteksi 2FA: <b>Enforced</b>"
+    "• Verifikasi Login: <b>1-Click Telegram Approval Aktif</b>",
+    "• Enkripsi Data: <b>AES-256-GCM</b>",
+    "• Engine Variant: <b>Siap & Aktif</b>"
   ].join("\n");
 
   try {
@@ -465,15 +413,6 @@ export function initTelegramBot() {
       } catch {}
     });
 
-    bot.action("action:2fa", async (ctx) => {
-      try {
-        await ctx.answerCbQuery();
-        await ctx.editMessageText("<i>⏳ Sedang memeriksa data 2FA...</i>", { parse_mode: "HTML" });
-        const msg = build2faMessage();
-        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
-      } catch {}
-    });
-
     bot.action("action:models", async (ctx) => {
       try {
         await ctx.answerCbQuery();
@@ -486,7 +425,7 @@ export function initTelegramBot() {
     bot.action("action:audit", async (ctx) => {
       try {
         await ctx.answerCbQuery();
-        await ctx.editMessageText("<i>⏳ Sedang mengambil log audit...</i>", { parse_mode: "HTML" });
+        await ctx.editMessageText("<i>⏳ Sedang membuat tabel audit...</i>", { parse_mode: "HTML" });
         const msg = await buildAuditMessage();
         await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
       } catch {}
@@ -508,7 +447,7 @@ export function initTelegramBot() {
         await ctx.editMessageText("<i>⏳ Mengesahkan login...</i>", { parse_mode: "HTML" });
         const success = approveChallenge(challengeId);
         const text = success
-          ? `<b>✅ Login Berhasil Disetujui!</b>\n\nSesi web telah diizinkan pada ${new Date().toLocaleTimeString("id-ID")}. Halaman dashboard akan langsung terbuka.`
+          ? `<b>✅ Login Berhasil Disetujui!</b>\n\nSesi web telah diizinkan pada ${new Date().toLocaleTimeString("id-ID")}. Halaman dashboard akan langsung terbuka otomatis.`
           : "<b>⚠️ Sesi Kadaluarsa</b>\n\nPermintaan verifikasi ini telah berakhir atau tidak ditemukan.";
         await ctx.editMessageText(text, { parse_mode: "HTML" });
       } catch {}

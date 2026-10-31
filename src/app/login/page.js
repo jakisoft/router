@@ -20,7 +20,6 @@ export default function LoginPage() {
   const [newPassword, setNewPassword] = useState("");
   const [is2faPending, setIs2faPending] = useState(false);
   const [challengeId, setChallengeId] = useState("");
-  const [otpCode, setOtpCode] = useState("");
 
   useEffect(() => {
     if (retryAfter <= 0) return;
@@ -80,11 +79,11 @@ export default function LoginPage() {
           window.location.assign("/dashboard");
         } else if (data.rejected) {
           clearInterval(pollInterval);
-          setError("Permintaan login ditolak via Telegram.");
+          setError("Permintaan masuk ditolak melalui bot Telegram.");
           setIs2faPending(false);
         } else if (data.expired) {
           clearInterval(pollInterval);
-          setError("Sesi verifikasi kadaluarsa. Silakan ulangi login.");
+          setError("Sesi konfirmasi kadaluarsa. Silakan coba masuk kembali.");
           setIs2faPending(false);
         }
       } catch {}
@@ -129,31 +128,6 @@ export default function LoginPage() {
       }
     } catch (err) {
       setError("Terjadi kesalahan. Silakan coba kembali.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerify2fa = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setError("");
-
-    try {
-      const res = await fetch("/api/auth/2fa-verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ challengeId, code: otpCode.trim() }),
-      });
-
-      if (res.ok) {
-        window.location.assign("/dashboard");
-      } else {
-        const data = await res.json();
-        setError(data.error || "Kunci 2FA tidak valid atau kadaluarsa");
-      }
-    } catch (err) {
-      setError("Gagal memverifikasi kunci 2FA. Silakan coba lagi.");
     } finally {
       setLoading(false);
     }
@@ -218,7 +192,7 @@ export default function LoginPage() {
           <h1 className="text-3xl font-bold text-primary mb-2">9Router</h1>
           <p className="text-text-muted text-sm">
             {is2faPending
-              ? "Autentikasi Dua Langkah (2FA) Aktif"
+              ? "Konfirmasi Masuk Telegram"
               : samlAvailable
               ? "Sign in with SAML 2.0 Single Sign-On"
               : oidcAvailable
@@ -250,39 +224,27 @@ export default function LoginPage() {
               </Button>
             </form>
           ) : is2faPending ? (
-            <form onSubmit={handleVerify2fa} className="flex flex-col gap-4">
-              <div className="text-center py-2">
-                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary/10 text-primary text-xs font-medium mb-3">
-                  <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-                  Menunggu Verifikasi Telegram
-                </div>
-                <p className="text-xs text-text-muted">
-                  Klik <b>Setujui Akses</b> di bot Telegram, atau masukkan <b>Kunci 2FA (32-Digit)</b> di bawah:
+            <div className="flex flex-col gap-5 py-2 text-center">
+              <div className="mx-auto w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+                <svg className="w-6 h-6 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                </svg>
+              </div>
+
+              <div>
+                <h2 className="text-base font-semibold text-text">Konfirmasi dari Bot Telegram</h2>
+                <p className="text-xs text-text-muted mt-1.5 leading-relaxed">
+                  Permintaan masuk telah dikirim ke bot <b>@jakiroutebot</b>.<br />
+                  Ketuk tombol <b>Setujui Akses</b> di Telegram untuk melanjutkan ke dashboard.
                 </p>
               </div>
 
-              <div className="flex flex-col gap-2">
-                <label className="text-xs font-semibold text-text">Kunci 2FA (32-Digit)</label>
-                <Input
-                  type="text"
-                  placeholder="Tempel 32-Digit Kunci / Master Key"
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value)}
-                  className="font-mono text-center tracking-wider text-xs"
-                  autoFocus
-                />
-                {error && <p className="text-xs text-red-500">{error}</p>}
+              <div className="inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-full bg-sidebar border border-border/60 text-text-muted text-xs mx-auto">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                Menunggu persetujuan pemilik...
               </div>
 
-              <Button
-                type="submit"
-                variant="primary"
-                className="w-full text-xs font-semibold"
-                loading={loading}
-                disabled={!otpCode.trim()}
-              >
-                Verifikasi Kunci 2FA
-              </Button>
+              {error && <p className="text-xs text-red-500">{error}</p>}
 
               <Button
                 type="button"
@@ -290,13 +252,12 @@ export default function LoginPage() {
                 className="w-full text-xs"
                 onClick={() => {
                   setIs2faPending(false);
-                  setOtpCode("");
                   setError("");
                 }}
               >
-                Kembali ke Halaman Login
+                Batalkan &amp; Kembali
               </Button>
-            </form>
+            </div>
           ) : (
             <div className="flex flex-col gap-4">
               {samlAvailable && (
