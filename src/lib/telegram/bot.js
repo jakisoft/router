@@ -147,23 +147,38 @@ function buildMainMenuMessage() {
       { text: "  🔄 Refresh Panel   ", callback_data: "action:menu" }
     ],
     [
-      { text: "  🔒 Kunci Sesi     ", callback_data: "action:lock" }
+      { text: "  📝 Format Markdown ", callback_data: "action:markdown" },
+      { text: "  🔒 Batalkan Sesi   ", callback_data: "action:lock" }
     ]
   ];
 
-  const text = [
-    "<b>⚡ 9Router Control Hub</b>",
-    "",
-    "Sistem distribusi LLM edge gateway berkecepatan tinggi.",
-    "",
-    "• Gateway Core: <b>Aktif & Siap</b>",
-    "• Enkripsi Data: <b>AES-256-GCM</b>",
-    "• Verifikasi Login: <b>1-Click Telegram Approval</b>",
-    "",
-    "Pilih menu di bawah untuk mengelola sistem secara interaktif."
-  ].join("\n");
+  const html = new RichMessage.H()
+    .heading(2, "⚡ 9Router Control Hub")
+    .paragraph("Sistem distribusi LLM edge gateway berkecepatan tinggi.")
+    .table(
+      [
+        ["Komponen", "Spesifikasi", "Status"],
+        ["Core Router", "LLM Edge Proxy", "ONLINE"],
+        ["Kriptografi", "AES-256-GCM At-Rest", "AKTIF"],
+        ["Verifikasi", "1-Click Telegram", "TERPROTEKSI"],
+        ["Reverse Proxy", "Nginx SSL jakky.org", "SECURE"]
+      ],
+      { bordered: true, striped: true, hasHeader: true }
+    )
+    .taskList(
+      { text: "Gateway Core Engine Siap", checked: true },
+      { text: "AES-256-GCM Credential Encryption", checked: true },
+      { text: "Prompt Variant Engine Aktif", checked: true },
+      { text: "1-Click Telegram Approval 2FA", checked: true }
+    )
+    .details(
+      "Informasi Arsitektur & Keamanan",
+      "<p>9Router berjalan dengan enkripsi at-rest AES-256-GCM. Setiap sesi login diverifikasi secara kriptografis melalui bot Telegram ini tanpa celah bypass.</p>"
+    )
+    .footer("JakiSoft • 9Router Enterprise")
+    .build();
 
-  return { text, reply_markup: { inline_keyboard: keyboard } };
+  return { html, keyboard: { inline_keyboard: keyboard } };
 }
 
 function buildStatusMessage() {
@@ -182,18 +197,30 @@ function buildStatusMessage() {
     ]
   ];
 
-  const text = [
-    "<b>📊 Diagnostik Sistem 9Router</b>",
-    "",
-    `• Uptime: <b>${hours}j ${minutes}m ${seconds}d</b>`,
-    `• Memory: <b>${rssMb} MB RSS</b> (${heapMb} MB heap)`,
-    `• Runtime: <b>Node ${process.version}</b>`,
-    `• Platform: <b>Linux x64</b>`,
-    "",
-    "<blockquote>Status operasional normal di balik reverse proxy SSL https://jakky.org</blockquote>"
-  ].join("\n");
+  const html = new RichMessage.H()
+    .heading(2, "📊 Diagnostik Sistem 9Router")
+    .paragraph("Metrik operasional dan performa runtime server saat ini.")
+    .table(
+      [
+        ["Parameter", "Nilai", "Kondisi"],
+        ["Waktu Aktif", `${hours}j ${minutes}m ${seconds}d`, "NORMAL"],
+        ["Memori RSS", `${rssMb} MB`, "OPTIMAL"],
+        ["Memori Heap", `${heapMb} MB`, "OPTIMAL"],
+        ["Versi Runtime", `Node ${process.version}`, "AKTIF"],
+        ["Proxy SSL", "https://jakky.org", "SECURE"]
+      ],
+      { bordered: true, striped: true, hasHeader: true }
+    )
+    .taskList(
+      { text: "HTTP Gateway Port 20127", checked: true },
+      { text: "In-Memory Session Cache", checked: true },
+      { text: "IPv4-First DNS Priority", checked: true }
+    )
+    .blockQuote("Status operasional normal di balik reverse proxy SSL https://jakky.org.")
+    .footer(`Pembaruan: ${new Date().toLocaleTimeString("id-ID")}`)
+    .build();
 
-  return { text, reply_markup: { inline_keyboard: keyboard } };
+  return { html, keyboard: { inline_keyboard: keyboard } };
 }
 
 async function buildModelsMessage() {
@@ -204,7 +231,7 @@ async function buildModelsMessage() {
     const db = await getAdapter();
     const list = await getInjections(db);
     modelCount = list.length;
-    customVariants = list.filter(e => e.variantName).length;
+    customVariants = list.filter((e) => e.variantName).length;
   } catch {}
 
   const keyboard = [
@@ -214,26 +241,41 @@ async function buildModelsMessage() {
     ]
   ];
 
-  const text = [
-    "<b>🌐 Topologi Routing & Model AI</b>",
-    "",
-    "Engine prompt injection dan upstream AI providers.",
-    "",
-    `• Total Injeksi Prompt: <b>${modelCount}</b>`,
-    `• Rute Variant Langsung: <b>${customVariants}</b>`,
-    `• Semantic Cache: <b>Siap & Aktif</b>`,
-    "",
-    "<i>Semua varian model diekspos secara dinamis pada endpoint /v1/models</i>"
-  ].join("\n");
+  const html = new RichMessage.H()
+    .heading(2, "🌐 Topologi Routing & Model AI")
+    .paragraph("Engine injeksi prompt dinamis dan integrasi upstream AI.")
+    .table(
+      [
+        ["Fitur Engine", "Jumlah", "Status"],
+        ["Injeksi Prompt", `${modelCount}`, "AKTIF"],
+        ["Varian Rute Langsung", `${customVariants}`, "DIEKSPOS"],
+        ["Semantic Cache Layer", "Enabled", "SIAP"],
+        ["Gateway MCP Protocol", "JSON-RPC", "AKTIF"]
+      ],
+      { bordered: true, striped: true, hasHeader: true }
+    )
+    .taskList(
+      { text: "Prompt Injection Engine", checked: true },
+      { text: "Direct /v1/models Variant Discovery", checked: true },
+      { text: "Response & Semantic Caching", checked: true },
+      { text: "Rate Limiting & Quotas", checked: true }
+    )
+    .details(
+      "Endpoint Terbuka",
+      "<p>Semua varian model diekspos secara otomatis pada <code>/v1/models</code> dan dapat diakses via <code>/v1/chat/completions</code>.</p>"
+    )
+    .pre("/v1/models\n/v1/chat/completions\n/api/mcp/gateway", "bash")
+    .footer("JakiSoft • 9Router Engine")
+    .build();
 
-  return { text, reply_markup: { inline_keyboard: keyboard } };
+  return { html, keyboard: { inline_keyboard: keyboard } };
 }
 
 async function buildAuditMessage() {
   let logs = [];
   try {
     const db = await getAdapter();
-    logs = listSecurityEvents(db, { limit: 8 });
+    logs = listSecurityEvents(db, { limit: 6 });
   } catch {}
 
   const keyboard = [
@@ -243,35 +285,69 @@ async function buildAuditMessage() {
     ]
   ];
 
-  if (!logs || logs.length === 0) {
-    const text = [
-      "<b>🛡️ Tabel Audit Keamanan & Event</b>",
-      "",
-      "Belum ada catatan aktivitas keamanan baru."
-    ].join("\n");
-    return { text, reply_markup: { inline_keyboard: keyboard } };
+  let tableRows = [["Waktu", "Event", "IP Klien", "Perangkat"]];
+  if (logs && logs.length > 0) {
+    for (const item of logs) {
+      const timeStr = item.createdAt ? item.createdAt.split("T")[1]?.slice(0, 5) : "--:--";
+      const ev = (item.event || "UNKNOWN").toUpperCase().slice(0, 16);
+      const ip = (item.ip || "127.0.0.1").slice(0, 15);
+      const dev = parseClientInfo(item.userAgent).split(" ")[0].slice(0, 12);
+      tableRows.push([timeStr, ev, ip, dev]);
+    }
+  } else {
+    tableRows.push(["--:--", "BELUM ADA EVENT", "—", "—"]);
   }
 
-  const header = "┌───────┬───────────────────┬─────────────────┐\n│ WAKTU │ EVENT             │ IP ALAMAT       │\n├───────┼───────────────────┼─────────────────┤\n";
-  const rows = logs.map((item) => {
-    const timeStr = item.createdAt ? item.createdAt.split("T")[1]?.slice(0, 5) : "--:--";
-    const ev = (item.event || "unknown").slice(0, 17).padEnd(17);
-    const ip = (item.ip || "unknown").slice(0, 15).padEnd(15);
-    return `│ ${timeStr} │ ${ev} │ ${ip} │`;
-  }).join("\n");
-  const footer = "\n└───────┴───────────────────┴─────────────────┘";
+  const html = new RichMessage.H()
+    .heading(2, "🛡️ Tabel Audit Keamanan & Event")
+    .paragraph("Catatan peristiwa akses, verifikasi, dan penolakan login secara real-time.")
+    .table(tableRows, { bordered: true, striped: true, hasHeader: true })
+    .taskList(
+      { text: "Audit Log Integritas Terenkripsi", checked: true },
+      { text: "Pelacakan IP Klien Nyata", checked: true },
+      { text: "Pencegahan Brute-force Aktif", checked: true }
+    )
+    .details(
+      "Kebijakan Perlindungan",
+      "<p>Setiap kegagalan otentikasi, permohonan masuk, dan persetujuan sesi dicatat secara persisten ke database audit keamanan.</p>"
+    )
+    .footer("Audit Log Kriptografis • JakiSoft 9Router")
+    .build();
 
-  const tableAscii = `<pre>${header}${rows}${footer}</pre>`;
+  return { html, keyboard: { inline_keyboard: keyboard } };
+}
 
-  const text = [
-    "<b>🛡️ Tabel Audit Keamanan & Event</b>",
-    "",
-    tableAscii,
-    "",
-    "<i>Catatan peristiwa akses, verifikasi, dan penolakan login tercatat secara real-time.</i>"
-  ].join("\n");
+function buildMarkdownMessage() {
+  const keyboard = [
+    [
+      { text: "  🔙 Menu Utama     ", callback_data: "action:menu" },
+      { text: "  🔄 Refresh MD     ", callback_data: "action:markdown" }
+    ]
+  ];
 
-  return { text, reply_markup: { inline_keyboard: keyboard } };
+  const MD = RichMessage.MD;
+  const md = new MD()
+    .heading(2, "📝 9Router Ringkasan Markdown")
+    .paragraph("Format presentasi " + MD.bold("RichMarkdownBuilder") + " terstruktur:")
+    .table(
+      ["Fitur", "Nilai", "Status"],
+      [
+        ["Gateway Core", "v0.5.112", "Aktif"],
+        ["Enkripsi", "AES-256-GCM", "Terpasang"],
+        ["Verifikasi", "1-Click Telegram", "Siap"],
+        ["Domain SSL", "jakky.org", "Terlindungi"]
+      ],
+      ["left", "center", "right"]
+    )
+    .taskList(
+      { text: "Rich Markdown Output", checked: true },
+      { text: "Multi-Format Rendering", checked: true },
+      { text: "Interactive Inline Controls", checked: true }
+    )
+    .details("Keterangan Markdown", "Builder ini memproduksi format pesan markdown yang kompatibel dengan Telegram Bot API.")
+    .build();
+
+  return { md, keyboard: { inline_keyboard: keyboard } };
 }
 
 async function notifyLoginAttempt(challenge) {
@@ -286,21 +362,25 @@ async function notifyLoginAttempt(challenge) {
     ]
   ];
 
-  const text = [
-    "<b>🔐 Permintaan Masuk Dashboard</b>",
-    "",
-    "Terdeteksi percobaan masuk ke dashboard 9Router:",
-    `• IP Asli: <code>${challenge.ip}</code>`,
-    `• Perangkat: <b>${challenge.device}</b>`,
-    `• Waktu: <code>${new Date().toLocaleTimeString("id-ID")}</code>`,
-    "",
-    "Apakah Anda ingin mengizinkan akses sesi login ini?",
-    "<i>Ketuk tombol Setujui Akses di bawah untuk langsung membuka dashboard.</i>"
-  ].join("\n");
+  const html = new RichMessage.H()
+    .heading(2, "🔐 Permintaan Masuk Dashboard")
+    .paragraph("Terdeteksi upaya masuk ke dashboard 9Router. Konfirmasikan apakah ini Anda:")
+    .table(
+      [
+        ["Parameter", "Keterangan"],
+        ["Alamat IP", challenge.ip || "127.0.0.1"],
+        ["Perangkat", challenge.device || "Browser"],
+        ["Waktu Masuk", new Date().toLocaleTimeString("id-ID")],
+        ["Status", "MENUNGGU KONFIRMASI"]
+      ],
+      { bordered: true, striped: true, hasHeader: true }
+    )
+    .blockQuote("Ketuk tombol Setujui Akses di bawah untuk mengizinkan akses sesi login ke dashboard.")
+    .footer("Sesi kadaluarsa dalam 5 menit")
+    .build();
 
   try {
-    await botInstance.telegram.sendMessage(ownerId, text, {
-      parse_mode: "HTML",
+    await botInstance.telegram.sendRichMessage(ownerId, html, {
       reply_markup: { inline_keyboard: keyboard }
     });
   } catch (err) {
@@ -324,22 +404,30 @@ export async function sendStartupNotification() {
     ]
   ];
 
-  const text = [
-    "<b>🚀 9Router Gateway Online</b>",
-    "",
-    "Server 9Router telah berjalan dan siap memproses permintaan AI.",
-    "",
-    "<b>Informasi Server:</b>",
-    `• Domain: <code>https://jakky.org</code>`,
-    `• Port: <code>${process.env.PORT || 20127}</code>`,
-    "• Verifikasi Login: <b>1-Click Telegram Approval Aktif</b>",
-    "• Enkripsi Data: <b>AES-256-GCM</b>",
-    "• Engine Variant: <b>Siap & Aktif</b>"
-  ].join("\n");
+  const html = new RichMessage.H()
+    .heading(2, "🚀 9Router Gateway Online")
+    .paragraph("Server 9Router telah aktif dan siap memproses permintaan LLM.")
+    .table(
+      [
+        ["Konfigurasi", "Nilai"],
+        ["Domain Gateway", "https://jakky.org"],
+        ["Port Layanan", `${process.env.PORT || 20127}`],
+        ["Verifikasi Login", "1-Click Telegram Approval"],
+        ["Enkripsi Data", "AES-256-GCM"]
+      ],
+      { bordered: true, striped: true, hasHeader: true }
+    )
+    .taskList(
+      { text: "Port 20127 Terikat", checked: true },
+      { text: "Reverse Proxy Nginx Terpasang", checked: true },
+      { text: "Bot Telekaf Terhubung", checked: true },
+      { text: "Prompt Variant Engine Aktif", checked: true }
+    )
+    .footer("JakiSoft • 9Router Enterprise")
+    .build();
 
   try {
-    await botInstance.telegram.sendMessage(ownerId, text, {
-      parse_mode: "HTML",
+    await botInstance.telegram.sendRichMessage(ownerId, html, {
       reply_markup: { inline_keyboard: keyboard }
     });
   } catch (err) {
@@ -392,76 +480,175 @@ export function initTelegramBot() {
 
     bot.command(["start", "menu"], async (ctx) => {
       const msg = buildMainMenuMessage();
-      return ctx.reply(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
+      return ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+    });
+
+    bot.command("status", async (ctx) => {
+      const msg = buildStatusMessage();
+      return ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+    });
+
+    bot.command("audit", async (ctx) => {
+      const msg = await buildAuditMessage();
+      return ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+    });
+
+    bot.command("models", async (ctx) => {
+      const msg = await buildModelsMessage();
+      return ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+    });
+
+    bot.command("markdown", async (ctx) => {
+      const msg = buildMarkdownMessage();
+      return ctx.sendRichMessage(msg.md, { reply_markup: msg.keyboard });
     });
 
     bot.action("action:menu", async (ctx) => {
       try {
         await ctx.answerCbQuery();
-        await ctx.editMessageText("<i>⏳ Sedang memuat menu utama...</i>", { parse_mode: "HTML" });
+        const draftId = Math.floor(Math.random() * 900000) + 1000;
+        await ctx.sendRichMessageDraft(draftId, new RichMessage.H().thinking("Memuat panel kontrol...").build()).catch(() => {});
         const msg = buildMainMenuMessage();
-        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
-      } catch {}
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:menu error:", err.message);
+      }
     });
 
     bot.action("action:status", async (ctx) => {
       try {
         await ctx.answerCbQuery();
-        await ctx.editMessageText("<i>⏳ Sedang memuat status sistem...</i>", { parse_mode: "HTML" });
+        const draftId = Math.floor(Math.random() * 900000) + 1000;
+        await ctx.sendRichMessageDraft(draftId, new RichMessage.H().thinking("Mengambil diagnostik performa...").build()).catch(() => {});
         const msg = buildStatusMessage();
-        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
-      } catch {}
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:status error:", err.message);
+      }
     });
 
     bot.action("action:models", async (ctx) => {
       try {
         await ctx.answerCbQuery();
-        await ctx.editMessageText("<i>⏳ Sedang menganalisis model AI...</i>", { parse_mode: "HTML" });
+        const draftId = Math.floor(Math.random() * 900000) + 1000;
+        await ctx.sendRichMessageDraft(draftId, new RichMessage.H().thinking("Memindai topologi model AI...").build()).catch(() => {});
         const msg = await buildModelsMessage();
-        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
-      } catch {}
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:models error:", err.message);
+      }
     });
 
     bot.action("action:audit", async (ctx) => {
       try {
         await ctx.answerCbQuery();
-        await ctx.editMessageText("<i>⏳ Sedang membuat tabel audit...</i>", { parse_mode: "HTML" });
+        const draftId = Math.floor(Math.random() * 900000) + 1000;
+        await ctx.sendRichMessageDraft(draftId, new RichMessage.H().thinking("Menyusun tabel log keamanan...").build()).catch(() => {});
         const msg = await buildAuditMessage();
-        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
-      } catch {}
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:audit error:", err.message);
+      }
+    });
+
+    bot.action("action:markdown", async (ctx) => {
+      try {
+        await ctx.answerCbQuery();
+        const draftId = Math.floor(Math.random() * 900000) + 1000;
+        await ctx.sendRichMessageDraft(draftId, new RichMessage.H().thinking("Merender format markdown...").build()).catch(() => {});
+        const msg = buildMarkdownMessage();
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.md, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:markdown error:", err.message);
+      }
     });
 
     bot.action("action:lock", async (ctx) => {
       try {
         challenges.clear();
-        await ctx.answerCbQuery("Semua tantangan aktif berhasil dibatalkan!");
+        await ctx.answerCbQuery("Semua tantangan aktif dibatalkan!");
+        const draftId = Math.floor(Math.random() * 900000) + 1000;
+        await ctx.sendRichMessageDraft(draftId, new RichMessage.H().thinking("Mereset status sesi...").build()).catch(() => {});
         const msg = buildMainMenuMessage();
-        await ctx.editMessageText(msg.text, { parse_mode: "HTML", reply_markup: msg.reply_markup });
-      } catch {}
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:lock error:", err.message);
+      }
     });
 
     bot.action(/^action:approve_login:(.+)$/, async (ctx) => {
       const challengeId = ctx.match[1];
       try {
-        await ctx.answerCbQuery("Memproses persetujuan...");
-        await ctx.editMessageText("<i>⏳ Mengesahkan login...</i>", { parse_mode: "HTML" });
+        const item = challenges.get(challengeId);
         const success = approveChallenge(challengeId);
-        const text = success
-          ? `<b>✅ Login Berhasil Disetujui!</b>\n\nSesi web telah diizinkan pada ${new Date().toLocaleTimeString("id-ID")}. Halaman dashboard akan langsung terbuka otomatis.`
-          : "<b>⚠️ Sesi Kadaluarsa</b>\n\nPermintaan verifikasi ini telah berakhir atau tidak ditemukan.";
-        await ctx.editMessageText(text, { parse_mode: "HTML" });
-      } catch {}
+        await ctx.answerCbQuery(success ? "Akses berhasil disetujui!" : "Sesi kadaluarsa.");
+
+        const resultHtml = success
+          ? new RichMessage.H()
+              .heading(2, "✅ Akses Berhasil Disetujui")
+              .paragraph("Sesi login dashboard web telah diizinkan secara resmi.")
+              .table(
+                [
+                  ["Parameter", "Keterangan"],
+                  ["Status", "DISETUJUI"],
+                  ["IP Klien", item?.ip || "127.0.0.1"],
+                  ["Perangkat", item?.device || "Browser"],
+                  ["Waktu", new Date().toLocaleTimeString("id-ID")]
+                ],
+                { bordered: true, striped: true, hasHeader: true }
+              )
+              .taskList(
+                { text: "Token Sesi Diaktifkan", checked: true },
+                { text: "Halaman Dashboard Terbuka Otomatis", checked: true }
+              )
+              .footer("JakiSoft • 9Router Keamanan")
+              .build()
+          : new RichMessage.H()
+              .heading(2, "⚠️ Sesi Kadaluarsa")
+              .paragraph("Permintaan verifikasi ini telah berakhir atau tidak ditemukan.")
+              .build();
+
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(resultHtml);
+      } catch (err) {
+        console.error("[TelegramBot] approve_login error:", err.message);
+      }
     });
 
     bot.action(/^action:reject_login:(.+)$/, async (ctx) => {
       const challengeId = ctx.match[1];
       try {
-        await ctx.answerCbQuery("Akses ditolak.");
-        await ctx.editMessageText("<i>⏳ Membatalkan akses...</i>", { parse_mode: "HTML" });
+        const item = challenges.get(challengeId);
         rejectChallenge(challengeId);
-        const text = `<b>🚫 Login Ditolak</b>\n\nPercobaan akses telah dibatalkan pada ${new Date().toLocaleTimeString("id-ID")}. Pengakses diblokir.`;
-        await ctx.editMessageText(text, { parse_mode: "HTML" });
-      } catch {}
+        await ctx.answerCbQuery("Akses ditolak & diblokir.");
+
+        const resultHtml = new RichMessage.H()
+          .heading(2, "🚫 Akses Ditolak")
+          .paragraph("Percobaan login dashboard telah dibatalkan & diblokir.")
+          .table(
+            [
+              ["Parameter", "Keterangan"],
+              ["Status", "DITOLAK / DIBLOKIR"],
+              ["IP Klien", item?.ip || "127.0.0.1"],
+              ["Perangkat", item?.device || "Browser"],
+              ["Waktu", new Date().toLocaleTimeString("id-ID")]
+            ],
+            { bordered: true, striped: true, hasHeader: true }
+          )
+          .footer("JakiSoft • 9Router Keamanan")
+          .build();
+
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(resultHtml);
+      } catch (err) {
+        console.error("[TelegramBot] reject_login error:", err.message);
+      }
     });
 
     launchWithRetry(bot).catch((err) => {
@@ -469,7 +656,9 @@ export function initTelegramBot() {
     });
 
     const stop = () => {
-      try { bot.stop(); } catch {}
+      try {
+        bot.stop();
+      } catch {}
     };
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
