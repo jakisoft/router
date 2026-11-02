@@ -246,9 +246,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         }
         const chatSettings = await getSettings();
         const providerThinking = (chatSettings.providerThinking || {})[provider] || null;
+        const keyAccess = await getKeyAccessContext(request);
         const promptInjects = await resolvePromptInjections({
             apiKeyId: keyAccess?.keyId || null,
-            requestedModel: injectModelName || requestedModel,
+            requestedModel: requestedModel || model,
             resolvedModel: `${provider}/${model}`,
             bareModel: model,
         });
