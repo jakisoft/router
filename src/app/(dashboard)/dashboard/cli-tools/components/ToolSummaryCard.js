@@ -3,8 +3,8 @@
 import Link from "next/link";
 import Image from "next/image";
 import { Card } from "@/shared/components";
+import { ChevronRight } from "lucide-react";
 
-// Derive simple connected/configured/not-installed status from API payload
 function getStatus(status, tool) {
   if (tool?.configType === "guide") return { label: "Guide", cls: "bg-blue-500/10 text-blue-600 dark:text-blue-400" };
   if (!status) return { label: "Unknown", cls: "bg-gray-500/10 text-gray-500" };
@@ -31,7 +31,7 @@ export default function ToolSummaryCard({ toolId, tool, status }) {
               <h3 className="font-medium text-sm truncate">{tool.name}</h3>
               <span className={`inline-block mt-1 px-1.5 py-0.5 text-[10px] font-medium rounded-full ${s.cls}`}>{s.label}</span>
             </div>
-            <span className="material-symbols-outlined text-text-muted text-[18px] shrink-0">chevron_right</span>
+            <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
           </div>
         </div>
       </Card>

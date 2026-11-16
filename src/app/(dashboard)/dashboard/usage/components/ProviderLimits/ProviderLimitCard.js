@@ -6,6 +6,7 @@ import ProviderIcon from "@/shared/components/ProviderIcon";
 import Badge from "@/shared/components/Badge";
 import QuotaProgressBar from "./QuotaProgressBar";
 import { calculatePercentage } from "./utils";
+import { RotateCw, AlertCircle, Info, Gauge } from "lucide-react";
 
 const planVariants = {
   free: "default",
@@ -37,7 +38,6 @@ export default function ProviderLimitCard({
     }
   };
 
-  // Get provider info from config
   const getProviderColor = () => {
     const colors = {
       github: "#000000",
@@ -52,14 +52,11 @@ export default function ProviderLimitCard({
   };
 
   const providerColor = getProviderColor();
-  const planVariant = planVariants[plan?.toLowerCase()] || "default";
 
   return (
     <Card padding="md" className="flex flex-col gap-4">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          {/* Provider Logo */}
           <div
             className="size-10 rounded-lg flex items-center justify-center p-1.5"
             style={{ backgroundColor: `${providerColor}15` }}
@@ -89,24 +86,20 @@ export default function ProviderLimitCard({
           </div>
         </div>
 
-        {/* Refresh Button */}
         <button
           onClick={handleRefresh}
           disabled={refreshing || loading}
           className="p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           title="Refresh quota"
         >
-          <span
-            className={`material-symbols-outlined text-[20px] text-text-muted ${
+          <RotateCw
+            className={`w-4 h-4 text-text-muted ${
               refreshing || loading ? "animate-spin" : ""
             }`}
-          >
-            refresh
-          </span>
+          />
         </button>
       </div>
 
-      {/* Loading State */}
       {loading && (
         <div className="space-y-4">
           <div className="space-y-2">
@@ -120,25 +113,19 @@ export default function ProviderLimitCard({
         </div>
       )}
 
-      {/* Error State */}
       {!loading && error && (
         <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/20">
           <div className="flex items-start gap-2">
-            <span className="material-symbols-outlined text-red-500 text-[20px]">
-              error
-            </span>
+            <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
             <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
           </div>
         </div>
       )}
 
-      {/* Info Message (for providers without API) */}
       {!loading && !error && message && (
         <div className="p-4 rounded-lg bg-blue-500/10 border border-blue-500/20">
           <div className="flex items-start gap-2">
-            <span className="material-symbols-outlined text-blue-500 text-[20px]">
-              info
-            </span>
+            <Info className="w-5 h-5 text-blue-500 shrink-0 mt-0.5" />
             <p className="text-sm text-blue-600 dark:text-blue-400">
               {message}
             </p>
@@ -146,11 +133,9 @@ export default function ProviderLimitCard({
         </div>
       )}
 
-      {/* Quota Progress Bars */}
       {!loading && !error && !message && quotas?.length > 0 && (
         <div className="space-y-4">
           {quotas.map((quota, index) => {
-            // For Antigravity, use remainingPercentage if available, otherwise calculate
             const percentage =
               quota.remainingPercentage !== undefined
                 ? Math.round(((quota.total - quota.used) / quota.total) * 100)
@@ -173,12 +158,9 @@ export default function ProviderLimitCard({
         </div>
       )}
 
-      {/* Empty State */}
       {!loading && !error && !message && quotas?.length === 0 && (
         <div className="text-center py-8 text-text-muted">
-          <span className="material-symbols-outlined text-[48px] opacity-20">
-            data_usage
-          </span>
+          <Gauge className="w-10 h-10 mx-auto opacity-20" />
           <p className="text-sm mt-2">No quota data available</p>
         </div>
       )}

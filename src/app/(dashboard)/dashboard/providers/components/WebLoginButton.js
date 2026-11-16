@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { Button, Modal } from "@/shared/components";
 import { translate } from "@/i18n/runtime";
+import { Plus, User, Zap, Briefcase, Home, Folder, CheckCircle2, AlertCircle, ExternalLink, Clock, Save } from "lucide-react";
 
 // Client mirror of open-sse/services/webLoginConfig.js keys — the server list
 // stays authoritative (POST rejects anything not configured there).
@@ -16,25 +17,19 @@ export const WEB_LOGIN_PROVIDERS = new Set([
   "uc-web",
 ]);
 
-const PROFILE_ICON_BY_NAME = {
-  default: "person",
-  grok: "bolt",
-  work: "work",
-  personal: "home",
-};
-
-function profileIcon(name) {
+function renderProfileIcon(name) {
   const lower = String(name).toLowerCase();
-  for (const [key, icon] of Object.entries(PROFILE_ICON_BY_NAME)) {
-    if (lower.includes(key)) return icon;
-  }
-  return "folder_shared";
+  if (lower.includes("grok")) return <Zap className="w-4 h-4 text-text-muted" />;
+  if (lower.includes("work")) return <Briefcase className="w-4 h-4 text-text-muted" />;
+  if (lower.includes("personal")) return <Home className="w-4 h-4 text-text-muted" />;
+  if (lower.includes("default")) return <User className="w-4 h-4 text-text-muted" />;
+  return <Folder className="w-4 h-4 text-text-muted" />;
 }
 
 const STAGES = [
-  { key: "opening", label: "Opening browser window", icon: "open_in_new" },
-  { key: "waiting", label: "Waiting for you to log in", icon: "hourglass_top" },
-  { key: "saving", label: "Saving connection", icon: "save" },
+  { key: "opening", label: "Opening browser window", Icon: ExternalLink },
+  { key: "waiting", label: "Waiting for you to log in", Icon: Clock },
+  { key: "saving", label: "Saving connection", Icon: Save },
 ];
 
 /**
@@ -204,7 +199,7 @@ export default function WebLoginButton({ providerId, onConnected, size = "sm" })
                 disabled={busy}
                 className="flex items-center gap-1 text-xs text-primary hover:underline disabled:opacity-50"
               >
-                <span className="material-symbols-outlined text-[14px]">add</span>
+                <Plus className="w-3.5 h-3.5" />
                 {translate("New profile")}
               </button>
             </div>
@@ -221,10 +216,10 @@ export default function WebLoginButton({ providerId, onConnected, size = "sm" })
                       selected ? "border-primary ring-1 ring-primary" : "hover:border-accent/60"
                     }`}
                   >
-                    <span className="material-symbols-outlined text-[18px] text-text-muted">{profileIcon(name)}</span>
+                    {renderProfileIcon(name)}
                     <span className="min-w-0 flex-1 truncate">{name}</span>
                     {selected && (
-                      <span className="material-symbols-outlined text-[16px] text-primary">check_circle</span>
+                      <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
                     )}
                   </button>
                 );
@@ -236,13 +231,13 @@ export default function WebLoginButton({ providerId, onConnected, size = "sm" })
             <div className="rounded border border-accent/20 bg-sidebar/50 p-3">
               {phase === "success" ? (
                 <div className="flex items-center gap-2 text-sm font-medium text-green-400">
-                  <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                   ✓ {message || translate("Connection saved")}
                 </div>
               ) : phase === "error" ? (
                 <div className="flex flex-col gap-1">
                   <div className="flex items-center gap-2 text-sm font-medium text-yellow-400">
-                    <span className="material-symbols-outlined text-[18px]">error</span>
+                    <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
                     {translate("Login failed")}
                   </div>
                   {message && <p className="pl-6 text-xs text-red-500 break-words">{message}</p>}
@@ -252,6 +247,7 @@ export default function WebLoginButton({ providerId, onConnected, size = "sm" })
                   {STAGES.map((stage, index) => {
                     const done = index < activeStage;
                     const active = index === activeStage;
+                    const StageIcon = stage.Icon;
                     return (
                       <li
                         key={stage.key}
@@ -259,9 +255,11 @@ export default function WebLoginButton({ providerId, onConnected, size = "sm" })
                           done ? "text-green-400" : active ? "text-primary" : "text-text-muted opacity-50"
                         }`}
                       >
-                        <span className={`material-symbols-outlined text-[18px] ${active ? "animate-pulse" : ""}`}>
-                          {done ? "check_circle" : stage.icon}
-                        </span>
+                        {done ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                        ) : (
+                          <StageIcon className={`w-4 h-4 shrink-0 ${active ? "animate-pulse" : ""}`} />
+                        )}
                         {translate(stage.label)}
                       </li>
                     );

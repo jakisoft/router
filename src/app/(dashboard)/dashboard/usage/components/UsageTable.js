@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, Fragment } from "react";
 import PropTypes from "prop-types";
+import { ChevronRight, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import Card from "@/shared/components/Card";
 import Badge from "@/shared/components/Badge";
 
@@ -18,8 +19,9 @@ function fmtTime(iso) {
 }
 
 function SortIcon({ field, currentSort, currentOrder }) {
-  if (currentSort !== field) return <span className="ml-1 opacity-20">↕</span>;
-  return <span className="ml-1">{currentOrder === "asc" ? "↑" : "↓"}</span>;
+  if (currentSort !== field) return <ArrowUpDown className="size-3 ml-1 inline text-text-muted/40" />;
+  if (currentOrder === "asc") return <ArrowUp className="size-3 ml-1 inline text-primary" />;
+  return <ArrowDown className="size-3 ml-1 inline text-primary" />;
 }
 
 SortIcon.propTypes = {
@@ -28,23 +30,20 @@ SortIcon.propTypes = {
   currentOrder: PropTypes.string.isRequired,
 };
 
-/**
- * Render 3 token or cost cells based on viewMode
- */
 function ValueCells({ item, viewMode, isSummary = false }) {
   if (viewMode === "tokens") {
     return (
       <>
-        <td className="px-6 py-3 text-right text-text-muted">
+        <td className="px-4 py-2.5 text-right text-xs text-text-muted">
           {isSummary && item.promptTokens === undefined ? "—" : fmt(item.promptTokens)}
         </td>
-        <td className="px-6 py-3 text-right text-text-muted">
+        <td className="px-4 py-2.5 text-right text-xs text-text-muted">
           {item.cachedTokens ? fmt(item.cachedTokens) : "—"}
         </td>
-        <td className="px-6 py-3 text-right text-text-muted">
+        <td className="px-4 py-2.5 text-right text-xs text-text-muted">
           {isSummary && item.completionTokens === undefined ? "—" : fmt(item.completionTokens)}
         </td>
-        <td className="px-6 py-3 text-right font-medium">
+        <td className="px-4 py-2.5 text-right text-xs font-semibold text-text-main">
           {fmt(item.totalTokens)}
         </td>
       </>
@@ -52,16 +51,16 @@ function ValueCells({ item, viewMode, isSummary = false }) {
   }
   return (
     <>
-      <td className="px-6 py-3 text-right text-text-muted">
+      <td className="px-4 py-2.5 text-right text-xs text-text-muted">
         {isSummary && item.inputCost === undefined ? "—" : fmtCost(item.inputCost)}
       </td>
-      <td className="px-6 py-3 text-right text-text-muted">
+      <td className="px-4 py-2.5 text-right text-xs text-text-muted">
         {item.cachedCost ? fmtCost(item.cachedCost) : "—"}
       </td>
-      <td className="px-6 py-3 text-right text-text-muted">
+      <td className="px-4 py-2.5 text-right text-xs text-text-muted">
         {isSummary && item.outputCost === undefined ? "—" : fmtCost(item.outputCost)}
       </td>
-      <td className="px-6 py-3 text-right font-medium text-warning">
+      <td className="px-4 py-2.5 text-right text-xs font-semibold text-amber-500">
         {fmtCost(item.totalCost || item.cost)}
       </td>
     </>
@@ -74,24 +73,6 @@ ValueCells.propTypes = {
   isSummary: PropTypes.bool,
 };
 
-/**
- * Reusable sortable usage table with expandable group rows.
- *
- * @param {object} props
- * @param {string} props.title - Table title
- * @param {Array} props.columns - Column definitions [{field, label}]
- * @param {Array} props.groupedData - Grouped data from groupDataByKey
- * @param {string} props.tableType - Table type key for sort URL params
- * @param {string} props.sortBy - Current sort field
- * @param {string} props.sortOrder - Current sort order
- * @param {function} props.onToggleSort - Sort toggle handler
- * @param {string} props.viewMode - "tokens" or "costs"
- * @param {string} props.storageKey - localStorage key for expanded state
- * @param {function} props.renderGroupLabel - Render group summary first cell content
- * @param {function} props.renderDetailCells - Render detail row custom cells (before value cells)
- * @param {function} props.renderSummaryCells - Render summary row cells after group label (placeholder cols)
- * @param {string} props.emptyMessage - Empty state message
- */
 export default function UsageTable({
   title,
   columns,
@@ -100,53 +81,48 @@ export default function UsageTable({
   sortBy,
   sortOrder,
   onToggleSort,
-  viewMode,
+  viewMode = "tokens",
   storageKey,
   renderDetailCells,
   renderSummaryCells,
   emptyMessage,
 }) {
-  const [expanded, setExpanded] = useState(new Set());
-
-  // Load expanded state from localStorage
-  useEffect(() => {
+  const [expanded, setExpanded] = useState(() => {
+    if (!storageKey || typeof window === "undefined") return new Set();
     try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) setExpanded(new Set(JSON.parse(saved)));
-    } catch (e) {
-      console.error(`Failed to load ${storageKey}:`, e);
+      const stored = localStorage.getItem(storageKey);
+      return stored ? new Set(JSON.parse(stored)) : new Set();
+    } catch {
+      return new Set();
     }
-  }, [storageKey]);
-
-  // Save expanded state to localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify([...expanded]));
-    } catch (e) {
-      console.error(`Failed to save ${storageKey}:`, e);
-    }
-  }, [expanded, storageKey]);
+  });
 
   const toggleGroup = useCallback((groupKey) => {
     setExpanded((prev) => {
       const next = new Set(prev);
-      next.has(groupKey) ? next.delete(groupKey) : next.add(groupKey);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
+      if (storageKey && typeof window !== "undefined") {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify([...next]));
+        } catch {}
+      }
       return next;
     });
-  }, []);
+  }, [storageKey]);
 
   const valueColumns = useMemo(() => {
     if (viewMode === "tokens") {
       return [
         { field: "promptTokens", label: "Input Tokens" },
-        { field: "cachedTokens", label: "Cached" },
+        { field: "cachedTokens", label: "Cached Tokens" },
         { field: "completionTokens", label: "Output Tokens" },
         { field: "totalTokens", label: "Total Tokens" },
       ];
     }
     return [
       { field: "promptTokens", label: "Input Cost" },
-      { field: "cachedCost", label: "Cached Cost" },
+      { field: "cachedTokens", label: "Cached Cost" },
       { field: "completionTokens", label: "Output Cost" },
       { field: "cost", label: "Total Cost" },
     ];
@@ -155,50 +131,55 @@ export default function UsageTable({
   const totalColSpan = columns.length + valueColumns.length;
 
   return (
-    <Card className="overflow-hidden">
-      <div className="p-4 border-b border-border bg-bg-subtle/50">
-        <h3 className="font-semibold">{title}</h3>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-bg-subtle/30 text-text-muted uppercase text-xs">
+    <div className="rounded-2xl border border-border/70 bg-surface overflow-hidden shadow-2xs">
+      {title && (
+        <div className="px-4 py-3 border-b border-border/70 bg-surface-2/40">
+          <h3 className="font-semibold text-xs sm:text-sm text-text-main">{title}</h3>
+        </div>
+      )}
+      <div className="overflow-x-auto custom-scrollbar">
+        <table className="w-full text-xs text-left">
+          <thead className="bg-surface-2/60 text-text-muted uppercase text-[10px] font-semibold tracking-wider border-b border-border/70">
             <tr>
               {columns.map((col) => (
                 <th
                   key={col.field}
-                  className={`px-6 py-3 cursor-pointer hover:bg-bg-subtle/50 ${col.align === "right" ? "text-right" : ""}`}
+                  className={`px-4 py-3 cursor-pointer hover:bg-surface-2/90 select-none ${col.align === "right" ? "text-right" : ""}`}
                   onClick={() => onToggleSort(tableType, col.field)}
                 >
-                  {col.label}{" "}
-                  <SortIcon field={col.field} currentSort={sortBy} currentOrder={sortOrder} />
+                  <span className="inline-flex items-center">
+                    {col.label}
+                    <SortIcon field={col.field} currentSort={sortBy} currentOrder={sortOrder} />
+                  </span>
                 </th>
               ))}
               {valueColumns.map((col) => (
                 <th
                   key={col.field}
-                  className="px-6 py-3 text-right cursor-pointer hover:bg-bg-subtle/50"
+                  className="px-4 py-3 text-right cursor-pointer hover:bg-surface-2/90 select-none"
                   onClick={() => onToggleSort(tableType, col.field)}
                 >
-                  {col.label}{" "}
-                  <SortIcon field={col.field} currentSort={sortBy} currentOrder={sortOrder} />
+                  <span className="inline-flex items-center justify-end">
+                    {col.label}
+                    <SortIcon field={col.field} currentSort={sortBy} currentOrder={sortOrder} />
+                  </span>
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody className="divide-y divide-border/40">
             {groupedData.map((group) => (
               <Fragment key={group.groupKey}>
-                {/* Group summary row */}
                 <tr
-                  className="group-summary cursor-pointer hover:bg-bg-subtle/50 transition-colors"
+                  className="group-summary cursor-pointer hover:bg-surface-2/50 transition-colors"
                   onClick={() => toggleGroup(group.groupKey)}
                 >
-                  <td className="px-6 py-3">
+                  <td className="px-4 py-2.5">
                     <div className="flex items-center gap-2">
-                      <span className={`material-symbols-outlined text-[18px] text-text-muted transition-transform ${expanded.has(group.groupKey) ? "rotate-90" : ""}`}>
-                        chevron_right
-                      </span>
-                      <span className={`font-medium transition-colors ${group.summary.pending > 0 ? "text-primary" : ""}`}>
+                      <ChevronRight
+                        className={`size-3.5 text-text-muted transition-transform duration-150 ${expanded.has(group.groupKey) ? "rotate-90 text-primary" : ""}`}
+                      />
+                      <span className={`font-medium transition-colors ${group.summary.pending > 0 ? "text-primary font-semibold" : "text-text-main"}`}>
                         {group.groupKey}
                       </span>
                     </div>
@@ -206,11 +187,10 @@ export default function UsageTable({
                   {renderSummaryCells(group)}
                   <ValueCells item={group.summary} viewMode={viewMode} isSummary />
                 </tr>
-                {/* Detail rows */}
                 {expanded.has(group.groupKey) && group.items.map((item) => (
                   <tr
                     key={`detail-${item.key}`}
-                    className="group-detail hover:bg-bg-subtle/20 transition-colors"
+                    className="group-detail bg-surface-2/20 hover:bg-surface-2/40 transition-colors"
                   >
                     {renderDetailCells(item)}
                     <ValueCells item={item} viewMode={viewMode} />
@@ -220,7 +200,7 @@ export default function UsageTable({
             ))}
             {groupedData.length === 0 && (
               <tr>
-                <td colSpan={totalColSpan} className="px-6 py-8 text-center text-text-muted">
+                <td colSpan={totalColSpan} className="px-4 py-12 text-center text-text-muted text-xs">
                   {emptyMessage}
                 </td>
               </tr>
@@ -228,12 +208,12 @@ export default function UsageTable({
           </tbody>
         </table>
       </div>
-    </Card>
+    </div>
   );
 }
 
 UsageTable.propTypes = {
-  title: PropTypes.string.isRequired,
+  title: PropTypes.string,
   columns: PropTypes.arrayOf(PropTypes.shape({
     field: PropTypes.string.isRequired,
     label: PropTypes.string.isRequired,
@@ -251,5 +231,4 @@ UsageTable.propTypes = {
   emptyMessage: PropTypes.string.isRequired,
 };
 
-// Re-export utilities for use in UsageStats orchestrator
 export { fmt, fmtCost, fmtTime };

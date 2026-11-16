@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Card, Button, Input, Select, Toggle } from "@/shared/components";
 import { AI_PROVIDERS, AUTH_METHODS } from "@/shared/constants/config";
+import { ArrowLeft, KeyRound, Shield } from "lucide-react";
 
 const providerOptions = Object.values(AI_PROVIDERS).map((p) => ({
   value: p.id,
@@ -78,9 +79,9 @@ export default function NewProviderPage() {
       <div className="mb-8">
         <Link
           href="/dashboard/providers"
-          className="inline-flex items-center gap-1 text-sm text-text-muted hover:text-primary transition-colors mb-4"
+          className="inline-flex items-center gap-1.5 text-sm text-text-muted hover:text-primary transition-colors mb-4"
         >
-          <span className="material-symbols-outlined text-lg">arrow_back</span>
+          <ArrowLeft className="w-4 h-4" />
           Back to Providers
         </Link>
         <h1 className="text-3xl font-semibold tracking-tight">Add New Provider</h1>
@@ -89,10 +90,8 @@ export default function NewProviderPage() {
         </p>
       </div>
 
-      {/* Form */}
       <Card>
         <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-          {/* Provider Selection */}
           <Select
             label="Provider"
             options={providerOptions}
@@ -103,18 +102,12 @@ export default function NewProviderPage() {
             required
           />
 
-          {/* Provider Info */}
           {selectedProvider && (
             <Card.Section className="flex items-center gap-3">
               <div
                 className="size-10 rounded-lg flex items-center justify-center bg-bg border border-border"
               >
-                <span
-                  className="material-symbols-outlined text-xl"
-                  style={{ color: selectedProvider.color }}
-                >
-                  {selectedProvider.icon}
-                </span>
+                <KeyRound className="w-5 h-5 text-primary" style={{ color: selectedProvider.color }} />
               </div>
               <div>
                 <p className="font-medium">{selectedProvider.name}</p>
@@ -125,7 +118,6 @@ export default function NewProviderPage() {
             </Card.Section>
           )}
 
-          {/* Auth Method */}
           <div className="flex flex-col gap-3">
             <label className="text-sm font-medium">
               Authentication Method <span className="text-red-500">*</span>
@@ -142,9 +134,11 @@ export default function NewProviderPage() {
                       : "border-border hover:border-primary/50"
                   }`}
                 >
-                  <span className="material-symbols-outlined">
-                    {method.value === "api_key" ? "key" : "lock"}
-                  </span>
+                  {method.value === "api_key" ? (
+                    <KeyRound className="w-4 h-4" />
+                  ) : (
+                    <Shield className="w-4 h-4" />
+                  )}
                   <span className="font-medium">{method.label}</span>
                 </button>
               ))}

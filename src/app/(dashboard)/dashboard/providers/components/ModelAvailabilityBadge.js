@@ -1,22 +1,9 @@
 "use client";
 
-/**
- * ModelAvailabilityBadge — compact inline status indicator
- *
- * Shows green when all models are operational, or amber/red when there are
- * issues, with a hover popover for details and cooldown clearing.
- */
-
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/shared/components";
 import { useNotificationStore } from "@/store/notificationStore";
-
-const STATUS_CONFIG = {
-  available: { icon: "check_circle", color: "#22c55e", label: "Available" },
-  cooldown: { icon: "schedule", color: "#f59e0b", label: "Cooldown" },
-  unavailable: { icon: "error", color: "#ef4444", label: "Unavailable" },
-  unknown: { icon: "help", color: "#6b7280", label: "Unknown" },
-};
+import { CheckCircle2, AlertTriangle, RotateCw, Clock, XCircle, HelpCircle } from "lucide-react";
 
 export default function ModelAvailabilityBadge() {
   const [data, setData] = useState(null);
@@ -34,7 +21,6 @@ export default function ModelAvailabilityBadge() {
         setData(json);
       }
     } catch {
-      // silent fail — will retry
     } finally {
       setLoading(false);
     }
@@ -46,7 +32,6 @@ export default function ModelAvailabilityBadge() {
     return () => clearInterval(interval);
   }, [fetchStatus]);
 
-  // Close popover on outside click
   useEffect(() => {
     const handleClick = (e) => {
       if (ref.current && !ref.current.contains(e.target)) setExpanded(false);
@@ -82,7 +67,6 @@ export default function ModelAvailabilityBadge() {
   const unavailableCount = data?.unavailableCount || models.filter((m) => m.status !== "available").length;
   const isHealthy = unavailableCount === 0;
 
-  // Group unhealthy models by provider
   const byProvider = {};
   models.forEach((m) => {
     if (m.status === "available") return;
@@ -93,7 +77,7 @@ export default function ModelAvailabilityBadge() {
 
   return (
     <div className="relative" ref={ref}>
-      {/* <button
+      <button
         onClick={() => setExpanded(!expanded)}
         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
           isHealthy
@@ -101,24 +85,27 @@ export default function ModelAvailabilityBadge() {
             : "bg-amber-500/10 border-amber-500/20 text-amber-500 hover:bg-amber-500/15"
         }`}
       >
-        <span className="material-symbols-outlined text-[14px]">
-          {isHealthy ? "verified" : "warning"}
+        {isHealthy ? (
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+        ) : (
+          <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+        )}
+        <span>
+          {isHealthy
+            ? "All models operational"
+            : `${unavailableCount} issue${unavailableCount !== 1 ? "s" : ""}`}
         </span>
-        {isHealthy
-          ? "All models operational"
-          : `${unavailableCount} model${unavailableCount !== 1 ? "s" : ""} with issues`}
-      </button> */}
+      </button>
 
       {expanded && (
         <div className="absolute top-full right-0 mt-2 w-80 bg-surface border border-border rounded-xl shadow-2xl z-50 overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-bg">
             <div className="flex items-center gap-2">
-              <span
-                className="material-symbols-outlined text-[16px]"
-                style={{ color: isHealthy ? "#22c55e" : "#f59e0b" }}
-              >
-                {isHealthy ? "verified" : "warning"}
-              </span>
+              {isHealthy ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-500" />
+              )}
               <span className="text-sm font-semibold text-text-main">Model Status</span>
             </div>
             <button
@@ -126,7 +113,7 @@ export default function ModelAvailabilityBadge() {
               className="p-1 rounded-lg hover:bg-surface text-text-muted hover:text-text-main transition-colors"
               title="Refresh"
             >
-              <span className="material-symbols-outlined text-[14px]">refresh</span>
+              <RotateCw className="w-3.5 h-3.5" />
             </button>
           </div>
 
@@ -142,7 +129,6 @@ export default function ModelAvailabilityBadge() {
                     <p className="text-xs font-semibold text-text-main mb-1.5 capitalize">{provider}</p>
                     <div className="flex flex-col gap-1">
                       {provModels.map((m) => {
-                        const status = STATUS_CONFIG[m.status] || STATUS_CONFIG.unknown;
                         const isClearing = clearing === `${m.provider}:${m.model}`;
                         return (
                           <div
@@ -150,12 +136,13 @@ export default function ModelAvailabilityBadge() {
                             className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-surface/30"
                           >
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span
-                                className="material-symbols-outlined text-[14px] shrink-0"
-                                style={{ color: status.color }}
-                              >
-                                {status.icon}
-                              </span>
+                              {m.status === "cooldown" ? (
+                                <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                              ) : m.status === "unavailable" ? (
+                                <XCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                              ) : (
+                                <HelpCircle className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                              )}
                               <span className="font-mono text-xs text-text-main truncate">{m.model}</span>
                             </div>
                             {m.status === "cooldown" && (
@@ -164,7 +151,7 @@ export default function ModelAvailabilityBadge() {
                                 variant="ghost"
                                 onClick={() => handleClearCooldown(m.provider, m.model)}
                                 disabled={isClearing}
-                                className="text-[10px] px-1.5! py-0.5! ml-2"
+                                className="text-[10px] px-1.5 py-0.5 ml-2"
                               >
                                 {isClearing ? "..." : "Clear"}
                               </Button>

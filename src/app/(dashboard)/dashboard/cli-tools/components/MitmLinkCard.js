@@ -3,10 +3,8 @@
 import Link from "next/link";
 import { Card } from "@/shared/components";
 import Image from "next/image";
+import { ChevronRight } from "lucide-react";
 
-/**
- * Clickable card for MITM tools — navigates to /dashboard/mitm on click.
- */
 export default function MitmLinkCard({ tool }) {
   return (
     <Link href="/dashboard/mitm" className="block">
@@ -22,8 +20,8 @@ export default function MitmLinkCard({ tool }) {
                 className="size-8 object-contain rounded-lg"
                 sizes="32px"
                 onError={(e) => { e.target.style.display = "none"; }}
-              loading="lazy"
-              decoding="async"
+                loading="lazy"
+                decoding="async"
               />
             </div>
             <div className="min-w-0">
@@ -34,7 +32,7 @@ export default function MitmLinkCard({ tool }) {
               <p className="text-xs text-text-muted truncate">{tool.description}</p>
             </div>
           </div>
-          <span className="material-symbols-outlined text-text-muted text-[20px]">chevron_right</span>
+          <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
         </div>
       </Card>
     </Link>
