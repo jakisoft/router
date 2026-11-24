@@ -2,35 +2,36 @@ import { FORMATS } from "../translator/formats.js";
 import { OPENAI_BLOCK, CLAUDE_BLOCK, RESPONSES_ITEM } from "../translator/schema/blocks.js";
 import { ROLE } from "../translator/schema/roles.js";
 const SEP = "\n\n";
-export function injectSystemPrompt(body, format, prompt) {
+export function injectSystemPrompt(body, format, prompt, position = "append") {
     try {
         if (!body || !prompt)
             return;
         if (typeof body !== "object")
             return;
+        const pos = position === "prepend" || position === "replace" ? position : "append";
         if (isKiroBody(body) || format === FORMATS.KIRO) {
-            injectKiroSystem(body, prompt);
+            injectKiroSystem(body, prompt, pos);
             return;
         }
         if (format === FORMATS.CLAUDE) {
-            injectClaudeSystem(body, prompt);
+            injectClaudeSystem(body, prompt, pos);
             return;
         }
         if (format === FORMATS.GEMINI || format === FORMATS.GEMINI_CLI
             || format === FORMATS.VERTEX || format === FORMATS.ANTIGRAVITY) {
-            injectGeminiSystem(body, prompt);
+            injectGeminiSystem(body, prompt, pos);
             return;
         }
         if (typeof body.instructions === "string") {
-            injectInstructionsSystem(body, prompt);
+            injectInstructionsSystem(body, prompt, pos);
             return;
         }
         if (Array.isArray(body.messages)) {
-            injectChatSystem(body, prompt);
+            injectChatSystem(body, prompt, pos);
             return;
         }
         if (Array.isArray(body.input)) {
-            injectResponsesInputSystem(body, prompt);
+            injectResponsesInputSystem(body, prompt, pos);
             return;
         }
         if (typeof body.input === "string") {
@@ -57,21 +58,25 @@ function hasPrompt(haystack, prompt) {
         return true;
     return haystack.split(SEP).includes(prompt);
 }
-function dedupStringAppend(curr, prompt) {
+function mergePromptText(curr, prompt, position = "append") {
+    if (position === "replace")
+        return prompt;
     if (!curr)
         return prompt;
     if (hasPrompt(curr, prompt))
         return curr;
+    if (position === "prepend")
+        return `${prompt}${SEP}${curr}`;
     return `${curr}${SEP}${prompt}`;
 }
-function injectInstructionsSystem(body, prompt) {
+function injectInstructionsSystem(body, prompt, position = "append") {
     try {
         const curr = body.instructions;
         if (typeof curr !== "string")
             return;
-        if (hasPrompt(curr, prompt))
+        const next = mergePromptText(curr, prompt, position);
+        if (next === curr)
             return;
-        const next = curr ? `${curr}${SEP}${prompt}` : prompt;
         try {
             body.instructions = next;
         }
@@ -79,12 +84,12 @@ function injectInstructionsSystem(body, prompt) {
     }
     catch (_) { }
 }
-function injectChatSystem(body, prompt) {
+function injectChatSystem(body, prompt, position = "append") {
     try {
         const arr = body.messages;
         if (!Array.isArray(arr))
             return;
-        if (containsPromptInMessages(arr, prompt))
+        if (position !== "replace" && containsPromptInMessages(arr, prompt))
             return;
         let idx = -1;
         try {
@@ -94,7 +99,7 @@ function injectChatSystem(body, prompt) {
             return;
         }
         if (idx >= 0) {
-            appendToChatMessage(arr[idx], prompt);
+            applyToChatMessage(arr[idx], prompt, position);
         }
         else {
             try {
@@ -124,13 +129,20 @@ function containsPromptInMessages(arr, prompt) {
     catch (_) { }
     return false;
 }
-function appendToChatMessage(msg, prompt) {
+function applyToChatMessage(msg, prompt, position = "append") {
     try {
         if (!msg || typeof msg !== "object")
             return;
+        if (position === "replace") {
+            try {
+                msg.content = prompt;
+            }
+            catch (_) { }
+            return;
+        }
         const c = msg.content;
         if (typeof c === "string") {
-            const next = dedupStringAppend(c, prompt);
+            const next = mergePromptText(c, prompt, position);
             if (next === c)
                 return;
             try {
@@ -146,7 +158,10 @@ function appendToChatMessage(msg, prompt) {
             }
             catch (_) { }
             try {
-                c.push({ type: OPENAI_BLOCK.TEXT, text: prompt });
+                if (position === "prepend")
+                    c.unshift({ type: OPENAI_BLOCK.TEXT, text: prompt });
+                else
+                    c.push({ type: OPENAI_BLOCK.TEXT, text: prompt });
             }
             catch (_) { }
             return;
@@ -158,12 +173,12 @@ function appendToChatMessage(msg, prompt) {
     }
     catch (_) { }
 }
-function injectResponsesInputSystem(body, prompt) {
+function injectResponsesInputSystem(body, prompt, position = "append") {
     try {
         const arr = body.input;
         if (!Array.isArray(arr))
             return;
-        if (containsPromptInResponsesInput(arr, prompt))
+        if (position !== "replace" && containsPromptInResponsesInput(arr, prompt))
             return;
         let idx = -1;
         try {
@@ -173,7 +188,7 @@ function injectResponsesInputSystem(body, prompt) {
             return;
         }
         if (idx >= 0) {
-            appendToResponsesMessage(arr[idx], prompt);
+            applyToResponsesMessage(arr[idx], prompt, position);
         }
         else {
             const msg = { type: RESPONSES_ITEM.MESSAGE, role: ROLE.SYSTEM, content: [{ type: RESPONSES_ITEM.INPUT_TEXT, text: prompt }] };
@@ -206,13 +221,20 @@ function containsPromptInResponsesInput(arr, prompt) {
     catch (_) { }
     return false;
 }
-function appendToResponsesMessage(msg, prompt) {
+function applyToResponsesMessage(msg, prompt, position = "append") {
     try {
         if (!msg || typeof msg !== "object")
             return;
+        if (position === "replace") {
+            try {
+                msg.content = [{ type: RESPONSES_ITEM.INPUT_TEXT, text: prompt }];
+            }
+            catch (_) { }
+            return;
+        }
         const c = msg.content;
         if (typeof c === "string") {
-            const next = dedupStringAppend(c, prompt);
+            const next = mergePromptText(c, prompt, position);
             if (next === c)
                 return;
             try {
@@ -228,7 +250,10 @@ function appendToResponsesMessage(msg, prompt) {
             }
             catch (_) { }
             try {
-                c.push({ type: RESPONSES_ITEM.INPUT_TEXT, text: prompt });
+                if (position === "prepend")
+                    c.unshift({ type: RESPONSES_ITEM.INPUT_TEXT, text: prompt });
+                else
+                    c.push({ type: RESPONSES_ITEM.INPUT_TEXT, text: prompt });
             }
             catch (_) { }
             return;
@@ -240,13 +265,20 @@ function appendToResponsesMessage(msg, prompt) {
     }
     catch (_) { }
 }
-function injectClaudeSystem(body, prompt) {
+function injectClaudeSystem(body, prompt, position = "append") {
     try {
+        if (position === "replace") {
+            try {
+                body.system = prompt;
+            }
+            catch (_) { }
+            return;
+        }
         const sys = body.system;
         if (typeof sys === "string") {
-            if (hasPrompt(sys, prompt))
+            const next = mergePromptText(sys, prompt, position);
+            if (next === sys)
                 return;
-            const next = sys.length > 0 ? `${sys}${SEP}${prompt}` : prompt;
             try {
                 body.system = next;
             }
@@ -260,6 +292,13 @@ function injectClaudeSystem(body, prompt) {
             }
             catch (_) { }
             const block = { type: CLAUDE_BLOCK.TEXT, text: prompt };
+            if (position === "prepend") {
+                try {
+                    sys.unshift(block);
+                }
+                catch (_) { }
+                return;
+            }
             let lastCacheIdx = -1;
             try {
                 for (let i = sys.length - 1; i >= 0; i--) {
@@ -286,7 +325,7 @@ function injectClaudeSystem(body, prompt) {
     }
     catch (_) { }
 }
-function injectGeminiSystem(body, prompt) {
+function injectGeminiSystem(body, prompt, position = "append") {
     try {
         let target = body;
         try {
@@ -300,6 +339,13 @@ function injectGeminiSystem(body, prompt) {
         }
         catch (_) { }
         const key = useSnake ? "system_instruction" : "systemInstruction";
+        if (position === "replace") {
+            try {
+                target[key] = { parts: [{ text: prompt }] };
+            }
+            catch (_) { }
+            return;
+        }
         let sys;
         try {
             sys = target[key];
@@ -314,7 +360,10 @@ function injectGeminiSystem(body, prompt) {
             }
             catch (_) { }
             try {
-                sys.parts.push({ text: prompt });
+                if (position === "prepend")
+                    sys.parts.unshift({ text: prompt });
+                else
+                    sys.parts.push({ text: prompt });
             }
             catch (_) { }
             return;
@@ -326,7 +375,7 @@ function injectGeminiSystem(body, prompt) {
     }
     catch (_) { }
 }
-function injectKiroSystem(body, prompt) {
+function injectKiroSystem(body, prompt, position = "append") {
     try {
         const cs = body.conversationState;
         let targetMsg = null;
@@ -345,7 +394,7 @@ function injectKiroSystem(body, prompt) {
         if (!targetMsg)
             return;
         const content = typeof targetMsg.content === "string" ? targetMsg.content : "";
-        const next = dedupStringAppend(content, prompt);
+        const next = mergePromptText(content, prompt, position);
         if (next === content)
             return;
         try {

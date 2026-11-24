@@ -30,8 +30,10 @@ function cleanTurns(raw) {
 
 function cleanEntry(raw) {
   if (!raw || typeof raw !== "object") return null;
+  const posRaw = raw.position || raw.mode;
+  const position = posRaw === "replace" ? "replace" : posRaw === "append" ? "append" : "prepend";
   const base = {
-    position: raw.position === "append" ? "append" : raw.mode === "append" ? "append" : "prepend",
+    position,
     enabled: raw.enabled !== false,
     updatedAt: raw.updatedAt || null,
     templateName: typeof raw.templateName === "string" && raw.templateName.trim() ? raw.templateName.trim().slice(0, 100) : null,
@@ -318,7 +320,7 @@ export function selectPromptInjections({ global, byKey, byModel, byKeyModel, byV
   }
   if (variantHit) push(variantHit.name, variantHit.entry);
   if (!variantHit) {
-    const names = [ctx.resolvedModel].filter((x) => typeof x === "string" && x);
+    const names = [...new Set([ctx.requestedModel, ctx.resolvedModel, ctx.bareModel].filter((x) => typeof x === "string" && x))];
     const firstHit = (map) => {
       for (const name of names) {
         const entry = map[name];

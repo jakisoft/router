@@ -3,6 +3,8 @@ import { getAdapter } from "./driver.js";
 import { stringifyJson, parseJson } from "./helpers/jsonCol.js";
 import { keyAccessFromColumns, keyAccessToColumns, validateKeyAccessInput } from "@/shared/utils/keyAccess.js";
 import { KEY_ACCESS_UNRESTRICTED } from "@/shared/constants/keyAccess.js";
+import { encryptSensitiveFields, decryptSensitiveFields } from "@/lib/atRestCrypto.js";
+import { invalidateModelsListCache } from "../../sse/services/modelsListCache.js";
 
 // Settings
 export {
@@ -75,8 +77,21 @@ export async function exportDb() {
   const { exportSettings } = await import("./repos/settingsRepo.js");
 
   const out = {
+    backupVersion: 2,
+    exportedAt: new Date().toISOString(),
     settings: await exportSettings(),
-    providerConnections: db.all(`SELECT * FROM providerConnections`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, provider: r.provider, authType: r.authType, name: r.name, email: r.email, priority: r.priority, isActive: r.isActive === 1, createdAt: r.createdAt, updatedAt: r.updatedAt })),
+    providerConnections: db.all(`SELECT * FROM providerConnections`).map((r) => ({
+      ...decryptSensitiveFields(parseJson(r.data, {})),
+      id: r.id,
+      provider: r.provider,
+      authType: r.authType,
+      name: r.name,
+      email: r.email,
+      priority: r.priority,
+      isActive: r.isActive === 1,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    })),
     providerNodes: db.all(`SELECT * FROM providerNodes`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, type: r.type, name: r.name, createdAt: r.createdAt, updatedAt: r.updatedAt })),
     proxyPools: db.all(`SELECT * FROM proxyPools`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, isActive: r.isActive === 1, testStatus: r.testStatus, createdAt: r.createdAt, updatedAt: r.updatedAt })),
     apiKeys: db.all(`SELECT * FROM apiKeys`).map((r) => ({ id: r.id, key: r.key, name: r.name, machineId: r.machineId, isActive: r.isActive === 1, createdAt: r.createdAt, access: keyAccessFromColumns(r.accessRestricted, r.accessAllow) })),
@@ -85,12 +100,28 @@ export async function exportDb() {
     customModels: [],
     mitmAlias: {},
     pricing: {},
+    promptInjections: {},
+    promptPresets: {},
+    disabledModels: {},
+    usageHistory: db
+      .all(`SELECT id, timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, status, tokens, meta FROM usageHistory ORDER BY id ASC`)
+      .map((r) => ({
+        ...r,
+        tokens: parseJson(r.tokens, null),
+        meta: parseJson(r.meta, null),
+      })),
+    usageDaily: db
+      .all(`SELECT dateKey, data FROM usageDaily ORDER BY dateKey ASC`)
+      .map((r) => ({ dateKey: r.dateKey, data: parseJson(r.data, {}) })),
   };
 
   for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'modelAliases'`)) out.modelAliases[r.key] = parseJson(r.value);
   for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'customModels'`)) out.customModels.push(parseJson(r.value));
   for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'mitmAlias'`)) out.mitmAlias[r.key] = parseJson(r.value);
   for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'pricing'`)) out.pricing[r.key] = parseJson(r.value);
+  for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'promptInjections'`)) out.promptInjections[r.key] = parseJson(r.value);
+  for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'promptPresets'`)) out.promptPresets[r.key] = parseJson(r.value);
+  for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'disabledModels'`)) out.disabledModels[r.key] = parseJson(r.value);
 
   return out;
 }
@@ -102,6 +133,11 @@ export async function importDb(payload) {
   const db = await getAdapter();
 
   db.transaction(() => {
+    const kvScopes = ["modelAliases", "customModels", "mitmAlias", "pricing"];
+    if (payload.promptInjections !== undefined) kvScopes.push("promptInjections");
+    if (payload.promptPresets !== undefined) kvScopes.push("promptPresets");
+    if (payload.disabledModels !== undefined) kvScopes.push("disabledModels");
+
     // Wipe all tables (keep _meta)
     db.run(`DELETE FROM settings`);
     db.run(`DELETE FROM providerConnections`);
@@ -109,7 +145,7 @@ export async function importDb(payload) {
     db.run(`DELETE FROM proxyPools`);
     db.run(`DELETE FROM apiKeys`);
     db.run(`DELETE FROM combos`);
-    db.run(`DELETE FROM kv WHERE scope IN ('modelAliases', 'customModels', 'mitmAlias', 'pricing')`);
+    db.run(`DELETE FROM kv WHERE scope IN (${kvScopes.map(() => "?").join(", ")})`, kvScopes);
 
     // Settings
     if (payload.settings) {
@@ -118,9 +154,10 @@ export async function importDb(payload) {
 
     for (const c of payload.providerConnections || []) {
       const { id, provider, authType, name, email, priority, isActive, createdAt, updatedAt, ...rest } = c;
+      const normalizedRest = encryptSensitiveFields(decryptSensitiveFields(rest));
       db.run(
         `INSERT OR REPLACE INTO providerConnections(id, provider, authType, name, email, priority, isActive, data, createdAt, updatedAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, provider, authType || "oauth", name || null, email || null, priority || null, isActive === false ? 0 : 1, stringifyJson(rest), createdAt || new Date().toISOString(), updatedAt || new Date().toISOString()]
+        [id, provider, authType || "oauth", name || null, email || null, priority ?? null, isActive === false ? 0 : 1, stringifyJson(normalizedRest), createdAt || new Date().toISOString(), updatedAt || new Date().toISOString()]
       );
     }
     for (const n of payload.providerNodes || []) {
@@ -171,7 +208,55 @@ export async function importDb(payload) {
     for (const [provider, models] of Object.entries(payload.pricing || {})) {
       db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('pricing', ?, ?)`, [provider, stringifyJson(models || {})]);
     }
+    for (const [k, v] of Object.entries(payload.promptInjections || {})) {
+      db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('promptInjections', ?, ?)`, [k, stringifyJson(v)]);
+    }
+    for (const [k, v] of Object.entries(payload.promptPresets || {})) {
+      db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('promptPresets', ?, ?)`, [k, stringifyJson(v)]);
+    }
+    for (const [k, v] of Object.entries(payload.disabledModels || {})) {
+      db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('disabledModels', ?, ?)`, [k, stringifyJson(v)]);
+    }
+
+    if (Array.isArray(payload.usageHistory)) {
+      db.run(`DELETE FROM usageHistory`);
+      for (const u of payload.usageHistory) {
+        db.run(
+          `INSERT OR REPLACE INTO usageHistory(id, timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, status, tokens, meta) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            u.id ?? null,
+            u.timestamp || new Date().toISOString(),
+            u.provider || null,
+            u.model || null,
+            u.connectionId || null,
+            u.apiKey || null,
+            u.endpoint || null,
+            u.promptTokens ?? 0,
+            u.completionTokens ?? 0,
+            u.cost ?? 0,
+            u.status || null,
+            u.tokens ? stringifyJson(u.tokens) : null,
+            u.meta ? stringifyJson(u.meta) : null,
+          ]
+        );
+      }
+    }
+
+    if (Array.isArray(payload.usageDaily)) {
+      db.run(`DELETE FROM usageDaily`);
+      for (const d of payload.usageDaily) {
+        if (!d?.dateKey) continue;
+        db.run(
+          `INSERT OR REPLACE INTO usageDaily(dateKey, data) VALUES(?, ?)`,
+          [d.dateKey, stringifyJson(d.data || {})]
+        );
+      }
+    }
   });
+
+  try {
+    invalidateModelsListCache();
+  } catch {}
 
   return await exportDb();
 }

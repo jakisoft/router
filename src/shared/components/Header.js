@@ -153,6 +153,13 @@ const getPageInfo = (pathname) => {
       icon: "settings",
       breadcrumbs: [],
     };
+  if (pathname.includes("/prompt-injection"))
+    return {
+      title: "Prompt Injection",
+      description: "Inject custom system prompts globally or per model variant",
+      icon: "shield_alert",
+      breadcrumbs: [],
+    };
   if (pathname.includes("/translator"))
     return {
       title: "Translator",
@@ -226,7 +233,7 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
   };
 
   return (
-    <header className="shrink-0 flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-6 lg:px-8 pt-3 pb-2.5 border-b border-border/60 bg-surface/80 backdrop-blur-xl z-20">
+    <header className="sticky top-0 shrink-0 flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-6 lg:px-8 pt-3 pb-2.5 border-b border-border/60 bg-surface/85 backdrop-blur-xl z-30">
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
         {showMenuButton && (
           <button

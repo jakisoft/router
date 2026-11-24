@@ -81,11 +81,16 @@ export async function handleChat(request, clientRawRequest = null) {
     let requestedModel = modelStr;
     let injectModelName = null;
     const variants = await getInjectVariants().catch(() => ({}));
-    if (variants[modelStr]) {
+    if (variants[modelStr] && variants[modelStr].enabled !== false) {
         injectModelName = modelStr;
-        body.model = variants[modelStr].model;
+        const v = variants[modelStr];
+        body.model = v.model;
+        if (typeof v.temperature === "number" && body.temperature === undefined) body.temperature = v.temperature;
+        if (typeof v.top_p === "number" && body.top_p === undefined) body.top_p = v.top_p;
+        if (typeof v.max_tokens === "number" && body.max_tokens === undefined) body.max_tokens = v.max_tokens;
     }
     const targetModelStr = body.model;
+    const effectiveRequestedModel = injectModelName || (contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null);
     const comboModels = await getComboModels(targetModelStr);
     if (comboModels) {
         const comboStrategies = settings.comboStrategies || {};
@@ -104,7 +109,7 @@ export async function handleChat(request, clientRawRequest = null) {
                         const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
                         cleanRawReq = { ...clientRawRequest, body: cleanBody };
                     }
-                    return handleSingleModelChat(b, m, cleanRawReq, request, apiKey);
+                    return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, effectiveRequestedModel || modelStr);
                 },
                 log,
                 comboName: modelStr,
@@ -118,7 +123,7 @@ export async function handleChat(request, clientRawRequest = null) {
         return handleComboChat({
             body,
             models: augmentedModels,
-            handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey), adapterAdded),
+            handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, effectiveRequestedModel || modelStr), adapterAdded),
             log,
             comboName: modelStr,
             comboStrategy,
@@ -137,20 +142,20 @@ export async function handleChat(request, clientRawRequest = null) {
                 : null,
         });
     }
-    const soloAugmented = await filterAdapterModels(keyAccess, augmentModelsWithCapacityAdapter([modelStr], requiredCapabilities, settings), [modelStr]);
+    const soloAugmented = await filterAdapterModels(keyAccess, augmentModelsWithCapacityAdapter([targetModelStr], requiredCapabilities, settings), [targetModelStr]);
     if (soloAugmented.length > 1) {
-        const adapterAdded = soloAugmented.filter((m) => m !== modelStr);
-        log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${soloAugmented.join(", ")}`);
+        const adapterAdded = soloAugmented.filter((m) => m !== targetModelStr);
+        log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${targetModelStr}" → trying ${soloAugmented.join(", ")}`);
         return handleComboChat({
             body,
             models: soloAugmented,
-            handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey), adapterAdded),
+            handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, effectiveRequestedModel), adapterAdded),
             log,
-            comboName: modelStr,
+            comboName: targetModelStr,
             comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings)
         });
     }
-    return handleSingleModelChat(body, modelStr, clientRawRequest, request, apiKey, contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null);
+    return handleSingleModelChat(body, targetModelStr, clientRawRequest, request, apiKey, effectiveRequestedModel);
 }
 async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null) {
     const modelInfo = await getModelInfo(modelStr);

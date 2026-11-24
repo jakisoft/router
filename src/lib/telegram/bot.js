@@ -1,10 +1,11 @@
 import dns from "node:dns";
 dns.setDefaultResultOrder("ipv4first");
 
-import { Telegraf, RichMessage } from "@icanseeuanywhere/telekaf";
+import { Telegraf, RichMessage, Input } from "@icanseeuanywhere/telekaf";
 import crypto from "node:crypto";
 import { listSecurityEvents } from "@/lib/trustEvents.js";
 import { getAdapter } from "@/lib/db/driver.js";
+import { exportDb, getSettings, updateSettings, getCombos } from "@/lib/db/index.js";
 
 const challenges = globalThis.__jakyrouter_challenges || (globalThis.__jakyrouter_challenges = new Map());
 
@@ -156,10 +157,11 @@ function buildMainMenuMessage() {
       { text: "🌐 Model", callback_data: "action:models" }
     ],
     [
-      { text: "🛡️ Audit", callback_data: "action:audit" },
-      { text: "🔄 Refresh", callback_data: "action:menu" }
+      { text: "💾 Backup", callback_data: "action:backup" },
+      { text: "🛡️ Audit", callback_data: "action:audit" }
     ],
     [
+      { text: "🔄 Refresh", callback_data: "action:menu" },
       { text: "🔒 Reset Sesi", callback_data: "action:lock" }
     ]
   ];
@@ -171,9 +173,9 @@ function buildMainMenuMessage() {
       [
         ["Komponen Sistem", "Status Operasional"],
         ["JakyRouter Core", "ONLINE & READY"],
-        ["Injeksi Prompt", "AKTIF (EXP)"],
+        ["Injeksi Prompt", "AKTIF"],
         ["Enkripsi Kredensial", "AES-256-GCM"],
-        ["Verifikasi Sesi", "1-CLICK CONFIRM"]
+        ["Auto Backup DB", "SETIAP 1 JAM"]
       ],
       { bordered: true, striped: true, hasHeader: true }
     )
@@ -181,10 +183,98 @@ function buildMainMenuMessage() {
       { text: "Gateway Core Siap", checked: true },
       { text: "Enkripsi Data At-Rest", checked: true },
       { text: "Topologi Model Terhubung", checked: true },
-      { text: "Otorisasi Telegram Aktif", checked: true }
+      { text: "Otorisasi & Backup Telegram Aktif", checked: true }
     )
     .divider()
     .footer("JakyRouter Private Console • JakiSoft")
+    .build();
+
+  return { html, keyboard: { inline_keyboard: keyboard } };
+}
+
+async function createBackupFile() {
+  const payload = await exportDb();
+  const content = JSON.stringify(payload, null, 2);
+  const stamp = new Date().toISOString().replace(/[.:]/g, "-");
+  const filename = `9router-backup-${stamp}.json`;
+  const stats = {
+    connections: Array.isArray(payload.providerConnections) ? payload.providerConnections.length : 0,
+    apiKeys: Array.isArray(payload.apiKeys) ? payload.apiKeys.length : 0,
+    combos: Array.isArray(payload.combos) ? payload.combos.length : 0,
+    usageHistory: Array.isArray(payload.usageHistory) ? payload.usageHistory.length : 0,
+    usageDaily: Array.isArray(payload.usageDaily) ? payload.usageDaily.length : 0,
+  };
+  return { buffer: Buffer.from(content, "utf8"), filename, stats };
+}
+
+async function sendBackupToOwner(telegram, ownerId, reason = "Backup Manual") {
+  const { buffer, filename, stats } = await createBackupFile();
+  const sizeKb = Math.max(1, Math.round(buffer.length / 1024));
+  const nowIso = new Date().toISOString();
+
+  await telegram.sendDocument(
+    ownerId,
+    Input.fromBuffer(buffer, filename),
+    {
+      caption: [
+        `💾 JakyRouter ${reason}`,
+        `📅 ${new Date(nowIso).toLocaleString("id-ID")}`,
+        `📦 Koneksi: ${stats.connections} | API Keys: ${stats.apiKeys} | Combos: ${stats.combos}`,
+        `📊 Usage: ${stats.usageHistory} log (${stats.usageDaily} hari) • ${sizeKb} KB`,
+        `✅ Format identik dengan Web Settings`,
+      ].join("\n"),
+    }
+  );
+
+  await updateSettings({ telegramLastBackupAt: nowIso }).catch(() => {});
+  return { filename, stats, sizeKb, timestamp: nowIso };
+}
+
+async function buildBackupMenuMessage() {
+  const settings = await getSettings().catch(() => ({}));
+  const payload = await exportDb().catch(() => ({}));
+  const autoEnabled = settings.telegramAutoBackupEnabled !== false;
+  const intervalHours = Number(settings.telegramAutoBackupIntervalHours) || 1;
+  const lastAt = settings.telegramLastBackupAt
+    ? new Date(settings.telegramLastBackupAt).toLocaleString("id-ID")
+    : "Belum pernah";
+
+  const connCount = Array.isArray(payload.providerConnections) ? payload.providerConnections.length : 0;
+  const keyCount = Array.isArray(payload.apiKeys) ? payload.apiKeys.length : 0;
+  const usageCount = Array.isArray(payload.usageHistory) ? payload.usageHistory.length : 0;
+
+  const keyboard = [
+    [
+      { text: "📥 Backup Sekarang", callback_data: "action:backup_now" },
+      { text: autoEnabled ? "⏸️ Matikan Auto" : "▶️ Aktifkan Auto", callback_data: "action:backup_toggle" }
+    ],
+    [
+      { text: intervalHours === 1 ? "✅ 1 Jam" : "🕒 1 Jam", callback_data: "action:backup_interval:1" },
+      { text: intervalHours === 6 ? "✅ 6 Jam" : "🕒 6 Jam", callback_data: "action:backup_interval:6" },
+      { text: intervalHours === 12 ? "✅ 12 Jam" : "🕒 12 Jam", callback_data: "action:backup_interval:12" },
+      { text: intervalHours === 24 ? "✅ 24 Jam" : "🕒 24 Jam", callback_data: "action:backup_interval:24" }
+    ],
+    [
+      { text: "🔙 Kembali", callback_data: "action:menu" },
+      { text: "🔄 Refresh", callback_data: "action:backup" }
+    ]
+  ];
+
+  const html = new RichMessage.H()
+    .heading(2, "💾 Manajemen Backup Database")
+    .paragraph("Backup Telegram menghasilkan file JSON yang sama persis dengan menu Web Settings (koneksi, API key, combo, prompt injection, dan usage).")
+    .table(
+      [
+        ["Pengaturan", "Nilai"],
+        ["Auto Backup", autoEnabled ? "AKTIF" : "NONAKTIF"],
+        ["Interval Auto", `Setiap ${intervalHours} jam`],
+        ["Backup Terakhir", lastAt],
+        ["Data Siap Backup", `${connCount} koneksi • ${keyCount} key • ${usageCount} usage`]
+      ],
+      { bordered: true, striped: true, hasHeader: true }
+    )
+    .divider()
+    .footer("JakyRouter Backup System • Identik Web & Telegram")
     .build();
 
   return { html, keyboard: { inline_keyboard: keyboard } };
@@ -233,14 +323,20 @@ function buildStatusMessage() {
 }
 
 async function buildModelsMessage() {
-  let modelCount = 0;
+  let injectCount = 0;
   let customVariants = 0;
+  let comboCount = 0;
   try {
-    const { getInjections } = await import("@/lib/db/repos/promptInjectRepo.js");
-    const db = await getAdapter();
-    const list = await getInjections(db);
-    modelCount = list.length;
-    customVariants = list.filter((e) => e.variantName).length;
+    const { getInjectGlobal, getInjectUserPrompts, getInjectVariants } = await import("@/lib/db/repos/promptInjectRepo.js");
+    const [glob, byUser, variants, combos] = await Promise.all([
+      getInjectGlobal(),
+      getInjectUserPrompts(),
+      getInjectVariants(),
+      getCombos(),
+    ]);
+    customVariants = Object.keys(variants || {}).length;
+    injectCount = (glob?.enabled ? 1 : 0) + Object.keys(byUser || {}).length + customVariants;
+    comboCount = Array.isArray(combos) ? combos.length : 0;
   } catch {}
 
   const keyboard = [
@@ -256,9 +352,9 @@ async function buildModelsMessage() {
     .table(
       [
         ["Fitur Konfigurasi", "Kuantitas", "Status"],
-        ["Injeksi Prompt", `${modelCount}`, "AKTIF"],
+        ["Injeksi Prompt Aktif", `${injectCount}`, "AKTIF"],
         ["Varian Rute Langsung", `${customVariants}`, "DIEKSPOS"],
-        ["Cache Semantik", "Ready", "AKTIF"],
+        ["Combo Routing", `${comboCount}`, "AKTIF"],
         ["Protokol MCP", "JSON-RPC", "AKTIF"]
       ],
       { bordered: true, striped: true, hasHeader: true }
@@ -389,7 +485,10 @@ export async function sendStartupNotification() {
       { text: "🌐 Model", callback_data: "action:models" }
     ],
     [
-      { text: "🛡️ Audit", callback_data: "action:audit" },
+      { text: "💾 Backup", callback_data: "action:backup" },
+      { text: "🛡️ Audit", callback_data: "action:audit" }
+    ],
+    [
       { text: "⚙️ Menu", callback_data: "action:menu" }
     ]
   ];
@@ -426,6 +525,38 @@ export async function sendStartupNotification() {
   }
 }
 
+function startAutoBackupScheduler(bot) {
+  const ownerId = getOwnerId();
+  if (!ownerId) return;
+  if (globalThis.__jakyrouter_autobackup_timer) {
+    clearInterval(globalThis.__jakyrouter_autobackup_timer);
+  }
+  const CHECK_INTERVAL_MS = 5 * 60 * 1000;
+  let running = false;
+
+  const checkAndRun = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const settings = await getSettings();
+      if (settings.telegramAutoBackupEnabled === false) return;
+      const intervalHours = Math.max(1, Number(settings.telegramAutoBackupIntervalHours) || 1);
+      const lastMs = settings.telegramLastBackupAt ? new Date(settings.telegramLastBackupAt).getTime() : 0;
+      if (!lastMs || Date.now() - lastMs >= intervalHours * 3600 * 1000) {
+        await sendBackupToOwner(bot.telegram, ownerId, `Auto Backup (${intervalHours}j)`);
+        console.log("[TelegramBot] Auto backup sent to owner");
+      }
+    } catch (err) {
+      console.error("[TelegramBot] Auto backup error:", err.message);
+    } finally {
+      running = false;
+    }
+  };
+
+  globalThis.__jakyrouter_autobackup_timer = setInterval(checkAndRun, CHECK_INTERVAL_MS);
+  globalThis.__jakyrouter_autobackup_timer?.unref?.();
+}
+
 async function launchWithRetry(bot) {
   try {
     await bot.telegram.deleteWebhook({ drop_pending_updates: true });
@@ -435,6 +566,7 @@ async function launchWithRetry(bot) {
     globalThis.__jakyrouter_bot_started = true;
     globalThis.__jakyrouter_bot_starting = false;
     console.log("[TelegramBot] Bot polling successfully started");
+    startAutoBackupScheduler(bot);
     await sendStartupNotification();
   } catch (err) {
     console.error("[TelegramBot] Failed to initiate launch:", err.message);
@@ -494,6 +626,63 @@ export function initTelegramBot() {
     bot.command("models", async (ctx) => {
       const msg = await buildModelsMessage();
       return ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+    });
+
+    bot.command("backup", async (ctx) => {
+      const msg = await buildBackupMenuMessage();
+      return ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+    });
+
+    bot.action("action:backup", async (ctx) => {
+      try {
+        await ctx.answerCbQuery();
+        const msg = await buildBackupMenuMessage();
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:backup error:", err.message);
+      }
+    });
+
+    bot.action("action:backup_now", async (ctx) => {
+      try {
+        await ctx.answerCbQuery("Menyiapkan file backup...");
+        const ownerId = getOwnerId();
+        await sendBackupToOwner(ctx.telegram, ownerId, "Backup Manual");
+        const msg = await buildBackupMenuMessage();
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:backup_now error:", err.message);
+        await ctx.reply(`❌ Gagal membuat backup: ${err.message}`).catch(() => {});
+      }
+    });
+
+    bot.action("action:backup_toggle", async (ctx) => {
+      try {
+        const current = await getSettings();
+        const nextEnabled = current.telegramAutoBackupEnabled === false;
+        await updateSettings({ telegramAutoBackupEnabled: nextEnabled });
+        await ctx.answerCbQuery(nextEnabled ? "Auto backup diaktifkan" : "Auto backup dimatikan");
+        const msg = await buildBackupMenuMessage();
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:backup_toggle error:", err.message);
+      }
+    });
+
+    bot.action(/^action:backup_interval:(\d+)$/, async (ctx) => {
+      try {
+        const hours = Math.max(1, Math.min(168, Number(ctx.match[1]) || 1));
+        await updateSettings({ telegramAutoBackupIntervalHours: hours });
+        await ctx.answerCbQuery(`Interval auto backup diatur ke ${hours} jam`);
+        const msg = await buildBackupMenuMessage();
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:backup_interval error:", err.message);
+      }
     });
 
     bot.action("action:menu", async (ctx) => {

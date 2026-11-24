@@ -96,7 +96,15 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
         console.log(preTranslateRtkLine);
     const clientRequestedStreaming = body.stream === true || sourceFormat === FORMATS.ANTIGRAVITY || sourceFormat === FORMATS.GEMINI || sourceFormat === FORMATS.GEMINI_CLI;
     const providerRequiresStreaming = PROVIDERS[provider]?.forceStream === true;
-    let stream = providerRequiresStreaming ? true : (body.stream !== false);
+    const acceptHeader = clientRawRequest?.headers?.accept || "";
+    const clientPrefersJson = acceptHeader.includes("application/json");
+    const clientPrefersSSE = acceptHeader.includes("text/event-stream");
+    const explicitOpenAIOrClaude = sourceFormat === FORMATS.OPENAI || sourceFormat === FORMATS.OPENAI_RESPONSES || sourceFormat === FORMATS.CLAUDE;
+    let stream = providerRequiresStreaming
+        ? true
+        : explicitOpenAIOrClaude
+            ? (body.stream === true || (clientPrefersSSE && body.stream !== false))
+            : (body.stream !== false);
     const modelType = getModelType(alias, model);
     const isImageGenModel = modelType === "imageGen" || /image|imagen|image-generation/i.test(model);
     if (isImageGenModel && (provider === "antigravity" || provider === "gemini-cli")) {
@@ -105,9 +113,6 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     const detectedTool = detectClientTool(clientRawRequest?.headers || {}, body);
     if (detectedTool === "deepseek-tui" && body.stream !== true)
         stream = false;
-    const acceptHeader = clientRawRequest?.headers?.accept || "";
-    const clientPrefersJson = acceptHeader.includes("application/json");
-    const clientPrefersSSE = acceptHeader.includes("text/event-stream");
     if (clientPrefersJson && !clientPrefersSSE && body.stream !== true && !providerRequiresStreaming) {
         stream = false;
     }
@@ -176,6 +181,9 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
         }
     }
     const finalFormat = passthrough ? sourceFormat : targetFormat;
+    if (stream === true && translatedBody && typeof translatedBody === "object" && translatedBody.stream === undefined && (finalFormat === FORMATS.OPENAI || finalFormat === FORMATS.OPENAI_RESPONSES || finalFormat === FORMATS.CLAUDE)) {
+        translatedBody.stream = true;
+    }
     if (log?.line) {
         const clientModel = clientRawRequest?.body?.model || `${provider}/${model}`;
         const msgN = translatedBody.messages?.length || translatedBody.input?.length || translatedBody.contents?.length || body.messages?.length || body.input?.length || 0;
@@ -235,8 +243,11 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
         try {
             const singles = promptInjects.filter(p => p && p.mode !== "chat");
             const chats = promptInjects.filter(p => p && p.mode === "chat" && Array.isArray(p.turns) && p.turns.length);
+            const replaces = singles.filter(p => p.position === "replace" && p.text);
             const prepends = singles.filter(p => p.position === "prepend" && p.text);
-            const appends = singles.filter(p => p.position !== "prepend" && p.text);
+            const appends = singles.filter(p => p.position !== "prepend" && p.position !== "replace" && p.text);
+            if (replaces.length)
+                injectSystemPrompt(translatedBody, finalFormat, replaces.map(p => p.text).join("\n\n"), "replace");
             if (prepends.length)
                 injectSystemPrompt(translatedBody, finalFormat, prepends.map(p => p.text).join("\n\n"), "prepend");
             if (appends.length)
