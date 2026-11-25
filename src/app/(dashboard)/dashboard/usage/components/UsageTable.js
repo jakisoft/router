@@ -175,11 +175,11 @@ export default function UsageTable({
                   onClick={() => toggleGroup(group.groupKey)}
                 >
                   <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <ChevronRight
-                        className={`size-3.5 text-text-muted transition-transform duration-150 ${expanded.has(group.groupKey) ? "rotate-90 text-primary" : ""}`}
+                        className={`size-3.5 shrink-0 text-text-muted transition-transform duration-150 ${expanded.has(group.groupKey) ? "rotate-90 text-primary" : ""}`}
                       />
-                      <span className={`font-medium transition-colors ${group.summary.pending > 0 ? "text-primary font-semibold" : "text-text-main"}`}>
+                      <span className={`max-w-[260px] truncate font-medium transition-colors ${group.summary.pending > 0 ? "text-primary font-semibold" : "text-text-main"}`} title={group.groupKey}>
                         {group.groupKey}
                       </span>
                     </div>

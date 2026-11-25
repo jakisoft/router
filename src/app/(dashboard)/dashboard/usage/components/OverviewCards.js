@@ -9,7 +9,7 @@ const fmtCost = (n) => `$${(n || 0).toFixed(2)}`;
 export default function OverviewCards({ stats }) {
   return (
     <div className="grid min-w-0 grid-cols-2 md:grid-cols-6 lg:grid-cols-12 gap-2.5 sm:gap-3.5">
-      <div className="col-span-2 md:col-span-3 lg:col-span-3 rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/[0.07] via-surface to-surface p-3.5 sm:p-4.5 flex flex-col justify-between shadow-2xs">
+      <div className="min-w-0 col-span-2 md:col-span-3 lg:col-span-3 rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/[0.07] via-surface to-surface p-3.5 sm:p-4.5 flex flex-col justify-between shadow-2xs">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">
             Total Requests
@@ -26,7 +26,7 @@ export default function OverviewCards({ stats }) {
         </div>
       </div>
 
-      <div className="col-span-2 md:col-span-3 lg:col-span-3 rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/[0.07] via-surface to-surface p-3.5 sm:p-4.5 flex flex-col justify-between shadow-2xs">
+      <div className="min-w-0 col-span-2 md:col-span-3 lg:col-span-3 rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/[0.07] via-surface to-surface p-3.5 sm:p-4.5 flex flex-col justify-between shadow-2xs">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">
             Est. Cost
@@ -43,7 +43,7 @@ export default function OverviewCards({ stats }) {
         </div>
       </div>
 
-      <div className="col-span-1 md:col-span-2 lg:col-span-2 rounded-2xl border border-border/70 bg-surface/90 p-3 sm:p-4 flex flex-col justify-between shadow-2xs">
+      <div className="min-w-0 col-span-1 md:col-span-2 lg:col-span-2 rounded-2xl border border-border/70 bg-surface/90 p-3 sm:p-4 flex flex-col justify-between shadow-2xs">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-medium text-text-muted uppercase tracking-wide truncate">
             Input Tokens
@@ -57,7 +57,7 @@ export default function OverviewCards({ stats }) {
         </div>
       </div>
 
-      <div className="col-span-1 md:col-span-2 lg:col-span-2 rounded-2xl border border-border/70 bg-surface/90 p-3 sm:p-4 flex flex-col justify-between shadow-2xs">
+      <div className="min-w-0 col-span-1 md:col-span-2 lg:col-span-2 rounded-2xl border border-border/70 bg-surface/90 p-3 sm:p-4 flex flex-col justify-between shadow-2xs">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-medium text-text-muted uppercase tracking-wide truncate">
             Cached
@@ -71,7 +71,7 @@ export default function OverviewCards({ stats }) {
         </div>
       </div>
 
-      <div className="col-span-2 md:col-span-2 lg:col-span-2 rounded-2xl border border-border/70 bg-surface/90 p-3 sm:p-4 flex flex-col justify-between shadow-2xs">
+      <div className="min-w-0 col-span-2 md:col-span-2 lg:col-span-2 rounded-2xl border border-border/70 bg-surface/90 p-3 sm:p-4 flex flex-col justify-between shadow-2xs">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-medium text-text-muted uppercase tracking-wide truncate">
             Output Tokens

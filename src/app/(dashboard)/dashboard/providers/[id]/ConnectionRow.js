@@ -207,7 +207,7 @@ export default function ConnectionRow({
 
   return (
     <div
-      className={`group flex min-w-0 flex-col gap-2.5 rounded-xl p-2.5 sm:p-3 transition-all hover:bg-surface-2/60 border border-transparent hover:border-border/60 sm:flex-row sm:items-center sm:justify-between ${
+      className={`group flex min-w-0 flex-col gap-3 rounded-xl px-2.5 py-3 sm:px-3 transition-all hover:bg-surface-2/60 border border-transparent hover:border-border/60 md:flex-row md:items-center md:justify-between ${
         connection.isActive === false ? "opacity-60" : ""
       }`}
     >
@@ -239,30 +239,25 @@ export default function ConnectionRow({
           </button>
         </div>
 
-        <div className="size-7 rounded-lg bg-surface-2 flex items-center justify-center shrink-0 border border-border/50 text-text-muted">
-          {authLabel === "API Key" ? <Key className="size-3.5" /> : <Shield className="size-3.5" />}
+        <div className="size-8 rounded-lg bg-surface-2 flex items-center justify-center shrink-0 border border-border/50 text-text-muted">
+          {authLabel === "API Key" ? <Key className="size-4" /> : <Shield className="size-4" />}
         </div>
 
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <p className="text-xs sm:text-sm font-semibold truncate text-text-main">{displayName}</p>
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            <p className="text-xs sm:text-sm font-semibold truncate max-w-full text-text-main">{displayName}</p>
             {secondaryDisplayName && (
-              <span className="text-[11px] text-text-muted font-mono truncate hidden sm:inline">
-                ({secondaryDisplayName})
-              </span>
+              <code className="px-1.5 py-0.5 rounded bg-surface-2 border border-border/40 text-[11px] text-text-muted font-mono truncate max-w-full">
+                {secondaryDisplayName}
+              </code>
             )}
           </div>
-          {secondaryDisplayName && (
-            <p className="text-[11px] text-text-muted font-mono truncate sm:hidden">
-              {secondaryDisplayName}
-            </p>
-          )}
 
-          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+          <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
             <Badge variant={getStatusVariant()} size="sm" dot>
               {connection.isActive === false ? "disabled" : effectiveStatus || "Unknown"}
             </Badge>
-            <span className="px-1.5 py-0.2 rounded text-[10px] bg-surface-2 text-text-muted font-medium border border-border/60">
+            <span className="px-1.5 py-0.5 rounded text-[10px] bg-surface-2 text-text-muted font-medium border border-border/60">
               {authLabel}
             </span>
             {hasAnyProxy && (
@@ -291,12 +286,12 @@ export default function ConnectionRow({
           </div>
 
           {hasAnyProxy && (
-            <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+            <div className="mt-1.5 flex items-center gap-1.5 flex-wrap min-w-0">
               <span className="max-w-full truncate text-[10px] text-text-muted" title={proxyDisplayText}>
                 {proxyDisplayText}
               </span>
               {maskedProxyUrl && (
-                <code className="max-w-full truncate rounded bg-surface-2 px-1 py-0.2 font-mono text-[9px] text-text-muted border border-border/50">
+                <code className="max-w-full truncate rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9px] text-text-muted border border-border/50">
                   {maskedProxyUrl}
                 </code>
               )}
@@ -305,14 +300,14 @@ export default function ConnectionRow({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 shrink-0 pt-1 sm:pt-0 border-t border-border/30 sm:border-t-0">
-        <div className="flex items-center gap-1 flex-wrap sm:flex-nowrap">
+      <div className="flex items-center justify-between md:justify-end gap-2 shrink-0 pt-2 md:pt-0 border-t border-border/40 md:border-t-0">
+        <div className="flex items-center gap-1.5 flex-wrap">
           {(proxyPools || []).length > 0 && (
             <div className="relative">
               <button
                 ref={proxyBtnRef}
                 onClick={toggleProxyDropdown}
-                className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors cursor-pointer border ${
+                className={`h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer border ${
                   hasAnyProxy
                     ? "border-primary/40 bg-primary/10 text-primary"
                     : "border-border/60 hover:bg-surface-2 text-text-muted hover:text-text-main"
@@ -362,7 +357,7 @@ export default function ConnectionRow({
             <Tooltip text={autoPingTooltip}>
               <button
                 onClick={autoPing.onConfigure}
-                className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors cursor-pointer border ${
+                className={`h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer border ${
                   autoPing.isActive
                     ? "border-primary/40 bg-primary/10 text-primary"
                     : "border-border/60 hover:bg-surface-2 text-text-muted hover:text-text-main"
@@ -376,7 +371,7 @@ export default function ConnectionRow({
 
           <button
             onClick={onEdit}
-            className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-text-muted hover:text-text-main hover:bg-surface-2 border border-border/60 transition-colors cursor-pointer"
+            className="h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs text-text-muted hover:text-text-main hover:bg-surface-2 border border-border/60 transition-colors cursor-pointer"
           >
             <Pencil className="size-3.5" />
             <span>Edit</span>
@@ -384,7 +379,8 @@ export default function ConnectionRow({
 
           <button
             onClick={onDelete}
-            className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-red-500 hover:bg-red-500/10 border border-red-500/20 transition-colors cursor-pointer"
+            className="h-7 inline-flex items-center justify-center rounded-lg px-2 text-xs text-red-500 hover:bg-red-500/10 border border-red-500/20 transition-colors cursor-pointer"
+            title="Delete connection"
           >
             <Trash2 className="size-3.5" />
           </button>

@@ -764,7 +764,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-0">
+    <div className="max-w-4xl mx-auto min-w-0">
       <div className="flex flex-col gap-6">
         {/* Local Mode Info */}
         <Card>
@@ -1107,47 +1107,47 @@ export default function ProfilePage() {
                             </p>
                             <ol className="list-decimal pl-4 text-text-muted space-y-1">
                               <li>Applications → <b>Add application</b> → Select <b>Add custom SAML 2.0 application</b>.</li>
-                              <li>Set <b>Application ACS URL</b> to <code className="text-text-main font-mono">{samlAcsUrl}</code>.</li>
-                              <li>Set <b>Application SAML audience</b> to <code className="text-text-main font-mono">{samlForm.samlIssuer || "urn:9router:sp"}</code>.</li>
+                              <li>Set <b>Application ACS URL</b> to <code className="text-text-main font-mono break-all">{samlAcsUrl}</code>.</li>
+                              <li>Set <b>Application SAML audience</b> to <code className="text-text-main font-mono break-all">{samlForm.samlIssuer || "urn:9router:sp"}</code>.</li>
                               <li>Under <i>Attribute mappings</i>, map <code className="text-text-main font-mono">Subject</code> or <code className="text-text-main font-mono">email</code> to <code className="text-text-main font-mono">${`{user:email}`}</code>.</li>
                               <li>Download <b>IAM Identity Center SAML metadata XML</b> file and use 1-Click Import below!</li>
                             </ol>
                           </div>
 
-                          <div className="p-3 rounded border border-border bg-bg/50 flex flex-col gap-1.5">
+                          <div className="p-3 rounded border border-border bg-bg/50 flex flex-col gap-1.5 min-w-0">
                             <p className="font-semibold text-text-main flex items-center gap-1.5">
                               <span>🔷</span> Microsoft Entra ID (Azure AD)
                             </p>
                             <ol className="list-decimal pl-4 text-text-muted space-y-1">
                               <li>Enterprise Applications → <b>New application</b> → <b>Create your own application</b>.</li>
                               <li>Select <b>Single sign-on</b> → <b>SAML</b>.</li>
-                              <li><b>Identifier (Entity ID):</b> <code className="text-text-main font-mono">{samlForm.samlIssuer || "urn:9router:sp"}</code></li>
-                              <li><b>Reply URL (ACS):</b> <code className="text-text-main font-mono">{samlAcsUrl}</code></li>
+                              <li><b>Identifier (Entity ID):</b> <code className="text-text-main font-mono break-all">{samlForm.samlIssuer || "urn:9router:sp"}</code></li>
+                              <li><b>Reply URL (ACS):</b> <code className="text-text-main font-mono break-all">{samlAcsUrl}</code></li>
                               <li>Download <b>Federation Metadata XML</b> and import or copy X.509 Certificate.</li>
                             </ol>
                           </div>
 
-                          <div className="p-3 rounded border border-border bg-bg/50 flex flex-col gap-1.5">
+                          <div className="p-3 rounded border border-border bg-bg/50 flex flex-col gap-1.5 min-w-0">
                             <p className="font-semibold text-text-main flex items-center gap-1.5">
                               <span>🟢</span> Okta / Auth0
                             </p>
                             <ol className="list-decimal pl-4 text-text-muted space-y-1">
                               <li>Applications → <b>Create App Integration</b> → Select <b>SAML 2.0</b>.</li>
-                              <li><b>Single Sign-On URL:</b> <code className="text-text-main font-mono">{samlAcsUrl}</code></li>
-                              <li><b>Audience URI (SP Entity ID):</b> <code className="text-text-main font-mono">{samlForm.samlIssuer || "urn:9router:sp"}</code></li>
+                              <li><b>Single Sign-On URL:</b> <code className="text-text-main font-mono break-all">{samlAcsUrl}</code></li>
+                              <li><b>Audience URI (SP Entity ID):</b> <code className="text-text-main font-mono break-all">{samlForm.samlIssuer || "urn:9router:sp"}</code></li>
                               <li>Name ID format: <i>EmailAddress</i>.</li>
                               <li>Download Identity Provider metadata XML or copy the X.509 cert.</li>
                             </ol>
                           </div>
 
-                          <div className="p-3 rounded border border-border bg-bg/50 flex flex-col gap-1.5">
+                          <div className="p-3 rounded border border-border bg-bg/50 flex flex-col gap-1.5 min-w-0">
                             <p className="font-semibold text-text-main flex items-center gap-1.5">
                               <span>🛡️</span> Keycloak / Authentik
                             </p>
                             <ol className="list-decimal pl-4 text-text-muted space-y-1">
                               <li>Clients → <b>Create client</b> → Select <b>SAML</b>.</li>
-                              <li><b>Client ID:</b> <code className="text-text-main font-mono">{samlForm.samlIssuer || "urn:9router:sp"}</code></li>
-                              <li><b>Master SAML Processing URL:</b> <code className="text-text-main font-mono">{samlAcsUrl}</code></li>
+                              <li><b>Client ID:</b> <code className="text-text-main font-mono break-all">{samlForm.samlIssuer || "urn:9router:sp"}</code></li>
+                              <li><b>Master SAML Processing URL:</b> <code className="text-text-main font-mono break-all">{samlAcsUrl}</code></li>
                               <li>Export SAML Descriptor XML or copy IDP Certificate PEM.</li>
                             </ol>
                           </div>
@@ -1202,7 +1202,7 @@ export default function ProfilePage() {
                     </div>
 
                     <div className="flex flex-col gap-2">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <label className="font-medium text-sm sm:text-base">IdP X.509 Certificate (samlCert)</label>
                         <Button
                           type="button"
@@ -1266,8 +1266,8 @@ export default function ProfilePage() {
                   </div>
 
                   <div className="flex flex-col gap-2 p-3 rounded-lg border border-border bg-bg text-xs sm:text-sm text-text-muted">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
                         <p className="font-medium text-text-main">ACS Callback URL</p>
                         <code className="block break-all font-mono text-xs">{samlAcsUrl}</code>
                       </div>
@@ -1276,6 +1276,7 @@ export default function ProfilePage() {
                         variant="outline"
                         size="sm"
                         icon="content_copy"
+                        className="shrink-0"
                         onClick={() => {
                           navigator.clipboard.writeText(samlAcsUrl);
                           setSamlStatus({ type: "success", message: "ACS URL copied to clipboard!" });
@@ -1284,8 +1285,8 @@ export default function ProfilePage() {
                         Copy
                       </Button>
                     </div>
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/50">
-                      <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
+                      <div className="min-w-0 flex-1">
                         <p className="font-medium text-text-main">SP XML Metadata</p>
                         <code className="block break-all font-mono text-xs">{samlMetadataUrl}</code>
                       </div>
@@ -1294,7 +1295,7 @@ export default function ProfilePage() {
                         target="_blank"
                         rel="noopener noreferrer"
                         download="9router-sp-metadata.xml"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                        className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                       >
                         <span className="material-symbols-outlined text-[16px]">download</span>
                         Download XML
@@ -1496,8 +1497,8 @@ export default function ProfilePage() {
 
             {/* Combo Sticky Round Robin Limit */}
             {settings.comboStrategy === "round-robin" && (
-              <div className="flex items-center justify-between pt-2 border-t border-border/50">
-                <div>
+              <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/50">
+                <div className="min-w-0 flex-1">
                   <p className="font-medium">Combo Sticky Limit</p>
                   <p className="text-sm text-text-muted">
                     Calls per combo model before switching
@@ -1510,7 +1511,7 @@ export default function ProfilePage() {
                   value={settings.comboStickyRoundRobinLimit || 1}
                   onChange={(e) => updateComboStickyLimit(e.target.value)}
                   disabled={loading}
-                  className="w-20 text-center"
+                  className="w-20 shrink-0 text-center"
                 />
               </div>
             )}

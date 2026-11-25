@@ -55,10 +55,10 @@ export default function ProviderLimitCard({
 
   return (
     <Card padding="md" className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <div
-            className="size-10 rounded-lg flex items-center justify-center p-1.5"
+            className="size-10 shrink-0 rounded-lg flex items-center justify-center p-1.5"
             style={{ backgroundColor: `${providerColor}15` }}
           >
             <ProviderIcon
@@ -71,8 +71,8 @@ export default function ProviderLimitCard({
             />
           </div>
 
-          <div>
-            <h3 className="font-semibold text-text-primary">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-semibold text-text-primary truncate">
               {name || provider}
             </h3>
             {plan && (
@@ -89,7 +89,7 @@ export default function ProviderLimitCard({
         <button
           onClick={handleRefresh}
           disabled={refreshing || loading}
-          className="p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="shrink-0 p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           title="Refresh quota"
         >
           <RotateCw
@@ -117,7 +117,7 @@ export default function ProviderLimitCard({
         <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/20">
           <div className="flex items-start gap-2">
             <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-            <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+            <p className="min-w-0 flex-1 break-words text-sm text-red-600 dark:text-red-400">{error}</p>
           </div>
         </div>
       )}
@@ -126,7 +126,7 @@ export default function ProviderLimitCard({
         <div className="p-4 rounded-lg bg-blue-500/10 border border-blue-500/20">
           <div className="flex items-start gap-2">
             <Info className="w-5 h-5 text-blue-500 shrink-0 mt-0.5" />
-            <p className="text-sm text-blue-600 dark:text-blue-400">
+            <p className="min-w-0 flex-1 break-words text-sm text-blue-600 dark:text-blue-400">
               {message}
             </p>
           </div>

@@ -217,9 +217,9 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
           placeholder={isOAuth ? "Account name" : "Production Key"}
         />
         {isOAuth && connection.email && (
-          <div className="bg-sidebar/50 p-3 rounded-lg">
+          <div className="bg-sidebar/50 p-3 rounded-lg min-w-0">
             <p className="text-sm text-text-muted mb-1">Email</p>
-            <p className="font-medium">{connection.email}</p>
+            <p className="font-medium break-all">{connection.email}</p>
           </div>
         )}
         <Input
@@ -231,7 +231,7 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
 
         {!isOAuth && (
           <>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-start gap-2">
               <Input
                 label="API Key"
                 type="password"
@@ -239,10 +239,10 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
                 onChange={(e) => setFormData({ ...formData, apiKey: e.target.value })}
                 placeholder="Enter new API key"
                 hint="Leave blank to keep the current API key."
-                className="flex-1"
+                className="flex-1 min-w-0"
               />
-              <div className="pt-6">
-                <Button onClick={handleValidate} disabled={!formData.apiKey || validating || saving} variant="secondary">
+              <div className="sm:pt-6 shrink-0">
+                <Button onClick={handleValidate} disabled={!formData.apiKey || validating || saving} variant="secondary" className="w-full sm:w-auto">
                   {validating ? "Checking..." : "Check"}
                 </Button>
               </div>
@@ -348,7 +348,7 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
         )}
 
         {!isCompatible && !isAzure && !isCloudflareAi && (
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Button onClick={handleTest} variant="secondary" disabled={testing}>
               {testing ? "Testing..." : "Test Connection"}
             </Button>
@@ -360,9 +360,9 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
           </div>
         )}
 
-        <div className="flex gap-2">
-          <Button onClick={handleSubmit} fullWidth disabled={saving}>{saving ? "Saving..." : "Save"}</Button>
+        <div className="flex flex-col-reverse sm:flex-row gap-2">
           <Button onClick={onClose} variant="ghost" fullWidth>Cancel</Button>
+          <Button onClick={handleSubmit} fullWidth disabled={saving}>{saving ? "Saving..." : "Save"}</Button>
         </div>
       </div>
     </Modal>

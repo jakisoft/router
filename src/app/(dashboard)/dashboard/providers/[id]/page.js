@@ -1030,16 +1030,16 @@ export default function ProviderDetailPage() {
   const isSelected = (connectionId) => selectedConnectionIds.includes(connectionId);
 
   const connectionsList = (
-    <div className="flex min-w-0 flex-col divide-y divide-black/[0.03] dark:divide-white/[0.03] max-h-[500px] overflow-y-auto pr-1">
+    <div className="flex min-w-0 flex-col divide-y divide-border/40 max-h-[500px] overflow-y-auto pr-1">
       {connections
         .map((conn, index) => (
-          <div key={conn.id} className="flex min-w-0 items-stretch">
+          <div key={conn.id} className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             <div className="flex shrink-0 items-center pl-1 sm:pl-2">
               <input
                 type="checkbox"
                 checked={isSelected(conn.id)}
                 onChange={() => toggleSelectConnection(conn.id)}
-                className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+                className="h-4 w-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
               />
             </div>
             <div className="flex-1 min-w-0">
@@ -1522,14 +1522,20 @@ export default function ProviderDetailPage() {
         </Card>
       )}
 
-      {/* Connections */}
       {isFreeNoAuth ? (
         <NoAuthProxyCard providerId={providerId} />
       ) : (
         <Card>
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-lg font-semibold">Connections</h2>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+          <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-lg font-semibold">Connections</h2>
+              {connections.length > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-surface-2 text-xs font-medium text-text-muted">
+                  {connections.length}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
               {connections.length > 0 && proxyPools.length > 0 && (
                 <Button
                   size="sm"
@@ -1559,7 +1565,7 @@ export default function ProviderDetailPage() {
                     onClick={handleRunOneByOneTest}
                     disabled={oneByOneRunning}
                   >
-                    {oneByOneRunning ? "Testing Connection One-by-One..." : "Test Connection One-by-One"}
+                    {oneByOneRunning ? "Testing..." : "Test All"}
                   </Button>
                   {oneByOneRunning && (
                     <Button
@@ -1574,10 +1580,10 @@ export default function ProviderDetailPage() {
                   )}
                 </>
               )}
-              {/* Round Robin toggle */}
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-surface-2/50 px-2.5 py-1">
                 <span className="text-xs text-text-muted font-medium">Round Robin</span>
                 <Toggle
+                  size="sm"
                   checked={providerStrategy === "round-robin"}
                   onChange={handleRoundRobinToggle}
                 />
@@ -1590,7 +1596,7 @@ export default function ProviderDetailPage() {
                       value={providerStickyLimit}
                       onChange={(e) => handleStickyLimitChange(e.target.value)}
                       placeholder="1"
-                      className="w-14 px-2 py-1 text-xs border border-border rounded-md bg-background focus:outline-none focus:border-primary"
+                      className="w-14 px-2 py-0.5 text-xs border border-border rounded-md bg-surface focus:outline-none focus:border-primary"
                     />
                   </div>
                 )}
@@ -1600,7 +1606,7 @@ export default function ProviderDetailPage() {
 
           {connections.length === 0 ? (
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-primary/10 text-primary shrink-0">
                   <span className="material-symbols-outlined text-[18px]">{isOAuth ? "lock" : "key"}</span>
                 </div>
@@ -1613,7 +1619,7 @@ export default function ProviderDetailPage() {
                   )}
                 </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {hasDualAuthModes ? (
                   <>
                     <Button size="sm" icon="lock" variant="secondary" onClick={triggerOAuthConnection}>
@@ -1660,7 +1666,7 @@ export default function ProviderDetailPage() {
           ) : (
             <>
               {oneByOneSummary && (
-                <div className="mb-4 rounded-lg border border-black/10 bg-black/[0.02] px-3 py-2 text-xs text-text-muted dark:border-white/10 dark:bg-white/[0.03]">
+                <div className="mb-4 rounded-lg border border-border/60 bg-surface-2/40 px-3 py-2 text-xs text-text-muted">
                   <div className="flex flex-wrap items-center gap-3">
                     <span>Total: {oneByOneSummary.total}</span>
                     <span>Completed: {oneByOneSummary.completed}</span>
@@ -1670,27 +1676,32 @@ export default function ProviderDetailPage() {
                       <span className="text-amber-600 dark:text-amber-400">Stopped</span>
                     )}
                     {oneByOneRunning && oneByOneCurrentConnectionId && (
-                      <span>Running: {connections.find((conn) => conn.id === oneByOneCurrentConnectionId)?.name || oneByOneCurrentConnectionId}</span>
+                      <span className="truncate max-w-full">Running: {connections.find((conn) => conn.id === oneByOneCurrentConnectionId)?.name || oneByOneCurrentConnectionId}</span>
                     )}
                   </div>
                 </div>
               )}
               {connections.length > 0 && (
-                <div className="mb-3 flex items-center gap-2 border-b border-black/[0.03] pb-2 dark:border-white/[0.03]">
-                  <label className="flex cursor-pointer items-center gap-1.5 text-xs text-text-muted hover:text-primary">
+                <div className="mb-2 flex items-center justify-between gap-2 border-b border-border/40 pb-2.5 pl-1 sm:pl-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-text-muted hover:text-primary">
                     <input
                       type="checkbox"
                       checked={allSelected}
                       onChange={toggleSelectAllConnections}
-                      className="h-3.5 w-3.5 rounded border-gray-300 text-primary focus:ring-primary"
+                      className="h-4 w-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
                     />
-                    Select All
+                    <span>Select All</span>
                   </label>
+                  {selectedConnectionIds.length > 0 && (
+                    <span className="text-xs text-primary font-medium">
+                      {selectedConnectionIds.length} selected
+                    </span>
+                  )}
                 </div>
               )}
               {connectionsList}
               {!isCompatible && (
-                <div className="mt-4 grid grid-cols-1 gap-2 sm:flex">
+                <div className="mt-4 pt-3 border-t border-border/40 flex flex-wrap gap-2">
                   {WEB_LOGIN_PROVIDERS.has(providerId) && (
                     <WebLoginButton providerId={providerId} onConnected={fetchConnections} />
                   )}
@@ -1760,7 +1771,7 @@ export default function ProviderDetailPage() {
                       onClick={triggerAddConnection}
                       className="w-full sm:w-auto"
                     >
-                      Add
+                      Add API Key
                     </Button>
                   )}
                 </div>

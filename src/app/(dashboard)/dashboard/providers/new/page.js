@@ -74,18 +74,16 @@ export default function NewProviderPage() {
   const selectedProvider = AI_PROVIDERS[formData.provider];
 
   return (
-    <div className="max-w-2xl mx-auto">
-      {/* Header */}
-      <div className="mb-8">
+    <div className="max-w-2xl mx-auto min-w-0">
+      <div className="mb-6">
         <Link
           href="/dashboard/providers"
-          className="inline-flex items-center gap-1.5 text-sm text-text-muted hover:text-primary transition-colors mb-4"
+          className="inline-flex items-center gap-1.5 text-sm text-text-muted hover:text-primary transition-colors mb-3"
         >
           <ArrowLeft className="w-4 h-4" />
           Back to Providers
         </Link>
-        <h1 className="text-3xl font-semibold tracking-tight">Add New Provider</h1>
-        <p className="text-text-muted mt-2">
+        <p className="text-sm text-text-muted">
           Configure a new AI provider to use with your applications.
         </p>
       </div>
@@ -103,14 +101,14 @@ export default function NewProviderPage() {
           />
 
           {selectedProvider && (
-            <Card.Section className="flex items-center gap-3">
+            <Card.Section className="flex items-center gap-3 min-w-0">
               <div
-                className="size-10 rounded-lg flex items-center justify-center bg-bg border border-border"
+                className="size-10 shrink-0 rounded-lg flex items-center justify-center bg-bg border border-border"
               >
                 <KeyRound className="w-5 h-5 text-primary" style={{ color: selectedProvider.color }} />
               </div>
-              <div>
-                <p className="font-medium">{selectedProvider.name}</p>
+              <div className="min-w-0 flex-1">
+                <p className="font-medium truncate">{selectedProvider.name}</p>
                 <p className="text-sm text-text-muted">
                   Selected provider
                 </p>
@@ -122,7 +120,7 @@ export default function NewProviderPage() {
             <label className="text-sm font-medium">
               Authentication Method <span className="text-red-500">*</span>
             </label>
-            <div className="flex gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               {authMethodOptions.map((method) => (
                 <button
                   key={method.value}
@@ -195,14 +193,13 @@ export default function NewProviderPage() {
             </div>
           )}
 
-          {/* Actions */}
-          <div className="flex gap-3 pt-4 border-t border-border">
-            <Link href="/dashboard/providers" className="flex-1">
+          <div className="flex flex-col-reverse sm:flex-row gap-3 pt-4 border-t border-border">
+            <Link href="/dashboard/providers" className="w-full sm:flex-1">
               <Button type="button" variant="ghost" fullWidth>
                 Cancel
               </Button>
             </Link>
-            <Button type="submit" loading={loading} fullWidth className="flex-1">
+            <Button type="submit" loading={loading} fullWidth className="w-full sm:flex-1">
               Create Provider
             </Button>
           </div>

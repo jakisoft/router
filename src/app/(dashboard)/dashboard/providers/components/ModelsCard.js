@@ -16,8 +16,8 @@ export function ModelRow({ model, fullModel, copied, onCopy, testStatus, isCusto
   const iconColor = testStatus === "ok" ? "#22c55e" : testStatus === "error" ? "#ef4444" : undefined;
 
   return (
-    <div className={`group px-3 py-2 rounded-lg border ${borderColor} hover:bg-sidebar/50 transition-colors`}>
-      <div className="flex items-center gap-2">
+    <div className={`group w-full sm:w-auto max-w-full min-w-0 px-3 py-2 rounded-lg border ${borderColor} hover:bg-sidebar/50 transition-colors`}>
+      <div className="flex items-center gap-2 min-w-0">
         {testStatus === "ok" ? (
           <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
         ) : testStatus === "error" ? (
@@ -26,30 +26,30 @@ export function ModelRow({ model, fullModel, copied, onCopy, testStatus, isCusto
           <Bot className="w-4 h-4 text-text-muted shrink-0" />
         )}
         <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-          <code className="text-xs text-text-muted font-mono bg-sidebar px-1.5 py-0.5 rounded truncate">{fullModel}</code>
+          <code className="text-xs text-text-muted font-mono bg-sidebar px-1.5 py-0.5 rounded max-w-full break-all sm:truncate">{fullModel}</code>
           {model.name && <span className="text-[9px] text-text-muted/70 italic pl-1 truncate">{model.name}</span>}
         </div>
         {onTest && (
-          <div className="relative group/btn">
-            <button onClick={onTest} disabled={isTesting} className={`p-1 hover:bg-sidebar rounded text-text-muted hover:text-primary transition-opacity ${isTesting ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}>
+          <div className="relative group/btn shrink-0">
+            <button onClick={onTest} disabled={isTesting} className={`p-1 hover:bg-sidebar rounded text-text-muted hover:text-primary transition-opacity ${isTesting ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100"}`}>
               <FlaskConical className={`w-3.5 h-3.5 ${isTesting ? "animate-spin" : ""}`} />
             </button>
-            <span className="pointer-events-none absolute mt-1 top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
+            <span className="hidden sm:block pointer-events-none absolute z-10 mt-1 top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
               {isTesting ? "Testing..." : "Test"}
             </span>
           </div>
         )}
-        <div className="relative group/btn">
+        <div className="relative group/btn shrink-0">
           <button onClick={() => onCopy(fullModel, `model-${model.id}`)} className="p-1 hover:bg-sidebar rounded text-text-muted hover:text-primary">
             {copied === `model-${model.id}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
           </button>
-          <span className="pointer-events-none absolute mt-1 top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
+          <span className="hidden sm:block pointer-events-none absolute z-10 mt-1 top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
             {copied === `model-${model.id}` ? "Copied!" : "Copy"}
           </span>
         </div>
-        {isFree && <span className="text-[10px] font-bold text-green-500 bg-green-500/10 px-1.5 py-0.5 rounded">FREE</span>}
+        {isFree && <span className="text-[10px] font-bold text-green-500 bg-green-500/10 px-1.5 py-0.5 rounded shrink-0">FREE</span>}
         {isCustom && (
-          <button onClick={onDeleteAlias} className="p-1 hover:bg-red-500/10 rounded text-text-muted hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity ml-auto" title="Remove custom model">
+          <button onClick={onDeleteAlias} className="p-1 hover:bg-red-500/10 rounded text-text-muted hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0" title="Remove custom model">
             <X className="w-3.5 h-3.5" />
           </button>
         )}
@@ -95,9 +95,9 @@ function AddCustomModelModal({ isOpen, onSave, onClose }) {
             autoFocus
           />
         </div>
-        <div className="flex gap-2">
-          <Button onClick={handleSave} fullWidth disabled={!modelId.trim()}>Add</Button>
+        <div className="flex flex-col-reverse sm:flex-row gap-2">
           <Button onClick={onClose} variant="ghost" fullWidth>Cancel</Button>
+          <Button onClick={handleSave} fullWidth disabled={!modelId.trim()}>Add</Button>
         </div>
       </div>
     </Modal>

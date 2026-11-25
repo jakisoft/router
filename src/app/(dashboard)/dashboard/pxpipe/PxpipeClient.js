@@ -102,7 +102,7 @@ export default function PxpipeClient() {
           : "Stopped";
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 min-w-0">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <h2 className="text-lg font-semibold flex items-center gap-2">
           <span className="material-symbols-outlined text-primary">image</span>
@@ -135,12 +135,12 @@ export default function PxpipeClient() {
       <Card className="p-4">
         <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
           <h3 className="font-medium">Token savings (estimated)</h3>
-          <div className="flex items-center gap-1 rounded-lg border border-border bg-bg-subtle p-1">
+          <div className="flex max-w-full overflow-x-auto items-center gap-1 rounded-lg border border-border bg-bg-subtle p-1">
             {WINDOW_TABS.map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setWindowId(tab.id)}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                className={`px-3 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
                   windowId === tab.id
                     ? "bg-primary text-white shadow-sm"
                     : "text-text-muted hover:text-text hover:bg-bg-hover"
@@ -205,7 +205,7 @@ export default function PxpipeClient() {
       <Card className="p-4">
         <h3 className="font-medium mb-3">History</h3>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="text-left text-xs text-text-muted border-b border-border">
                 <th className="py-2 pr-3">Time</th>
@@ -224,7 +224,7 @@ export default function PxpipeClient() {
                   <td className="py-1.5 pr-3 whitespace-nowrap text-text-muted">
                     {new Date(ev.ts).toLocaleString()}
                   </td>
-                  <td className="py-1.5 pr-3 font-mono text-xs">{ev.provider ? `${ev.provider}/${ev.model}` : ev.model || "—"}</td>
+                  <td className="py-1.5 pr-3 max-w-[220px] truncate font-mono text-xs" title={ev.provider ? `${ev.provider}/${ev.model}` : ev.model || ""}>{ev.provider ? `${ev.provider}/${ev.model}` : ev.model || "—"}</td>
                   <td className="py-1.5 pr-3 text-right font-mono text-xs">
                     {ev.applied ? fmtTokens(ev.tokensBeforeEst) : "—"}
                   </td>
@@ -242,7 +242,7 @@ export default function PxpipeClient() {
                   </td>
                   <td className="py-1.5">
                     <span
-                      className={`text-xs px-2 py-0.5 rounded ${
+                      className={`whitespace-nowrap text-xs px-2 py-0.5 rounded ${
                         ev.applied
                           ? "bg-success/15 text-success"
                           : ev.reason === "transform_error" || ev.reason === "timeout"
@@ -271,7 +271,7 @@ export default function PxpipeClient() {
       <Card className="p-4" id="logs">
         <h3 className="font-medium mb-3">PXPIPE Logs</h3>
         {logs?.installLog ? (
-          <pre className="rounded bg-black/5 dark:bg-white/5 p-3 text-xs font-mono overflow-x-auto max-h-64 overflow-y-auto whitespace-pre-wrap">
+          <pre className="rounded bg-black/5 dark:bg-white/5 p-3 text-xs font-mono overflow-x-auto max-h-64 overflow-y-auto whitespace-pre-wrap break-words">
             {logs.installLog}
           </pre>
         ) : (

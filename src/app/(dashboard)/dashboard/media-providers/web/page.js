@@ -37,7 +37,7 @@ function ProviderCard({ provider, kind, connections }) {
   };
 
   return (
-    <Link href={`/dashboard/media-providers/${kind}/${provider.id}`} className="group">
+    <Link href={`/dashboard/media-providers/${kind}/${provider.id}`} className="group min-w-0 block">
       <Card padding="xs" className={`h-full hover:bg-black/[0.01] dark:hover:bg-white/[0.01] transition-colors cursor-pointer ${allDisabled ? "opacity-50" : ""}`}>
         <div className="flex min-w-0 items-center gap-3">
           <div
@@ -53,8 +53,8 @@ function ProviderCard({ provider, kind, connections }) {
               fallbackColor={provider.color}
             />
           </div>
-          <div>
-            <h3 className="font-semibold text-sm">{provider.name}</h3>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-semibold text-sm truncate">{provider.name}</h3>
             <div className="flex items-center gap-2 mt-0.5 flex-wrap">{renderStatus()}</div>
           </div>
         </div>
@@ -70,10 +70,10 @@ function ComboList({ combos }) {
   return (
     <div className="flex flex-col gap-2">
       {combos.map((combo) => (
-        <Link key={combo.id} href={`/dashboard/media-providers/combo/${combo.id}`}>
+        <Link key={combo.id} href={`/dashboard/media-providers/combo/${combo.id}`} className="min-w-0 block">
           <Card padding="xs" className="hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-colors cursor-pointer">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="material-symbols-outlined text-primary text-[18px]">layers</span>
+              <span className="material-symbols-outlined shrink-0 text-primary text-[18px]">layers</span>
               <code className="text-sm font-mono font-medium flex-1 truncate">{combo.name}</code>
               {/* Provider icons preview */}
               <div className="flex flex-wrap items-center gap-1 sm:shrink-0">
@@ -98,7 +98,7 @@ function ComboList({ combos }) {
                 )}
               </div>
               <span className="text-[11px] text-text-muted shrink-0">{combo.models.length}</span>
-              <span className="material-symbols-outlined text-text-muted text-[16px]">chevron_right</span>
+              <span className="material-symbols-outlined shrink-0 text-text-muted text-[16px]">chevron_right</span>
             </div>
           </Card>
         </Link>
@@ -110,14 +110,13 @@ function ComboList({ combos }) {
 function Section({ title, icon, kind, providers, connections, combos, onCreateCombo }) {
   return (
     <div>
-      {/* Header — title left, Create Combo right */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="material-symbols-outlined text-primary">{icon}</span>
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="material-symbols-outlined text-primary shrink-0">{icon}</span>
           <h2 className="text-base font-semibold">{title}</h2>
           <span className="text-xs text-text-muted">({providers.length} providers · {combos.length} combos)</span>
         </div>
-        <Button size="sm" icon="add" onClick={onCreateCombo}>Create Combo</Button>
+        <Button size="sm" icon="add" onClick={onCreateCombo} className="w-full sm:w-auto shrink-0">Create Combo</Button>
       </div>
 
       {/* Combos — top */}

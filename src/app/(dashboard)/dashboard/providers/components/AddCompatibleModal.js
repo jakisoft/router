@@ -126,9 +126,9 @@ function AddCompatibleModal({ variant, isOpen, onClose, onCreated }) {
       );
     }
     return (
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1 min-w-0 flex-1">
         <Badge variant="error">Invalid</Badge>
-        {error && <span className="text-sm text-red-500">{error}</span>}
+        {error && <span className="text-sm text-red-500 break-words">{error}</span>}
       </div>
     );
   };

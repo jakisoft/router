@@ -54,8 +54,8 @@ function RecentRequests({ requests = [] }) {
           <span>No incoming requests recorded yet.</span>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto custom-scrollbar">
-          <table className="w-full min-w-[280px] border-collapse text-xs">
+        <div className="flex-1 overflow-auto custom-scrollbar">
+          <table className="w-full min-w-[280px] table-fixed border-collapse text-xs">
             <thead className="sticky top-0 bg-surface-2/80 backdrop-blur-xs z-10 border-b border-border/60">
               <tr>
                 <th className="py-2 pl-3 text-left font-semibold text-text-muted w-2"></th>
@@ -348,7 +348,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           ),
           renderDetailCells: (item) => (
             <>
-              <td className={`px-4 py-2.5 font-medium transition-colors ${item.pending > 0 ? "text-primary font-semibold" : ""}`}>{item.rawModel}</td>
+              <td className={`px-4 py-2.5 max-w-[240px] truncate font-medium transition-colors ${item.pending > 0 ? "text-primary font-semibold" : ""}`} title={item.rawModel}>{item.rawModel}</td>
               <td className="px-4 py-2.5"><Badge variant={item.pending > 0 ? "primary" : "neutral"} size="sm">{item.provider}</Badge></td>
               <td className="px-4 py-2.5 text-right">{fmt(item.requests)}</td>
               <td className="px-4 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
@@ -382,8 +382,8 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           ),
           renderDetailCells: (item) => (
             <>
-              <td className={`px-4 py-2.5 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`}>{item.accountName || `Account ${item.connectionId?.slice(0, 8)}...`}</td>
-              <td className={`px-4 py-2.5 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`}>{item.rawModel}</td>
+              <td className={`px-4 py-2.5 max-w-[220px] truncate font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`} title={item.accountName || item.connectionId}>{item.accountName || `Account ${item.connectionId?.slice(0, 8)}...`}</td>
+              <td className={`px-4 py-2.5 max-w-[220px] truncate font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`} title={item.rawModel}>{item.rawModel}</td>
               <td className="px-4 py-2.5"><Badge variant={item.pending > 0 ? "primary" : "neutral"} size="sm">{item.provider}</Badge></td>
               <td className="px-4 py-2.5 text-right">{fmt(item.requests)}</td>
               <td className="px-4 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
@@ -407,8 +407,8 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           ),
           renderDetailCells: (item) => (
             <>
-              <td className="px-4 py-2.5 font-medium font-mono text-xs">{item.apiKeyMasked || item.keyName}</td>
-              <td className="px-4 py-2.5">{item.rawModel}</td>
+              <td className="px-4 py-2.5 max-w-[220px] truncate font-medium font-mono text-xs" title={item.apiKeyMasked || item.keyName}>{item.apiKeyMasked || item.keyName}</td>
+              <td className="px-4 py-2.5 max-w-[220px] truncate" title={item.rawModel}>{item.rawModel}</td>
               <td className="px-4 py-2.5"><Badge variant="neutral" size="sm">{item.provider}</Badge></td>
               <td className="px-4 py-2.5 text-right">{fmt(item.requests)}</td>
               <td className="px-4 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
@@ -433,8 +433,8 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           ),
           renderDetailCells: (item) => (
             <>
-              <td className="px-4 py-2.5 font-medium font-mono text-xs">{item.endpoint}</td>
-              <td className="px-4 py-2.5">{item.rawModel}</td>
+              <td className="px-4 py-2.5 max-w-[240px] truncate font-medium font-mono text-xs" title={item.endpoint}>{item.endpoint}</td>
+              <td className="px-4 py-2.5 max-w-[220px] truncate" title={item.rawModel}>{item.rawModel}</td>
               <td className="px-4 py-2.5"><Badge variant="neutral" size="sm">{item.provider}</Badge></td>
               <td className="px-4 py-2.5 text-right">{fmt(item.requests)}</td>
               <td className="px-4 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>

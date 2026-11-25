@@ -410,7 +410,7 @@ export default function ProvidersPage() {
   const hasAnyResult = totalCount > 0;
 
   return (
-    <div className="flex min-w-0 flex-col gap-5 px-0.5 sm:px-0">
+    <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border/50 pb-3">
         <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1 sm:pb-0 -mx-1 px-1">
           {categories.map((cat) => (
@@ -466,7 +466,7 @@ export default function ProvidersPage() {
         <div className="flex flex-col gap-3.5">
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-sm sm:text-base font-semibold text-text-main flex items-center gap-2">
+              <h2 className="text-sm sm:text-base font-semibold text-text-main flex flex-wrap items-center gap-2">
                 Custom Endpoints
                 <span className="text-xs font-normal text-text-muted">
                   (OpenAI / Anthropic Compatible)
@@ -970,13 +970,13 @@ function ProviderTestResultsView({ results }) {
         {details.map((item, idx) => (
           <div
             key={idx}
-            className="flex items-center justify-between p-2.5 rounded-xl border border-border/70 text-xs"
+            className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 p-2.5 rounded-xl border border-border/70 text-xs"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <span className={`size-2 rounded-full ${item.status === "success" || item.status === "active" ? "bg-emerald-500" : "bg-red-500"}`} />
+              <span className={`size-2 shrink-0 rounded-full ${item.status === "success" || item.status === "active" ? "bg-emerald-500" : "bg-red-500"}`} />
               <span className="font-medium truncate">{item.name || item.id || `Connection #${idx + 1}`}</span>
             </div>
-            <span className="text-text-muted text-[11px] truncate max-w-[200px]">
+            <span className="text-text-muted text-[11px] truncate max-w-full sm:max-w-[240px]">
               {item.error || item.message || (item.status === "success" ? "OK" : item.status)}
             </span>
           </div>

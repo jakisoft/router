@@ -487,7 +487,7 @@ export default function TokenSaverClient() {
       : "bg-warning/15 text-warning";
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6">
       <Card id="rtk">
         <div className="flex items-center justify-between mb-2">
           <h2 className="text-lg font-semibold flex items-center gap-2">
@@ -497,7 +497,7 @@ export default function TokenSaverClient() {
             Token Saver
           </h2>
         </div>
-        <div className="flex items-center justify-between pt-2 pb-4 border-b border-border gap-4">
+        <div className="flex flex-wrap items-center justify-between pt-2 pb-4 border-b border-border gap-4">
           <div className="min-w-0 flex-1">
             <p className="font-medium">
               Compress tool output{" "}
@@ -638,7 +638,7 @@ export default function TokenSaverClient() {
               <p className="text-xs text-text-muted mt-1">Restarting proxy…</p>
             )}
             {(extrasActionLoading || removingExtra) && installLog && (
-              <pre className="mt-2 max-h-32 overflow-auto rounded bg-surface-2 p-2 text-[10px] leading-tight text-text-muted whitespace-pre-wrap">
+              <pre className="mt-2 max-h-32 overflow-auto rounded bg-surface-2 p-2 text-[10px] leading-tight text-text-muted whitespace-pre-wrap break-words">
                 {installLog}
               </pre>
             )}
@@ -670,10 +670,10 @@ export default function TokenSaverClient() {
               Terse-style system prompt → ~65% fewer output tokens (up to 87%)
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-end gap-3">
             {cavemanEnabled && (
-              <div className="flex flex-col items-end gap-1">
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-col items-start sm:items-end gap-1 min-w-0 max-w-full">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {visibleCavemanLevels.map((lvl) => (
                     <button
                       key={lvl.id}
@@ -721,10 +721,10 @@ export default function TokenSaverClient() {
               deletion over addition
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-end gap-3">
             {ponytailEnabled && (
-              <div className="flex flex-col items-end gap-1">
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-col items-start sm:items-end gap-1 min-w-0 max-w-full">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {PONYTAIL_LEVELS.map((lvl) => (
                     <button
                       key={lvl.id}
@@ -917,13 +917,14 @@ export default function TokenSaverClient() {
           ) : (
             <div className="flex flex-col gap-1">
               <p className="text-sm font-medium">Install then click Start:</p>
-              <div className="flex items-center gap-2">
-                <pre className="flex-1 rounded bg-black/5 dark:bg-white/5 p-2 text-xs font-mono overflow-x-auto">
+              <div className="flex items-center gap-2 min-w-0">
+                <pre className="min-w-0 flex-1 rounded bg-black/5 dark:bg-white/5 p-2 text-xs font-mono overflow-x-auto">
                   {`pip install "headroom-ai[proxy]"`}
                 </pre>
                 <Button
                   size="sm"
                   variant="ghost"
+                  className="shrink-0"
                   onClick={() =>
                     copy(`pip install "headroom-ai[proxy]"`)
                   }
@@ -936,7 +937,7 @@ export default function TokenSaverClient() {
           {headroomActionError && (
             <p className="text-sm text-warning">{headroomActionError}</p>
           )}
-          <div className="flex gap-2">
+          <div className="flex flex-col-reverse sm:flex-row gap-2">
             <Button
               onClick={() => refreshHeadroomStatus()}
               variant="ghost"
@@ -1047,7 +1048,7 @@ export default function TokenSaverClient() {
           {pxpipeActionError && (
             <p className="text-sm text-warning">{pxpipeActionError}</p>
           )}
-          <div className="flex gap-2">
+          <div className="flex flex-col-reverse sm:flex-row gap-2">
             <Button
               onClick={() => refreshPxpipeStatus().then(runPxpipeHealth)}
               variant="ghost"

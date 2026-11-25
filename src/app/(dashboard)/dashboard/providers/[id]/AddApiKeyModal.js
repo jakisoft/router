@@ -248,41 +248,59 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   return (
     <Modal isOpen={isOpen} title={`Add ${providerName || provider} ${credentialLabel}`} onClose={onClose}>
       <div className="flex flex-col gap-4">
-        {/* Mode switcher. Hidden for AWS credentials: bulk lines carry only a key, so a
-            Bedrock entry would be saved with no access key id or profile and never work. */}
         {!usesAwsCredentialForm && (
-          <div className="flex gap-2">
-            <Button size="sm" variant={mode === "single" ? "primary" : "ghost"} onClick={() => { setMode("single"); setBulkResult(null); }}>Single</Button>
-            <Button size="sm" variant={mode === "bulk" ? "primary" : "ghost"} onClick={() => { setMode("bulk"); setBulkResult(null); }}>Bulk Add</Button>
+          <div className="inline-flex rounded-xl bg-surface-2 p-1 gap-1">
+            <button
+              type="button"
+              onClick={() => { setMode("single"); setBulkResult(null); }}
+              className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                mode === "single"
+                  ? "bg-surface text-text-main shadow-xs"
+                  : "text-text-muted hover:text-text-main"
+              }`}
+            >
+              Single
+            </button>
+            <button
+              type="button"
+              onClick={() => { setMode("bulk"); setBulkResult(null); }}
+              className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                mode === "bulk"
+                  ? "bg-surface text-text-main shadow-xs"
+                  : "text-text-muted hover:text-text-main"
+              }`}
+            >
+              Bulk Add
+            </button>
           </div>
         )}
 
         {mode === "bulk" && (
           <div className="flex flex-col gap-3">
-            <p className="text-xs text-text-muted">
+            <p className="text-xs text-text-muted leading-relaxed">
               {isCloudflareAi
-                ? <>One key per line. Format: <code>name|apiKey|accountId</code> or just <code>apiKey</code> (auto-named by index).</>
+                ? <>One key per line. Format: <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">name|apiKey|accountId</code> or <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">apiKey</code>.</>
                 : provider === "qoder" || provider === "qoder-cn"
-                  ? <>One PAT per line. Format: <code>name|pt-...</code> or just <code>pt-...</code> (auto-named by index).</>
-                  : <>One key per line. Format: <code>name|apiKey</code> or just <code>apiKey</code> (auto-named by index).</>
+                  ? <>One PAT per line. Format: <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">name|pt-...</code> or <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">pt-...</code>.</>
+                  : <>One key per line. Format: <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">name|apiKey</code> or <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">apiKey</code>.</>
               }
             </p>
             <textarea
-              className="w-full rounded border border-accent/30 bg-sidebar p-2 text-sm font-mono resize-y min-h-[140px] focus:outline-none focus:ring-1 focus:ring-primary"
+              className="w-full rounded-[10px] border border-border bg-surface-2 p-3 text-xs font-mono text-text-main resize-y min-h-[150px] focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/40"
               placeholder={bulkPlaceholder}
               value={bulkText}
               onChange={(e) => setBulkText(e.target.value)}
             />
             {bulkResult && (
-              <div className={`text-sm font-medium ${bulkResult.failed > 0 ? "text-yellow-400" : "text-green-400"}`}>
+              <div className={`text-xs font-medium px-3 py-2 rounded-lg ${bulkResult.failed > 0 ? "bg-amber-500/10 text-amber-500" : "bg-emerald-500/10 text-emerald-500"}`}>
                 ✓ {bulkResult.success} added{bulkResult.failed > 0 ? `, ✗ ${bulkResult.failed} failed` : ""}
               </div>
             )}
-            <div className="flex gap-2">
+            <div className="flex flex-col-reverse sm:flex-row gap-2 pt-2 border-t border-border-subtle">
+              <Button onClick={onClose} variant="ghost" fullWidth>Cancel</Button>
               <Button onClick={handleBulkSubmit} fullWidth disabled={saving || !bulkText.trim()}>
                 {saving ? "Adding..." : "Add All Keys"}
               </Button>
-              <Button onClick={onClose} variant="ghost" fullWidth>Cancel</Button>
             </div>
           </div>
         )}
@@ -293,27 +311,29 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
           value={formData.name}
           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
           placeholder={isOllamaLocal ? "Ollama Local" : "Production Key"}
+          inputClassName="h-10 py-2"
         />
         {isOllamaLocal && (
-          <div className="flex gap-2">
-            <Input
-              label="Ollama Host URL"
-              value={formData.ollamaHostUrl}
-              onChange={(e) => setFormData({ ...formData, ollamaHostUrl: e.target.value })}
-              placeholder="http://localhost:11434"
-              className="flex-1"
-            />
-            <div className="pt-6">
-              <Button onClick={handleValidate} disabled={validating || saving} variant="secondary">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm font-medium text-text-main">Ollama Host URL</label>
+            <div className="flex items-center gap-2 min-w-0">
+              <Input
+                value={formData.ollamaHostUrl}
+                onChange={(e) => setFormData({ ...formData, ollamaHostUrl: e.target.value })}
+                placeholder="http://localhost:11434"
+                className="flex-1 min-w-0"
+                inputClassName="h-10 py-2 font-mono text-sm"
+              />
+              <Button onClick={handleValidate} disabled={validating || saving} variant="secondary" className="h-10 shrink-0">
                 {validating ? "Checking..." : "Check"}
               </Button>
             </div>
           </div>
         )}
         {provider === "commandcode" && (
-          <div className="flex items-center justify-between p-3 rounded bg-accent/10 border border-accent/20">
-            <div>
-              <div className="text-xs font-medium text-text">Command Code CLI detected?</div>
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-[10px] bg-surface-2 border border-border">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-medium text-text-main">Command Code CLI detected?</div>
               <div className="text-xs text-text-muted">Import API key directly from ~/.commandcode/auth.json</div>
               {cliDetectError && <div className="text-xs text-red-400 mt-1">{cliDetectError}</div>}
             </div>
@@ -322,23 +342,25 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
               variant="secondary"
               onClick={handleCommandCodeAutoImport}
               disabled={cliDetecting || saving}
+              className="shrink-0"
             >
               {cliDetecting ? "Importing..." : "Import from CLI"}
             </Button>
           </div>
         )}
         {!isOllamaLocal && (
-          <div className="flex gap-2">
-            <Input
-              label={credentialLabel}
-              type={isCookie ? "text" : "password"}
-              value={formData.apiKey}
-              onChange={(e) => setFormData({ ...formData, apiKey: e.target.value })}
-              placeholder={credentialPlaceholder}
-              className="flex-1"
-            />
-            <div className="pt-6">
-              <Button onClick={handleValidate} disabled={!apiKeySatisfied() || validating || saving} variant="secondary">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm font-medium text-text-main">{credentialLabel}</label>
+            <div className="flex items-center gap-2 min-w-0">
+              <Input
+                type={isCookie ? "text" : "password"}
+                value={formData.apiKey}
+                onChange={(e) => setFormData({ ...formData, apiKey: e.target.value })}
+                placeholder={credentialPlaceholder}
+                className="flex-1 min-w-0"
+                inputClassName="h-10 py-2 font-mono text-sm"
+              />
+              <Button onClick={handleValidate} disabled={!apiKeySatisfied() || validating || saving} variant="secondary" className="h-10 shrink-0">
                 {validating ? "Checking..." : "Check"}
               </Button>
             </div>
@@ -376,6 +398,7 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
             value={formData.defaultModel}
             onChange={(e) => setFormData({ ...formData, defaultModel: e.target.value })}
             placeholder={isAnthropic ? "claude-3-5-sonnet-latest" : "gpt-4o-mini"}
+            inputClassName="h-10 py-2"
           />
         )}
         {isOllamaLocal && (
@@ -384,9 +407,11 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
           </p>
         )}
         {validationResult && (
-          <Badge variant={validationResult === "success" ? "success" : "error"}>
-            {validationResult === "success" ? "Valid" : "Invalid"}
-          </Badge>
+          <div className="flex items-center">
+            <Badge variant={validationResult === "success" ? "success" : "error"}>
+              {validationResult === "success" ? "Valid Key" : "Invalid Key"}
+            </Badge>
+          </div>
         )}
         {error && (
           <p className="text-xs text-red-500 break-words">{error}</p>
@@ -397,13 +422,14 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
           </p>
         )}
         {isCloudflareAi && (
-          <div className="bg-sidebar/50 p-4 rounded-lg border border-accent/20">
+          <div className="bg-surface-2/60 p-4 rounded-xl border border-border">
             <h3 className="font-semibold mb-3 text-sm">Cloudflare Workers AI</h3>
             <Input
               label="Account ID"
               value={cloudflareData.accountId}
               onChange={(e) => setCloudflareData({ ...cloudflareData, accountId: e.target.value })}
               placeholder="abc123def456..."
+              inputClassName="h-10 py-2"
             />
             <p className="text-xs text-text-muted mt-2">
               Find your Account ID in the right sidebar of <a href="https://dash.cloudflare.com" target="_blank" rel="noopener noreferrer" className="text-primary underline">dash.cloudflare.com</a>
@@ -411,7 +437,7 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
           </div>
         )}
         {usesAwsCredentialForm && (
-          <div className="bg-sidebar/50 p-4 rounded-lg border border-accent/20">
+          <div className="bg-surface-2/60 p-4 rounded-xl border border-border">
             <h3 className="font-semibold mb-3 text-sm">AWS Bedrock Credentials</h3>
             <div className="flex flex-col gap-3">
               <Input
@@ -454,7 +480,7 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
           </div>
         )}
         {isAzure && (
-          <div className="bg-sidebar/50 p-4 rounded-lg border border-accent/20">
+          <div className="bg-surface-2/60 p-4 rounded-xl border border-border">
             <h3 className="font-semibold mb-3 text-sm">Azure OpenAI Configuration</h3>
             <div className="flex flex-col gap-3">
               <Input
@@ -485,40 +511,40 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
           </div>
         )}
 
-        <Input
-          label="Priority"
-          type="number"
-          value={formData.priority}
-          onChange={(e) => setFormData({ ...formData, priority: Number.parseInt(e.target.value) || 1 })}
-        />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Input
+            label="Priority"
+            type="number"
+            value={formData.priority}
+            onChange={(e) => setFormData({ ...formData, priority: Number.parseInt(e.target.value) || 1 })}
+            inputClassName="h-10 py-2"
+          />
 
-        <Select
-          label="Proxy Pool"
-          value={formData.proxyPoolId}
-          onChange={(e) => setFormData({ ...formData, proxyPoolId: e.target.value })}
-          options={[
-            { value: NONE_PROXY_POOL_VALUE, label: "None" },
-            ...(proxyPools || []).map((pool) => ({ value: pool.id, label: pool.name })),
-          ]}
-          placeholder="None"
-        />
+          <Select
+            label="Proxy Pool"
+            value={formData.proxyPoolId}
+            onChange={(e) => setFormData({ ...formData, proxyPoolId: e.target.value })}
+            options={[
+              { value: NONE_PROXY_POOL_VALUE, label: "None" },
+              ...(proxyPools || []).map((pool) => ({ value: pool.id, label: pool.name })),
+            ]}
+            placeholder="None"
+            selectClassName="h-10 py-2"
+          />
+        </div>
 
         {(proxyPools || []).length === 0 && (
           <p className="text-xs text-text-muted">
-            No active proxy pools available. Create one in Proxy Pools page first.
+            No active proxy pools available. Create one in Proxy Pools first if needed.
           </p>
         )}
 
-        <p className="text-xs text-text-muted">
-          Legacy manual proxy fields are still accepted by API for backward compatibility.
-        </p>
-
-        <div className="flex gap-2">
-          <Button onClick={handleSubmit} fullWidth disabled={saving || (!isOllamaLocal && (!formData.name || !apiKeySatisfied())) || (isCompatible && !formData.defaultModel.trim()) || (isAzure && (!azureData.azureEndpoint || !azureData.deployment || !azureData.organization)) || (isCloudflareAi && !cloudflareData.accountId)}>
-            {saving ? "Saving..." : "Save"}
-          </Button>
+        <div className="flex flex-col-reverse sm:flex-row gap-2 pt-2 border-t border-border-subtle">
           <Button onClick={onClose} variant="ghost" fullWidth>
             Cancel
+          </Button>
+          <Button onClick={handleSubmit} fullWidth disabled={saving || (!isOllamaLocal && (!formData.name || !apiKeySatisfied())) || (isCompatible && !formData.defaultModel.trim()) || (isAzure && (!azureData.azureEndpoint || !azureData.deployment || !azureData.organization)) || (isCloudflareAi && !cloudflareData.accountId)}>
+            {saving ? "Saving..." : "Save"}
           </Button>
         </div>
         </>)}

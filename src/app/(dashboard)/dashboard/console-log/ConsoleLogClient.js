@@ -11,6 +11,7 @@ import {
   Radio,
   ArrowDownCircle,
   Filter,
+  X,
 } from "lucide-react";
 import { CONSOLE_LOG_CONFIG } from "@/shared/constants/config";
 
@@ -138,8 +139,8 @@ export default function ConsoleLogClient() {
           <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
             <Terminal className="size-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-semibold text-text-main">Developer Console</h2>
               <span
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${
@@ -159,7 +160,7 @@ export default function ConsoleLogClient() {
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
-          <div className="relative flex-1 sm:w-44">
+          <div className="relative w-full sm:w-44">
             <Search className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
             <input
               type="text"
@@ -243,19 +244,19 @@ export default function ConsoleLogClient() {
       </div>
 
       <div className="relative rounded-2xl border border-[#27272a] bg-[#0c0d0e] shadow-xl overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-2 border-b border-[#27272a] bg-[#121316] text-[11px] text-[#71717a] font-mono">
-          <div className="flex items-center gap-2">
-            <span className="size-2.5 rounded-full bg-[#ef4444]/80" />
-            <span className="size-2.5 rounded-full bg-[#f59e0b]/80" />
-            <span className="size-2.5 rounded-full bg-[#10b981]/80" />
-            <span className="ml-2 font-medium">terminal / runtime.log</span>
+        <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[#27272a] bg-[#121316] text-[11px] text-[#71717a] font-mono">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="size-2.5 shrink-0 rounded-full bg-[#ef4444]/80" />
+            <span className="size-2.5 shrink-0 rounded-full bg-[#f59e0b]/80" />
+            <span className="size-2.5 shrink-0 rounded-full bg-[#10b981]/80" />
+            <span className="ml-2 font-medium truncate">terminal / runtime.log</span>
           </div>
-          <span>Max: {CONSOLE_LOG_CONFIG.maxLines} lines</span>
+          <span className="shrink-0">Max: {CONSOLE_LOG_CONFIG.maxLines} lines</span>
         </div>
 
         <div
           ref={logContainerRef}
-          className="p-3 sm:p-4 text-xs font-mono h-[calc(100vh-270px)] min-h-[350px] overflow-y-auto custom-scrollbar space-y-1 text-[#e4e4e7]"
+          className="p-3 sm:p-4 text-xs font-mono h-[calc(100dvh-270px)] min-h-[350px] overflow-y-auto custom-scrollbar space-y-1 text-[#e4e4e7]"
         >
           {filteredLogs.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center py-16 text-[#71717a]">

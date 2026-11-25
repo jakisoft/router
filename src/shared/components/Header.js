@@ -12,12 +12,33 @@ import ThemeToggle from "@/shared/components/ThemeToggle";
 import DonateModal from "@/shared/components/DonateModal";
 import { useHeaderSearchStore } from "@/store/headerSearchStore";
 import { OAUTH_PROVIDERS, APIKEY_PROVIDERS } from "@/shared/constants/config";
+import { CLI_TOOLS } from "@/shared/constants/cliTools";
 import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS } from "@/shared/constants/providers";
 import { getProviderIconSrc } from "@/shared/utils/providerIcon";
 import { translate } from "@/i18n/runtime";
 
 const getPageInfo = (pathname) => {
   if (!pathname) return { title: "", description: "", breadcrumbs: [] };
+
+  if (pathname === "/dashboard/media-providers/web") {
+    return {
+      title: "Web Fetch & Search",
+      description: "Manage web search and fetch providers and combos",
+      icon: "language",
+      breadcrumbs: [],
+    };
+  }
+
+  if (pathname.includes("/media-providers/combo/")) {
+    return {
+      title: "Combo",
+      description: "",
+      breadcrumbs: [
+        { label: "Media Providers", href: "/dashboard/media-providers/web" },
+        { label: "Combo" },
+      ],
+    };
+  }
 
   const mediaDetailMatch = pathname.match(/\/media-providers\/([^/]+)\/([^/]+)$/);
   if (mediaDetailMatch) {
@@ -48,11 +69,22 @@ const getPageInfo = (pathname) => {
     };
   }
 
+  if (pathname === "/dashboard/providers/new") {
+    return {
+      title: "Add New Provider",
+      description: "",
+      breadcrumbs: [
+        { label: "Providers", href: "/dashboard/providers" },
+        { label: "Add New Provider" },
+      ],
+    };
+  }
+
   const providerMatch = pathname.match(/\/providers\/([^/]+)$/);
   if (providerMatch) {
     const providerId = providerMatch[1];
     const providerInfo =
-      OAUTH_PROVIDERS[providerId] || APIKEY_PROVIDERS[providerId];
+      OAUTH_PROVIDERS[providerId] || APIKEY_PROVIDERS[providerId] || AI_PROVIDERS[providerId];
     if (providerInfo) {
       return {
         title: providerInfo.name,
@@ -66,6 +98,28 @@ const getPageInfo = (pathname) => {
         ],
       };
     }
+    return {
+      title: "Custom Endpoint",
+      description: "",
+      breadcrumbs: [
+        { label: "Providers", href: "/dashboard/providers" },
+        { label: "Custom Endpoint" },
+      ],
+    };
+  }
+
+  const cliToolMatch = pathname.match(/\/cli-tools\/([^/]+)$/);
+  if (cliToolMatch) {
+    const toolId = cliToolMatch[1];
+    const tool = CLI_TOOLS?.[toolId];
+    return {
+      title: tool?.name || toolId,
+      description: "",
+      breadcrumbs: [
+        { label: "CLI Tools", href: "/dashboard/cli-tools" },
+        { label: tool?.name || toolId },
+      ],
+    };
   }
 
   if (pathname.includes("/providers") && !pathname.includes("/media-providers"))
@@ -116,6 +170,20 @@ const getPageInfo = (pathname) => {
       title: "Token Saver",
       description: "Compress prompts and outputs to save tokens",
       icon: "savings",
+      breadcrumbs: [],
+    };
+  if (pathname.includes("/pxpipe"))
+    return {
+      title: "PXPIPE",
+      description: "Inspect pipeline execution trace and telemetry",
+      icon: "analytics",
+      breadcrumbs: [],
+    };
+  if (pathname.includes("/basic-chat"))
+    return {
+      title: "Basic Chat",
+      description: "Test and chat directly with connected models",
+      icon: "chat",
       breadcrumbs: [],
     };
   if (pathname.includes("/cli-tools"))
@@ -252,7 +320,7 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
                 <div
                   key={`${crumb.label}-${crumb.href || "current"}`}
                   className={`items-center gap-1.5 sm:gap-2 min-w-0 ${
-                    index < breadcrumbs.length - 1 ? "hidden sm:flex shrink-0" : "flex flex-1"
+                    index < breadcrumbs.length - 1 ? "hidden sm:flex min-w-0 max-w-[180px]" : "flex flex-1"
                   }`}
                 >
                   {index > 0 && (
