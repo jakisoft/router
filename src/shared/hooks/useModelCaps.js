@@ -4,8 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
 import { ALIAS_TO_ID } from "@/shared/constants/providers";
 
-// Module cache: one /api/models fetch shared by every useModelCaps instance.
-let cache = null; // { byFull, byId } | null
+let cache = null;
 let inflight = null;
 
 function buildMaps(models) {
@@ -31,18 +30,12 @@ function loadModelCaps() {
       return cache;
     })
     .catch(() => {
-      // Keep null so a later mount can retry
       return { byFull: {}, byId: {} };
     })
     .finally(() => { inflight = null; });
   return inflight;
 }
 
-// Resolve caps from a "provider/model" string or a bare model id.
-// The seat prefix is a UI alias (ocg, cmc, …); the capability tables are keyed
-// by provider id (opencode-go, commandcode, …), so map it before the lookup —
-// an unmapped alias falls through to the generic patterns and under-reports
-// (e.g. any *claude*haiku* id reads as 200k regardless of the provider entry).
 export function resolveCaps(byFull, byId, key) {
   if (!key) return null;
   if (byFull[key]) return byFull[key];
@@ -74,7 +67,6 @@ export function useModelCaps() {
     } else {
       loadModelCaps().then(sync);
     }
-    // Custom models change at runtime — drop the shared cache and refetch
     const invalidate = () => {
       cache = null;
       loadModelCaps().then(sync);

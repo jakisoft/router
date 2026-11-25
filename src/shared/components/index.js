@@ -1,4 +1,3 @@
-// Shared Components - Export all
 export { default as Button } from "./Button";
 export { default as Input } from "./Input";
 export { default as Select } from "./Select";
@@ -40,7 +39,5 @@ export { default as ProviderInfoCard } from "./ProviderInfoCard";
 export { default as CapacityBadges } from "./CapacityBadges";
 export { default as SmartPolicyModal } from "./SmartPolicyModal";
 
-// Layouts
 export * from "./layouts";
-
 

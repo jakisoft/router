@@ -1,23 +1,7 @@
-// Pure text helpers for editing Hermes `config.yaml` / `.env` in place.
-// Kept out of route.js so they are unit-testable (tests/unit/hermes-yaml.test.js).
-//
-// Hermes YAML shapes (see https://hermes-agent.nousresearch.com/docs/user-guide/configuration):
-//   model:                      # top-level mapping block (children indented)
-//     provider: "custom"
-//     default: "provider/model"
-//   model: ""                   # fresh install ships this scalar sentinel ("not configured")
-//   delegation: { ... }         # top-level, subagent model
-//   auxiliary: { <task>: { provider, model, base_url, api_key } }
 
-// Top-level "model:" mapping block — key on its own line, indented children.
-// NOTE: does NOT match the scalar sentinel `model: ""` (no newline right after `model:`).
 export const MODEL_BLOCK_RE = /^model:[ \t]*\r?\n((?:[ \t]+.*\r?\n?|[ \t]*\r?\n)*)/m;
-// Single-line form: `model: ""`, `model: ''`, `model:` at EOF. Anchored without indent so
-// only the top-level key matches (`model_aliases:` never does — `:` must follow "model").
 export const MODEL_SCALAR_RE = /^model:[ \t]*[^\r\n]*\r?\n?/m;
-// Match top-level "delegation:" block (until next non-indented, non-empty line)
 export const DELEGATION_BLOCK_RE = /^delegation:[ \t]*\r?\n((?:[ \t]+.*\r?\n?|[ \t]*\r?\n)*)/m;
-// "auxiliary:" block; children are 2-space-indented role keys with 4+-space fields
 export const AUX_BLOCK_RE = /^auxiliary:[ \t]*\r?\n((?:(?:[ \t]+.*\r?\n?)|(?:[ \t]*\r?\n))*)/m;
 export const auxRoleRe = (role) => new RegExp(`^  ${role}:[ \\t]*\\r?\\n(?:(?:[ \\t]{4,}.*\\r?\\n?)|(?:[ \\t]*\\r?\\n))*`, "m");
 
@@ -38,8 +22,6 @@ const parseKeyValues = (body) => {
   return get;
 };
 
-// Parse current model block back to fields (best-effort, simple key:value).
-// Returns null when there is no mapping block — i.e. unset or the `model: ""` sentinel.
 export const parseModelBlock = (yaml) => {
   const match = yaml.match(MODEL_BLOCK_RE);
   if (!match) return null;
@@ -54,8 +36,6 @@ export const parseModelBlock = (yaml) => {
 
 export const upsertModelBlock = (yaml, newBlock) => {
   if (MODEL_BLOCK_RE.test(yaml)) return yaml.replace(MODEL_BLOCK_RE, newBlock);
-  // Scalar sentinel would otherwise survive the upsert and produce a duplicate `model:` key
-  // (last-wins in most YAML loaders → the 9router block is silently ignored).
   if (MODEL_SCALAR_RE.test(yaml)) return yaml.replace(MODEL_SCALAR_RE, newBlock);
   return yaml.length > 0 ? `${newBlock}\n${yaml}` : newBlock;
 };
@@ -86,7 +66,6 @@ export const removeAuxRole = (yaml, role) => {
   return yaml.replace(AUX_BLOCK_RE, `auxiliary:\n${body}`);
 };
 
-// role -> { model, provider, base_url } for every entry under "auxiliary:"
 export const parseAuxRoles = (yaml) => {
   const m = yaml.match(AUX_BLOCK_RE);
   if (!m) return {};
@@ -113,7 +92,6 @@ export const removeModelBlock = (yaml) => {
   return yaml;
 };
 
-// .env helpers — upsert/remove single KEY=VALUE line
 export const upsertEnvVar = (envText, key, value) => {
   const re = new RegExp(`^${key}=.*$`, "m");
   const line = `${key}=${value}`;
@@ -126,42 +104,19 @@ export const removeEnvVar = (envText, key) => {
   return envText.replace(re, "");
 };
 
-// Detect 9router by base_url containing localhost/127.0.0.1 or matching tunnel URL
 export const has9RouterConfig = (modelCfg) => {
   if (!modelCfg?.base_url) return false;
   return modelCfg.provider === "custom" && /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(modelCfg.base_url);
 };
 
-// A block 9router wrote (provider "custom") regardless of endpoint — covers tunnel URLs,
-// so reset/bulk logic can find them even when base_url is not localhost.
 export const isCustomBlock = (cfg) => cfg?.provider === "custom";
 
-// ── stt: audio transcription via 9router ─────────────────────────────────────────────
-// Hermes runs voice messages / audio attachments through `stt.provider`; the "openai"
-// backend is OpenAI-SDK-shaped and honours stt.openai.base_url + stt.openai.api_key as
-// endpoint overrides (tools/transcription_cloud.py `_direct_openai_credentials`), and
-// load_config() expands the ${OPENAI_API_KEY} reference from the profile's .env. Pointing
-// it at 9router's /v1/audio/transcriptions routes every transcription through the proxy:
-//
-//   stt:
-//     enabled: true
-//     provider: "openai"
-//     openai:
-//       model: "groq/whisper-large-v3"   # provider-qualified — 9router routes on it
-//       base_url: "http://127.0.0.1:20128/v1"
-//       api_key: ${OPENAI_API_KEY}
-
-// Top-level "stt:" block — same capture shape as delegation. Children are 2-space
-// indented; the "openai" sub-block carries 4-space fields.
 export const STT_BLOCK_RE = /^stt:[ \t]*\r?\n((?:[ \t]+.*\r?\n?|[ \t]*\r?\n)*)/m;
 const sttSubRe = (name) =>
   new RegExp(`^  ${name}:[ \\t]*\\r?\\n((?:(?:[ \\t]{4,}.*\\r?\\n?)|(?:[ \\t]*\\r?\\n))*)`, "m");
 const STT_API_KEY_REF = "${OPENAI_API_KEY}";
 const stripYamlQuotes = (value) => value.replace(/^[ \t]*["']|["'][ \t]*$/g, "").trim();
 
-// Current stt wiring back to fields (best-effort, simple key:value). Returns null when
-// there is no top-level stt block. `model`/`base_url`/`api_key` read the "openai" sub-block
-// — the backend our override targets; sibling settings (language, local, ...) are ignored.
 export const parseSttBlock = (yaml) => {
   const match = yaml.match(STT_BLOCK_RE);
   if (!match) return null;
@@ -174,7 +129,7 @@ export const parseSttBlock = (yaml) => {
       const kv = line.match(/^  ([A-Za-z0-9_]+):[ \t]*(.*)$/);
       current = null;
       if (kv && kv[2] !== "") direct[kv[1]] = stripYamlQuotes(kv[2]);
-      else if (kv) current = kv[1]; // valueless key = sub-block head
+      else if (kv) current = kv[1];
     } else if (current === "openai" && /^ {4,}\S/.test(line)) {
       const kv = line.match(/^ {4,}([A-Za-z0-9_]+):[ \t]*(.*)$/);
       if (kv && kv[2] !== "") openai[kv[1]] = stripYamlQuotes(kv[2]);
@@ -189,17 +144,12 @@ export const parseSttBlock = (yaml) => {
   };
 };
 
-// The stt wiring this card wrote: openai backend + the profile key reference. The api_key
-// reference is the fingerprint — a user's own OpenAI audio setup keeps their own key (or
-// none), while ours always points at the OPENAI_API_KEY line we upsert in .env. base_url
-// may be a tunnel URL, so no localhost test here (same reasoning as isCustomBlock).
 export const is9RouterStt = (cfg) =>
   cfg?.provider === "openai" && !!cfg?.base_url && cfg?.api_key === STT_API_KEY_REF;
 
 export const buildSttBlock = (model, baseUrl) =>
   `stt:\n  enabled: true\n  provider: "openai"\n  openai:\n    model: "${model}"\n    base_url: "${baseUrl}"\n    api_key: ${STT_API_KEY_REF}\n`;
 
-// Replace-or-append one `  key: value` direct child of the stt block body.
 const upsertSttDirect = (body, key, value) => {
   const re = new RegExp(`^  ${key}:[^\\r\\n]*`, "m");
   if (re.test(body)) return body.replace(re, `  ${key}: ${value}`);
@@ -207,9 +157,6 @@ const upsertSttDirect = (body, key, value) => {
   return body.length > 0 && !body.endsWith("\n") ? `${body}\n${head}` : `${body}${head}`;
 };
 
-// Replace-or-append `    key: value` inside the stt "openai" sub-block; creates the
-// sub-block when absent. Scoped to the sub-block so sibling sections (stt.local.model)
-// can never be touched by the replace.
 const upsertSttOpenai = (body, key, value) => {
   const sub = body.match(sttSubRe("openai"));
   if (!sub) {
@@ -225,8 +172,6 @@ const upsertSttOpenai = (body, key, value) => {
   return body.replace(sttSubRe("openai"), `  openai:\n${subBody}`);
 };
 
-// Write the 9router STT wiring, preserving every sibling setting the user already has
-// (language, local model, echo_transcripts, ...). Upserts the openai backend keys only.
 export const upsertStt9Router = (yaml, model, baseUrl) => {
   let body = yaml.match(STT_BLOCK_RE)?.[1] ?? null;
   if (body === null) {
@@ -241,11 +186,6 @@ export const upsertStt9Router = (yaml, model, baseUrl) => {
   return yaml.replace(STT_BLOCK_RE, `stt:\n${body}`);
 };
 
-// Drop only the keys the wiring above writes — enabled (only when true, the default),
-// provider (only when "openai") and the openai model/base_url/api_key trio. Anything the
-// user owns (language, local, an explicit provider choice) survives. Returns to Hermes'
-// STT autodetect ladder rather than remembering a pre-existing provider: the original
-// api_key line was already replaced by the upsert, so there is nothing to restore.
 export const removeStt9Router = (yaml) => {
   const match = yaml.match(STT_BLOCK_RE);
   if (!match) return yaml;

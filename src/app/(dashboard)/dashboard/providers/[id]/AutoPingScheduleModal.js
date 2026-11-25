@@ -29,7 +29,6 @@ function toFormState(schedule, reactive) {
 }
 
 export default function AutoPingScheduleModal({ isOpen, onClose, onSave, connection, reactive = false, schedule = null }) {
-  // Mounted only while the modal is open, so the initial state is always fresh.
   const [form, setForm] = useState(() => toFormState(schedule, reactive));
 
   const windowHours = Number(form.windowHours);
@@ -45,7 +44,6 @@ export default function AutoPingScheduleModal({ isOpen, onClose, onSave, connect
     ? getScheduleSlotLabels({ enabled: true, ...form, windowHours, slotsPerDay })
     : [];
 
-  // Last slot's window end — the moment coverage stops until the next anchor.
   const coverageEnd = previewSlots.length && windowValid
     ? (() => {
       const { hour, minute } = parseAnchor(form.anchor);

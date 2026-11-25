@@ -12,15 +12,10 @@ import { aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
 import { resolveProviderId, AI_PROVIDERS } from "@/shared/constants/providers";
 import { Layers, Search, X, Gavel, Brain, SlidersHorizontal, Copy, Check, Pencil, Trash2, ArrowUp, ArrowDown, Plus, Eye, Mic } from "lucide-react";
 
-// Validate combo name: only a-z, A-Z, 0-9, -, _
 const VALID_NAME_REGEX = /^[a-zA-Z0-9_.\-]+$/;
 
-// Capacity adapter: global fallback pools of models per input-modality capability.
-// A request needing a capability the target model/combo lacks switches straight
-// to the first enabled model here instead of erroring or dropping the data.
 const CAPACITY_ADAPTER_CAPS = [
   { key: "vision", label: "Vision", icon: "visibility", desc: "images (png, jpg, webp, …)" },
-  // pdf, videoInput temporarily hidden — no translator support yet for those blocks.
   { key: "audioInput", label: "Audio", icon: "graphic_eq", desc: "audio input" },
 ];
 const DEFAULT_FALLBACK_MODEL = "oc/mimo-v2.6-flash-free";
@@ -33,7 +28,6 @@ const EMPTY_CAPACITY_ADAPTER = {
 };
 const upgradeLegacyModel = (m) => (m === "oc/mimo-v2.5-free" ? DEFAULT_FALLBACK_MODEL : m);
 
-// Backward-compat: legacy stored form was an array of {model, enabled}.
 function normalizeCapEntry(entry) {
   if (Array.isArray(entry)) {
     return { enabled: true, roundRobin: false, models: entry.map((e) => upgradeLegacyModel(e?.model || e)).filter(Boolean) };
@@ -77,7 +71,7 @@ export default function CombosPage() {
   const [capacityAdapter, setCapacityAdapter] = useState(EMPTY_CAPACITY_ADAPTER);
   const { getCaps } = useModelCaps();
   const [confirmState, setConfirmState] = useState(null);
-  const [presetLoading, setPresetLoading] = useState(null); // "cursor" | "claude" | null
+  const [presetLoading, setPresetLoading] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -85,9 +79,8 @@ export default function CombosPage() {
 
   useEffect(() => {
     fetchData();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
-  // Drop stale selection when the combo list changes (delete / refresh).
   useEffect(() => {
     const alive = new Set(combos.map((c) => c.id));
     setSelectedIds((prev) => prev.filter((id) => alive.has(id)));
@@ -96,8 +89,6 @@ export default function CombosPage() {
   const selectedCombos = combos.filter((c) => selectedIds.includes(c.id));
   const someSelected = selectedIds.length > 0;
 
-  // Case-insensitive search over the combo name and its model ids, so both
-  // "deepseek" and "deepseek-v4.1-flash" find the right rows.
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredCombos = normalizedQuery
     ? combos.filter((c) => {
@@ -106,8 +97,6 @@ export default function CombosPage() {
       })
     : combos;
 
-  // Select-all follows the search: with a query active it must only reach the
-  // rows on screen, otherwise the bulk Delete would take out hidden combos.
   const allSelected = filteredCombos.length > 0 && filteredCombos.every((c) => selectedIds.includes(c.id));
 
   const toggleSelect = (id) => {
@@ -193,7 +182,6 @@ export default function CombosPage() {
       const providersData = await providersRes.json();
       const settingsData = settingsRes.ok ? await settingsRes.json() : {};
 
-      // Only LLM combos here - webSearch/webFetch combos belong to media-providers/web
       if (combosRes.ok) setCombos((combosData.combos || []).filter(c => !c.kind || c.kind === "llm"));
       if (providersRes.ok) {
         setActiveProviders((providersData.connections || []).filter((c) => c.isActive !== false));
@@ -337,13 +325,10 @@ export default function CombosPage() {
     });
   };
 
-  // Merge a per-combo strategy patch into settings.comboStrategies. Passing an empty
-  // patch (strategy back to default "fallback") drops the entry entirely.
   const handleSetComboStrategy = async (comboName, patch) => {
     try {
       const updated = { ...comboStrategies };
       const next = { ...(updated[comboName] || {}), ...patch };
-      // Prune to keep settings clean: default fallback with no extras = no entry.
       if (!next.fallbackStrategy || next.fallbackStrategy === "fallback") {
         delete updated[comboName];
       } else {
@@ -390,93 +375,68 @@ export default function CombosPage() {
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <p className="text-sm text-text-muted mt-1">
-            Group models under one name, then pick a strategy per combo:
-          </p>
-          <ul className="text-sm text-text-muted mt-2 flex flex-col gap-1">
-            <li><span className="font-medium text-text-main">Fallback</span> — tries models in order (next on failure)</li>
-            <li><span className="font-medium text-text-main">Round Robin</span> — rotates models across requests to spread load</li>
-            <li><span className="font-medium text-text-main">Smart Router</span> — queries a System One decision model to pick the optimal model before generation; supports Smart Switch (adaptive hysteresis), Strict Lock (1 task = 1 session, +0ms latency), and Per-Turn modes to maximize prompt-cache retention</li>
-            <li><span className="font-medium text-text-main">Fusion</span> — queries all models in parallel, then a judge synthesizes one answer. Best quality, but costs the most: every request bills all panel models + the judge (N+1 calls)</li>
-          </ul>
-          <p className="hidden text-xs text-text-muted mt-3 max-w-2xl">
-            <span className="font-medium text-text-main">Cursor / Claude Default</span> create combos named exactly like those clients&apos; model IDs (e.g. <code className="font-mono">composer-2.5</code>, <code className="font-mono">opus</code>), seeded with the matching <code className="font-mono">cu/…</code> or <code className="font-mono">cc/…</code> route so traffic can hit jakyrouter without the prefix.
-            {" "}Note: Cursor IDE itself often blocks built-in Composer / Grok from Override OpenAI Base URL (&quot;model does not support custom API&quot;); add them via Cursor&apos;s <span className="font-medium text-text-main">Add Custom Model</span> using the combo name, or pick a model Cursor allows through the custom endpoint.
-          </p>
-        </div>
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-stretch">
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search combos…"
-              aria-label="Search combos"
-              className="w-full rounded-[10px] border border-border/40 bg-surface-2 py-2 pl-9 pr-9 text-sm text-text-main transition-all duration-150 ease-out placeholder-text-muted/70 focus:border-brand-500/40 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-text-muted transition-colors hover:text-text-main"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+    <div className="flex min-w-0 flex-col gap-5">
+      <Card>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2.5 mb-2">
+              <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <Layers className="size-4" />
+              </div>
+              <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Model Combos & Routing</h2>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-text-muted">
+              <p><span className="font-semibold text-text-main">Fallback</span> — tries models in order (next on failure)</p>
+              <p><span className="font-semibold text-text-main">Round Robin</span> — rotates models across requests to spread load</p>
+              <p><span className="font-semibold text-text-main">Smart Router</span> — System One model picks the optimal model</p>
+              <p><span className="font-semibold text-text-main">Fusion</span> — panel models in parallel + judge synthesis</p>
+            </div>
           </div>
-          <Button icon="add" onClick={() => setShowCreateModal(true)} className="w-full sm:w-auto whitespace-nowrap">
-            Create Combo
-          </Button>
-          <div className="hidden">
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="edit_note"
-              loading={presetLoading === "cursor"}
-              disabled={!!presetLoading}
-              onClick={() => handleGeneratePresets("cursor")}
-              className="w-full whitespace-nowrap"
-            >
-              Cursor Default
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="smart_toy"
-              loading={presetLoading === "claude"}
-              disabled={!!presetLoading}
-              onClick={() => handleGeneratePresets("claude")}
-              className="w-full whitespace-nowrap"
-            >
-              Claude Default
+          <div className="flex w-full flex-col sm:flex-row gap-2 lg:w-auto lg:items-center shrink-0">
+            <div className="relative w-full sm:w-60">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search combos…"
+                aria-label="Search combos"
+                className="w-full h-9 rounded-xl border border-border/70 bg-surface-2/80 pl-9 pr-9 text-xs text-text-main transition-all placeholder-text-muted/70 focus:border-brand-500/50 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-text-muted transition-colors hover:text-text-main"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            <Button size="md" icon="add" onClick={() => setShowCreateModal(true)} className="w-full sm:w-auto whitespace-nowrap">
+              Create Combo
             </Button>
           </div>
         </div>
-      </div>
+      </Card>
 
       {combos.length === 0 ? (
         <Card>
-          <div className="text-center py-12">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 text-primary mb-4">
-              <Layers className="w-8 h-8" />
+          <div className="text-center py-12 rounded-xl border border-dashed border-border/70 bg-bg/40">
+            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/10 text-primary mb-3">
+              <Layers className="w-7 h-7" />
             </div>
             <p className="text-text-main font-medium mb-1">No combos yet</p>
-            <p className="text-sm text-text-muted mb-4">Create model combos with fallback support</p>
-            <Button icon="add" onClick={() => setShowCreateModal(true)} className="w-full sm:w-auto">
+            <p className="text-xs text-text-muted mb-4">Create model combos with fallback support</p>
+            <Button size="sm" icon="add" onClick={() => setShowCreateModal(true)} className="w-full sm:w-auto">
               Create Combo
             </Button>
           </div>
         </Card>
       ) : (
         <div className="flex flex-col gap-3">
-          {/* Selection toolbar */}
-          <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-black/5 bg-black/[0.015] px-3 py-2 dark:border-white/5 dark:bg-white/[0.02] sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-2 rounded-2xl border border-border/70 bg-surface px-4 py-2.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-text-muted hover:text-primary select-none">
               <input
                 type="checkbox"
@@ -577,7 +537,6 @@ export default function CombosPage() {
         </div>
       )}
 
-      {/* Capacity Adapter */}
       <CapacityAdapterSection
         capacityAdapter={capacityAdapter}
         onChange={handleSetCapacityAdapter}
@@ -585,7 +544,6 @@ export default function CombosPage() {
         getCaps={getCaps}
       />
 
-      {/* Create Modal - Use key to force remount and reset state */}
       {showCreateModal && (
         <ComboFormModal
           key="create"
@@ -607,7 +565,6 @@ export default function CombosPage() {
         />
       )}
 
-      {/* Confirm (delete / generate presets) */}
       <ConfirmModal
         isOpen={!!confirmState}
         onClose={() => !confirmState?.loading && setConfirmState(null)}
@@ -662,9 +619,6 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
   const routerModel = strategy.routerModel || "";
   const isFusion = current === "fusion";
   const isSmart = current === "smart";
-  // The synced catalog is server-only, so resolving here would fall back to the
-  // generic patterns and under-report the limits. getCaps carries the server's
-  // answer for /api/models.
   const comboCaps = aggregateComboCapabilities(combo.models, comboByName, getCaps);
 
   return (
@@ -795,10 +749,10 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-1">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             <button
               onClick={(e) => { e.stopPropagation(); onCopy(combo.name, `combo-${combo.id}`); }}
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-text-muted border border-border/40 hover:border-primary/50 hover:text-primary transition-colors"
+              className="inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs text-text-muted border border-border/70 bg-surface hover:bg-surface-2 hover:text-primary transition-colors cursor-pointer"
               title="Copy combo name"
             >
               {copied === `combo-${combo.id}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
@@ -806,7 +760,7 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
             </button>
             <button
               onClick={onEdit}
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-text-muted border border-border/40 hover:border-primary/50 hover:text-primary transition-colors"
+              className="inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs text-text-muted border border-border/70 bg-surface hover:bg-surface-2 hover:text-primary transition-colors cursor-pointer"
               title="Edit"
             >
               <Pencil className="w-3.5 h-3.5" />
@@ -814,7 +768,7 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
             </button>
             <button
               onClick={onDelete}
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-red-500 border border-red-500/20 hover:bg-red-500/10 transition-colors"
+              className="inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs text-red-500 border border-red-500/20 bg-red-500/10 hover:bg-red-500/20 transition-colors cursor-pointer"
               title="Delete"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -824,7 +778,6 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
         </div>
       </div>
 
-      {/* Judge model picker (single-select; combo members make natural judges too) */}
       {showJudgeSelect && (
         <ModelSelectModal
           isOpen={showJudgeSelect}
@@ -837,7 +790,6 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
         />
       )}
 
-      {/* System One Router model picker (single-select from systemone kind) */}
       {showRouterSelect && (
         <ModelSelectModal
           isOpen={showRouterSelect}
@@ -851,7 +803,6 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
         />
       )}
 
-      {/* Smart Router Policy Settings Modal */}
       {showPolicyModal && (
         <SmartPolicyModal
           isOpen={showPolicyModal}
@@ -927,7 +878,6 @@ function CapacityAdapterCap({ cap, entry, onChange, activeProviders, getCaps }) 
   return (
     <Card padding="sm" className={`group ${!enabled ? "opacity-50" : ""}`}>
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        {/* Master toggle + icon + label */}
         <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
           <Toggle
             checked={enabled}
@@ -977,7 +927,7 @@ function CapacityAdapterCap({ cap, entry, onChange, activeProviders, getCaps }) 
           No models in pool (will fallback to {DEFAULT_FALLBACK_MODEL})
         </div>
       ) : (
-        <div className="mt-3 overflow-x-auto rounded-lg border border-border/50">
+        <div className="mt-3 overflow-x-auto rounded-xl border border-border/70 bg-bg/50">
           <table className="w-full min-w-[320px] text-left text-xs">
             <thead>
               <tr className="border-b border-border/40 bg-black/[0.02] text-text-muted dark:bg-white/[0.02]">
@@ -1077,7 +1027,6 @@ function ModelItem({ id, index, model, isFirst, isLast, onEdit, onMoveUp, onMove
   const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({ id });
   const style = {
     transform: CSS.Transform.toString(transform),
-    // no transition — prevents the CSS settle animation fighting React's re-render on drop
     opacity: isDragging ? 0.4 : 1,
     zIndex: isDragging ? 999 : undefined,
   };
@@ -1101,7 +1050,6 @@ function ModelItem({ id, index, model, isFirst, isLast, onEdit, onMoveUp, onMove
       style={style}
       className={`group flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 bg-black/[0.02] hover:bg-black/[0.04] dark:bg-white/[0.02] dark:hover:bg-white/[0.04] transition-colors ${isDragging ? "shadow-md ring-1 ring-primary/30" : ""}`}
     >
-      {/* Drag handle */}
       <button
         {...attributes}
         {...listeners}
@@ -1116,10 +1064,8 @@ function ModelItem({ id, index, model, isFirst, isLast, onEdit, onMoveUp, onMove
         </svg>
       </button>
 
-      {/* Index badge */}
       <span className="text-[10px] font-medium text-text-muted w-3 text-center shrink-0">{index + 1}</span>
 
-      {/* Inline editable model value */}
       {editing ? (
         <input
           autoFocus
@@ -1139,7 +1085,6 @@ function ModelItem({ id, index, model, isFirst, isLast, onEdit, onMoveUp, onMove
         </div>
       )}
 
-      {/* Priority arrows */}
       <div className="flex shrink-0 items-center gap-0.5">
         <button
           onClick={onMoveUp}
@@ -1171,7 +1116,6 @@ function ModelItem({ id, index, model, isFirst, isLast, onEdit, onMoveUp, onMove
 }
 
 function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindFilter = null }) {
-  // Initialize state with combo values - key prop on parent handles reset on remount
   const [name, setName] = useState(combo?.name || "");
   const [models, setModels] = useState(combo?.models || []);
   const [showModelSelect, setShowModelSelect] = useState(false);
@@ -1184,7 +1128,6 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  // Use stable index-based IDs so duplicates and similar names are handled correctly
   const modelItems = models.map((model, i) => ({ uid: `item-${i}`, model }));
 
   const handleDragEnd = (event) => {
@@ -1278,7 +1221,6 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
         title={isEdit ? "Edit Combo" : "Create Combo"}
       >
         <div className="flex flex-col gap-3">
-          {/* Name */}
           <div>
             <Input
               label="Combo Name"
@@ -1292,7 +1234,6 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
             </p>
           </div>
 
-          {/* Models */}
           <div>
             <label className="text-sm font-medium mb-1.5 block">Models</label>
 
@@ -1337,7 +1278,6 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
             </button>
           </div>
 
-          {/* Actions */}
           <div className="flex flex-col gap-2 pt-1 sm:flex-row">
             <Button onClick={onClose} variant="ghost" fullWidth size="sm">
               Cancel
@@ -1354,7 +1294,6 @@ function ComboFormModal({ isOpen, combo, onClose, onSave, activeProviders, kindF
         </div>
       </Modal>
 
-      {/* Model Select Modal */}
       {showModelSelect && (
         <ModelSelectModal
           isOpen={showModelSelect}

@@ -143,7 +143,6 @@ export default function NewProviderPage() {
             </div>
           </div>
 
-          {/* API Key Input */}
           {formData.authMethod === "api_key" && (
             <Input
               label="API Key"
@@ -157,7 +156,6 @@ export default function NewProviderPage() {
             />
           )}
 
-          {/* OAuth2 Button */}
           {formData.authMethod === "oauth2" && (
             <Card.Section>
               <p className="text-sm text-text-muted mb-4">
@@ -169,7 +167,6 @@ export default function NewProviderPage() {
             </Card.Section>
           )}
 
-          {/* Display Name */}
           <Input
             label="Display Name"
             placeholder="e.g., Production API, Dev Environment"
@@ -178,7 +175,6 @@ export default function NewProviderPage() {
             hint="Optional. A friendly name to identify this configuration."
           />
 
-          {/* Active Toggle */}
           <Toggle
             checked={formData.isActive}
             onChange={(checked) => handleChange("isActive", checked)}
@@ -186,7 +182,6 @@ export default function NewProviderPage() {
             description="Enable this provider for use in your applications"
           />
 
-          {/* Error Message */}
           {errors.submit && (
             <div className="p-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 text-sm">
               {errors.submit}

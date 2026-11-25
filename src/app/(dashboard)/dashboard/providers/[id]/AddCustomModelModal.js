@@ -11,18 +11,15 @@ export default function AddCustomModelModal({ isOpen, providerAlias, providerDis
   const [modelId, setModelId] = useState("");
   const [caps, setCaps] = useState(defaultCaps);
   const [modelType, setModelType] = useState("llm");
-  const [testStatus, setTestStatus] = useState(null); // null | "testing" | "ok" | "error"
+  const [testStatus, setTestStatus] = useState(null);
   const [testError, setTestError] = useState("");
   const [saving, setSaving] = useState(false);
-  // Realtime dispatch marker for the transport select; "" = provider default REST.
   const [transport, setTransport] = useState("");
 
-  // Reset state when modal opens
   useEffect(() => {
     if (isOpen) { setModelId(""); setCaps(defaultCaps()); setModelType("llm"); setTransport(""); setTestStatus(null); setTestError(""); }
   }, [isOpen]);
 
-  // Strip provider's own alias prefix (e.g. "cc/model" -> "model" for cc provider)
   const stripAlias = (id) => {
     const prefix = `${providerAlias}/`;
     return id.startsWith(prefix) ? id.slice(prefix.length) : id;
@@ -141,7 +138,6 @@ export default function AddCustomModelModal({ isOpen, providerAlias, providerDis
           />
         )}
 
-        {/* Test result */}
         {testStatus === "ok" && (
           <div className="flex items-center gap-2 text-sm text-green-600">
             <span className="material-symbols-outlined text-base">check_circle</span>

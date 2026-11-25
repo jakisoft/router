@@ -53,7 +53,6 @@ export default function ProfilePage() {
   const samlAcsUrl = origin ? `${origin}/api/auth/saml/acs` : "/api/auth/saml/acs";
   const samlMetadataUrl = origin ? `${origin}/api/auth/saml/metadata` : "/api/auth/saml/metadata";
   
-  // SAML State
   const [ssoTypeTab, setSsoTypeTab] = useState("saml");
   const [samlForm, setSamlForm] = useState({
     samlEntryPoint: "",
@@ -731,7 +730,6 @@ export default function ProfilePage() {
     }
   };
 
-  // Confirm password modal, then run export or import.
   const handleDbAuthConfirm = async () => {
     const { mode, password } = dbAuth;
     setDbAuth({ open: false, mode: "", password: "" });
@@ -746,7 +744,6 @@ export default function ProfilePage() {
     try {
       await fetch("/api/version/shutdown", { method: "POST" });
     } catch (e) {
-      // Expected to fail as server shuts down; ignore error
     }
     setIsShuttingDown(false);
     setShutdownOpen(false);
@@ -764,46 +761,45 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto min-w-0">
-      <div className="flex flex-col gap-6">
-        {/* Local Mode Info */}
+    <div className="w-full min-w-0">
+      <div className="flex flex-col gap-5">
         <Card>
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
-            <div className="flex items-center gap-3 sm:gap-4">
-              <div className="size-10 sm:size-12 rounded-lg bg-green-500/10 text-green-500 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-xl sm:text-2xl">computer</span>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4 pb-3 border-b border-border/60">
+            <div className="flex items-center gap-3">
+              <div className="size-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]">computer</span>
               </div>
               <div>
-                <h2 className="text-lg sm:text-xl font-semibold">Local Mode</h2>
-                <p className="text-sm text-text-muted">Running on your machine</p>
+                <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Local Mode & Appearance</h2>
+                <p className="text-xs text-text-muted">Running on your machine</p>
               </div>
             </div>
-            <div className="inline-flex p-1 rounded-lg bg-black/5 dark:bg-white/5 w-full sm:w-auto">
+            <div className="inline-flex p-1 rounded-xl border border-border/70 bg-surface-2 w-full sm:w-auto">
               {["light", "dark", "system"].map((option) => (
                 <button
                   key={option}
                   type="button"
                   onClick={() => setTheme(option)}
                   className={cn(
-                    "flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-md font-medium transition-all flex-1 sm:flex-initial",
+                    "flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg font-medium transition-all flex-1 sm:flex-initial cursor-pointer",
                     theme === option
-                      ? "bg-white dark:bg-white/10 text-text-main shadow-sm"
+                      ? "bg-surface text-text-main shadow-xs font-semibold"
                       : "text-text-muted hover:text-text-main"
                   )}
                 >
-                  <span className="material-symbols-outlined text-[18px]">
+                  <span className="material-symbols-outlined text-[16px]">
                     {option === "light" ? "light_mode" : option === "dark" ? "dark_mode" : "contrast"}
                   </span>
-                  <span className="capitalize text-xs sm:text-sm">{option}</span>
+                  <span className="capitalize text-xs">{option}</span>
                 </button>
               ))}
             </div>
           </div>
-          <div className="flex flex-col gap-3 pt-4 border-t border-border">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-3 rounded-lg bg-bg border border-border gap-2">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-3.5 rounded-xl bg-bg/60 border border-border/70 gap-2">
               <div>
-                <p className="font-medium text-sm sm:text-base">Database Location</p>
-                <p className="text-xs sm:text-sm text-text-muted font-mono break-all">~/.9router/db/data.sqlite</p>
+                <p className="font-medium text-sm text-text-main">Database Location</p>
+                <p className="text-xs text-text-muted font-mono break-all mt-0.5">~/.9router/db/data.sqlite</p>
               </div>
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
@@ -841,7 +837,6 @@ export default function ProfilePage() {
           </div>
         </Card>
 
-        {/* Language */}
         <Card>
           <div className="flex items-center gap-3 mb-4">
             <div className="size-10 rounded-lg bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
@@ -859,7 +854,6 @@ export default function ProfilePage() {
           </button>
         </Card>
 
-        {/* Security */}
         <Card>
           <div className="flex items-center gap-3 mb-4">
             <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">
@@ -895,13 +889,6 @@ export default function ProfilePage() {
                     />
                   </div>
                 )}
-                {/* {!settings.hasPassword && (
-                  <div className="p-3 rounded-lg bg-blue-500/10 border border-blue-500/20">
-                    <p className="text-sm text-blue-600 dark:text-blue-400">
-                      Setting password for the first time. Leave current password empty or use default: <code className="bg-blue-500/20 px-1 rounded">123456</code>
-                    </p>
-                  </div>
-                )} */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="flex flex-col gap-2">
                     <label className="text-xs sm:text-sm font-medium">New Password</label>
@@ -941,7 +928,6 @@ export default function ProfilePage() {
           </div>
         </Card>
 
-        {/* Single Sign-On (SSO) */}
         <Card>
           <button
             type="button"
@@ -971,7 +957,6 @@ export default function ProfilePage() {
                 Configure enterprise Single Sign-On (SSO) for dashboard access using SAML 2.0 or OIDC.
               </p>
 
-              {/* SSO Protocol Switcher Tabs */}
               <div className="flex flex-col gap-2">
                 <label className="font-medium text-sm sm:text-base">SSO Protocol</label>
                 <div className="flex p-1 rounded-lg bg-black/5 dark:bg-white/5 border border-border">
@@ -1002,7 +987,6 @@ export default function ProfilePage() {
                 </div>
               </div>
 
-              {/* Auth Mode selection */}
               <div className="flex flex-col gap-2">
                 <label className="font-medium text-sm sm:text-base">Auth Mode</label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1052,9 +1036,7 @@ export default function ProfilePage() {
               </div>
 
               {ssoTypeTab === "saml" ? (
-                /* SAML Configuration Panel */
                 <div className="flex flex-col gap-4 pt-2 border-t border-border/50">
-                  {/* IdP Setup Guidelines Banner & Collapsible Drawer */}
                   <div className="rounded-lg border border-border bg-bg/80 overflow-hidden">
                     <button
                       type="button"
@@ -1156,7 +1138,6 @@ export default function ProfilePage() {
                     )}
                   </div>
 
-                  {/* Quick Import Card */}
                   <div className="p-3 rounded-lg border border-dashed border-primary/40 bg-primary/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <p className="font-medium text-sm text-text-main">1-Click IdP Metadata XML Import</p>
@@ -1337,7 +1318,6 @@ export default function ProfilePage() {
                   )}
                 </div>
               ) : (
-                /* OIDC Panel */
                 <div className="flex flex-col gap-4 pt-2 border-t border-border/50">
                   <div className="grid grid-cols-1 gap-4">
                     <div className="flex flex-col gap-2">
@@ -1436,7 +1416,6 @@ export default function ProfilePage() {
           )}
         </Card>
 
-        {/* Routing Preferences */}
         <Card>
           <div className="flex items-center gap-3 mb-4">
             <div className="p-2 rounded-lg bg-blue-500/10 text-blue-500 shrink-0">
@@ -1459,7 +1438,6 @@ export default function ProfilePage() {
               />
             </div>
 
-            {/* Sticky Round Robin Limit */}
             {settings.fallbackStrategy === "round-robin" && (
               <div className="flex items-start sm:items-center justify-between gap-4 pt-2 border-t border-border/50">
                 <div className="flex-1 min-w-0">
@@ -1480,7 +1458,6 @@ export default function ProfilePage() {
               </div>
             )}
 
-            {/* Combo Round Robin */}
             <div className="flex items-start sm:items-center justify-between gap-4 pt-4 border-t border-border/50">
               <div className="flex-1 min-w-0">
                 <p className="font-medium text-sm sm:text-base">Combo Round Robin</p>
@@ -1495,7 +1472,6 @@ export default function ProfilePage() {
               />
             </div>
 
-            {/* Combo Sticky Round Robin Limit */}
             {settings.comboStrategy === "round-robin" && (
               <div className="flex items-center justify-between gap-4 pt-2 border-t border-border/50">
                 <div className="min-w-0 flex-1">
@@ -1527,7 +1503,6 @@ export default function ProfilePage() {
           </div>
         </Card>
 
-        {/* Network */}
         <Card>
           <div className="flex items-center gap-3 mb-4">
             <div className="p-2 rounded-lg bg-purple-500/10 text-purple-500 shrink-0">
@@ -1599,7 +1574,6 @@ export default function ProfilePage() {
           </div>
         </Card>
 
-        {/* Observability Settings */}
         <Card>
           <div className="flex items-center gap-3 mb-4">
             <div className="p-2 rounded-lg bg-orange-500/10 text-orange-500 shrink-0">
@@ -1622,7 +1596,6 @@ export default function ProfilePage() {
           </div>
         </Card>
 
-        {/* Account actions */}
         <div className="flex flex-col sm:flex-row gap-2">
           <Button
             variant="outline"
@@ -1643,7 +1616,6 @@ export default function ProfilePage() {
           </Button>
         </div>
 
-        {/* App Info */}
         <div className="text-center text-xs sm:text-sm text-text-muted py-4">
           <p>{APP_CONFIG.name} v{APP_CONFIG.version}</p>
           <p className="mt-1">{isRemoteHost ? "Remote Mode" : "Local Mode - All data stored on your machine"}</p>

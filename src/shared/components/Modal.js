@@ -45,25 +45,23 @@ export default function Modal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Overlay */}
       <div
         className="absolute inset-0 bg-black/50 backdrop-blur-[2px] fade-in"
         onClick={closeOnOverlay ? onClose : undefined}
       />
 
-      {/* Modal content */}
       <div
         className={cn(
           "relative w-full bg-surface",
-          "border border-border-subtle",
-          "rounded-[14px] shadow-[var(--shadow-elev)]",
+          "border border-border/70",
+          "rounded-2xl shadow-[var(--shadow-elev)]",
           "fade-in",
           sizes[size],
           className
         )}
       >
         {(title || showTrafficLights) && (
-          <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 border-b border-border-subtle">
+          <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 border-b border-border/60">
             <div className="flex items-center min-w-0 flex-1">
               {showTrafficLights && (
                 <div className="hidden md:flex items-center gap-2 mr-3 shrink-0">

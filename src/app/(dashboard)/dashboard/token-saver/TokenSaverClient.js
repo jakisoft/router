@@ -215,7 +215,6 @@ export default function TokenSaverClient() {
     );
   };
 
-  // Poll the install log tail while a pip install/uninstall is running.
   const startLogPolling = useCallback(() => {
     setInstallLog("");
     if (logPollRef.current) clearInterval(logPollRef.current);
@@ -226,7 +225,7 @@ export default function TokenSaverClient() {
         });
         const d = await r.json().catch(() => ({}));
         if (typeof d.log === "string") setInstallLog(d.log);
-      } catch { /* ignore transient poll errors */ }
+      } catch {  }
     };
     tick();
     logPollRef.current = setInterval(tick, 1500);
@@ -295,7 +294,6 @@ export default function TokenSaverClient() {
 
   const handleInstallExtras = useCallback(() => {
     if (pendingExtras.length === 0) return;
-    // Warn about the heavy ~1GB torch download before installing [ml].
     if (pendingExtras.includes("ml")) {
       setExtrasConfirm({
         title: "Install [ml]",
@@ -319,8 +317,6 @@ export default function TokenSaverClient() {
     });
   }, [removeExtraConfirmed]);
 
-  // Toggle an extra's active state (persist setting), then restart the proxy so
-  // the new --code-aware / --disable-kompress flags take effect.
   const toggleExtraActive = useCallback(async (extra, value) => {
     setExtrasActionError("");
     if (extra === "code") setCodeAware(value);
@@ -446,7 +442,6 @@ export default function TokenSaverClient() {
           setPxpipeEnabled(!!data.pxpipeEnabled);
           if (typeof data.pxpipeMinChars === "number") setPxpipeMinChars(data.pxpipeMinChars);
           refreshHeadroomStatus();
-          // PRD: run the PXPIPE health check automatically when the page opens
           refreshPxpipeStatus().then(runPxpipeHealth);
         }
       } catch {}
@@ -487,15 +482,18 @@ export default function TokenSaverClient() {
       : "bg-warning/15 text-warning";
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-5">
       <Card id="rtk">
-        <div className="flex items-center justify-between mb-2">
-          <h2 className="text-lg font-semibold flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary">
-              bolt
-            </span>
-            Token Saver
-          </h2>
+        <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-border/60">
+          <div className="flex items-center gap-2.5">
+            <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]">bolt</span>
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Token Saver</h2>
+              <p className="text-xs text-text-muted">Compress prompts, tool outputs, or inject a compact system instruction</p>
+            </div>
+          </div>
         </div>
         <div className="flex flex-wrap items-center justify-between pt-2 pb-4 border-b border-border gap-4">
           <div className="min-w-0 flex-1">
@@ -768,24 +766,49 @@ export default function TokenSaverClient() {
           />
         </div>
         {customPromptEnabled && (
-          <div className="pt-3">
+          <div className="pt-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-mono text-text-muted">
+                {customPrompt.length.toLocaleString()} chars · {customPrompt ? customPrompt.split(/\r\n|\r|\n/).length : 0} lines
+              </span>
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border/70 bg-surface-2 hover:bg-surface-3 text-text-main text-xs font-medium cursor-pointer transition-colors">
+                <span className="material-symbols-outlined text-[15px]">upload_file</span>
+                <span>Upload .txt / .md</span>
+                <input
+                  type="file"
+                  accept=".txt,.md,.markdown,.prompt,.json,.yaml,.yml,.csv,.log,text/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      const text = String(reader.result || "");
+                      setCustomPrompt(text);
+                      patchSetting({ customPrompt: text });
+                    };
+                    reader.readAsText(file);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
             <textarea
               id="custom-prompt"
               aria-label="Custom system prompt"
               value={customPrompt}
               onChange={(e) => setCustomPrompt(e.target.value)}
               onBlur={handleCustomPromptBlur}
-              rows={4}
+              rows={5}
               placeholder="e.g. Prefer editing existing files over creating new ones."
-              className="w-full rounded border border-border bg-transparent p-2 text-xs"
+              className="w-full rounded-xl border border-border/70 bg-surface-2/80 p-3 font-mono text-xs text-text-main focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/50"
             />
-            <p className="text-xs text-text-muted mt-1">
+            <p className="text-xs text-text-muted">
               Applied to every provider and model. Sent as-is to upstream; an
               empty prompt injects nothing.
             </p>
           </div>
         )}
-        {/* PXPIPE hidden from UI — experimental, not exposed to users yet */}
         {false && (
         <div className="flex items-center justify-between pt-4 mt-4 border-t border-border gap-4 flex-wrap">
           <div className="min-w-0 flex-1">

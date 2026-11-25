@@ -722,12 +722,12 @@ function ProviderCard({ providerId, provider, stats, authType, onToggle }) {
   return (
     <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block">
       <div
-        className={`h-full rounded-xl border p-3 sm:p-3.5 transition-all duration-200 cursor-pointer bg-surface/90 hover:bg-surface hover:shadow-xs ${
+        className={`h-full rounded-2xl border p-3.5 sm:p-4 transition-all duration-200 cursor-pointer bg-surface hover:shadow-xs ${
           isHealthy
-            ? "border-emerald-500/30 hover:border-emerald-500/60"
+            ? "border-emerald-500/35 hover:border-emerald-500/60"
             : error > 0
-            ? "border-red-500/30 hover:border-red-500/60"
-            : "border-border/80 hover:border-primary/50"
+            ? "border-red-500/35 hover:border-red-500/60"
+            : "border-border/70 hover:border-primary/50"
         } ${allDisabled ? "opacity-50" : ""}`}
       >
         <div className="flex items-center justify-between gap-3 min-w-0">
@@ -843,12 +843,12 @@ function ApiKeyProviderCard({
   return (
     <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block">
       <div
-        className={`h-full rounded-xl border p-3 sm:p-3.5 transition-all duration-200 cursor-pointer bg-surface/90 hover:bg-surface hover:shadow-xs ${
+        className={`h-full rounded-2xl border p-3.5 sm:p-4 transition-all duration-200 cursor-pointer bg-surface hover:shadow-xs ${
           isHealthy
-            ? "border-emerald-500/30 hover:border-emerald-500/60"
+            ? "border-emerald-500/35 hover:border-emerald-500/60"
             : error > 0
-            ? "border-red-500/30 hover:border-red-500/60"
-            : "border-border/80 hover:border-primary/50"
+            ? "border-red-500/35 hover:border-red-500/60"
+            : "border-border/70 hover:border-primary/50"
         } ${allDisabled ? "opacity-50" : ""}`}
       >
         <div className="flex items-center justify-between gap-3 min-w-0">

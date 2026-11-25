@@ -207,7 +207,7 @@ export default function ConnectionRow({
 
   return (
     <div
-      className={`group flex min-w-0 flex-col gap-3 rounded-xl px-2.5 py-3 sm:px-3 transition-all hover:bg-surface-2/60 border border-transparent hover:border-border/60 md:flex-row md:items-center md:justify-between ${
+      className={`group flex min-w-0 flex-col gap-3 rounded-xl px-3 py-2.5 transition-all md:flex-row md:items-center md:justify-between ${
         connection.isActive === false ? "opacity-60" : ""
       }`}
     >

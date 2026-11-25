@@ -61,7 +61,6 @@ export default function McpMarketplaceModal({ isOpen, onClose, onAdd, addedNames
       const fallback = Array.isArray(server.toolNames) ? server.toolNames : [];
       const toolNames = tools.length > 0 ? tools.map((t) => t.name) : fallback;
       setToolsCache((p) => ({ ...p, [server.url]: { tools, requiresAuth: !!d.requiresAuth, error: d.error } }));
-      // Default: all checked
       setToolSelection((p) => ({ ...p, [server.url]: Object.fromEntries(toolNames.map((t) => [t, true])) }));
     } catch (e) {
       setToolsCache((p) => ({ ...p, [server.url]: { tools: [], error: e.message } }));
@@ -153,7 +152,6 @@ export default function McpMarketplaceModal({ isOpen, onClose, onAdd, addedNames
                 <div key={s.url} className="rounded border border-transparent hover:border-border">
                   <div className="flex items-start gap-2 px-2 py-2 hover:bg-black/5 dark:hover:bg-white/5">
                     {s.iconUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img src={s.iconUrl} alt="" className="size-7 rounded shrink-0 object-contain" onError={(e) => { e.target.style.display = "none"; }} loading="lazy" decoding="async" />
                     ) : (
                       <div className="size-7 rounded bg-surface shrink-0" />

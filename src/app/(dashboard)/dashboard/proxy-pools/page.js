@@ -262,7 +262,6 @@ export default function ProxyPoolsPage() {
       title: "Delete Proxy Pools",
       message: `Delete ${selectedIds.length} proxy pool(s)?`,
       onConfirm: async () => {
-        // A pending test can change a pool's status while confirmation is open.
         const targets = getVisibleProxyPoolSelection(visiblePoolsRef.current, selectedIds);
         setConfirmState(null);
         setBulkBusy(true);
@@ -349,7 +348,6 @@ export default function ProxyPoolsPage() {
     }
   };
 
-  // Cleanup selectedIds when pools change
   useEffect(() => {
     setSelectedIds((prev) => prev.filter((id) => proxyPools.some((p) => p.id === id)));
   }, [proxyPools]);
@@ -630,11 +628,13 @@ export default function ProxyPoolsPage() {
   }
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4 sm:gap-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <p className="text-sm text-text-muted">Manage proxy servers and edge relays for provider connections.</p>
-        </div>
+    <div className="flex w-full min-w-0 flex-col gap-5">
+      <Card padding="sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Proxy Pools & Edge Relays</h2>
+            <p className="text-xs text-text-muted mt-0.5">Manage proxy servers and edge relays for provider connections.</p>
+          </div>
 
         <div className="grid grid-cols-1 gap-2 sm:flex sm:items-center shrink-0">
           <div className="relative" ref={relayMenuRef}>
@@ -704,7 +704,8 @@ export default function ProxyPoolsPage() {
           </Button>
           <Button size="sm" icon="add" onClick={openCreateModal}>Add Proxy Pool</Button>
         </div>
-      </div>
+        </div>
+      </Card>
 
       <Card>
         <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -784,9 +785,9 @@ export default function ProxyPoolsPage() {
         ) : visiblePools.length === 0 ? (
           <p className="py-10 text-center text-sm text-text-muted">No proxy pools match this status.</p>
         ) : (
-          <div className="flex flex-col divide-y divide-black/[0.04] dark:divide-white/[0.05]">
+          <div className="flex flex-col gap-2.5">
             {visiblePools.map((pool) => (
-              <div key={pool.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div key={pool.id} className="flex flex-col gap-3 rounded-xl border border-border/70 bg-bg/60 p-3.5 sm:flex-row sm:items-center sm:justify-between hover:border-border transition-colors">
                 <div className="flex items-start gap-3 min-w-0 flex-1">
                   <input
                     type="checkbox"
@@ -832,7 +833,7 @@ export default function ProxyPoolsPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-1">
+                <div className="flex items-center justify-end gap-1.5 shrink-0">
                   <Toggle
                     size="sm"
                     checked={pool.isActive === true}
@@ -841,25 +842,25 @@ export default function ProxyPoolsPage() {
                   />
                   <button
                     onClick={() => handleTest(pool.id)}
-                    className="p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-text-muted hover:text-primary transition-colors"
+                    className="inline-flex size-8 items-center justify-center rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-primary transition-colors cursor-pointer"
                     title="Test proxy"
                     disabled={testingId === pool.id}
                   >
-                    <FlaskConical className={`w-4 h-4 ${testingId === pool.id ? "animate-spin" : ""}`} />
+                    <FlaskConical className={`w-3.5 h-3.5 ${testingId === pool.id ? "animate-spin" : ""}`} />
                   </button>
                   <button
                     onClick={() => openEditModal(pool)}
-                    className="p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-text-muted hover:text-primary transition-colors"
+                    className="inline-flex size-8 items-center justify-center rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-primary transition-colors cursor-pointer"
                     title="Edit"
                   >
-                    <Pencil className="w-4 h-4" />
+                    <Pencil className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => handleDelete(pool)}
-                    className="p-2 rounded-lg hover:bg-red-500/10 text-red-500 transition-colors"
+                    className="inline-flex size-8 items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 hover:bg-red-500/20 text-red-500 transition-colors cursor-pointer"
                     title="Delete"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -1195,7 +1196,6 @@ export default function ProxyPoolsPage() {
         </div>
       </Modal>
 
-      {/* Confirm Modal */}
       <ConfirmModal
         isOpen={!!confirmState}
         onClose={() => setConfirmState(null)}

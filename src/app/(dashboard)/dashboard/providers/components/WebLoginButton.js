@@ -6,8 +6,6 @@ import { Button, Modal } from "@/shared/components";
 import { translate } from "@/i18n/runtime";
 import { Plus, User, Zap, Briefcase, Home, Folder, CheckCircle2, AlertCircle, ExternalLink, Clock, Save } from "lucide-react";
 
-// Client mirror of open-sse/services/webLoginConfig.js keys — the server list
-// stays authoritative (POST rejects anything not configured there).
 export const WEB_LOGIN_PROVIDERS = new Set([
   "grok-web",
   "chatgpt-web",
@@ -32,15 +30,9 @@ const STAGES = [
   { key: "saving", label: "Saving connection", Icon: Save },
 ];
 
-/**
- * "Login via browser" for web-cookie providers: opens a HEADED Chrome window
- * on a SHARED browser profile (one Google login serves every provider via
- * "Continue with Google"), polls the capture session and auto-creates the
- * connection. No cookie ever reaches this component — only status.
- */
 export default function WebLoginButton({ providerId, onConnected, size = "sm" }) {
   const [open, setOpen] = useState(false);
-  const [phase, setPhase] = useState("idle"); // idle | opening | waiting | success | error
+  const [phase, setPhase] = useState("idle");
   const [message, setMessage] = useState("");
   const [profiles, setProfiles] = useState(["default"]);
   const [profile, setProfile] = useState("default");
@@ -103,8 +95,6 @@ export default function WebLoginButton({ providerId, onConnected, size = "sm" })
           setPhase("success");
           setMessage(data.email ? `${translate("Signed in as")} ${data.email}` : "Connection saved");
           if (typeof onConnected === "function") onConnected();
-          // Let the "signed in" line register, then close itself — the user has
-          // no action left to take in this dialog.
           closeTimerRef.current = setTimeout(() => {
             setOpen(false);
             setMessage("");
@@ -117,7 +107,6 @@ export default function WebLoginButton({ providerId, onConnected, size = "sm" })
           setPhase((prev) => (prev === "opening" ? "waiting" : prev));
         }
       } catch {
-        // transient network hiccup — keep polling
       }
     }, 2000);
   }, [providerId, onConnected, stopPolling]);

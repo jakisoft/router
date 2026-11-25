@@ -17,36 +17,36 @@ export default function Card({
   const paddings = {
     none: "",
     xs: "p-3",
-    sm: "p-4",
-    md: "p-6",
-    lg: "p-8",
+    sm: "p-3.5 sm:p-4",
+    md: "p-4 sm:p-5",
+    lg: "p-5 sm:p-6",
   };
 
   return (
     <div
       className={cn(
-        "bg-surface border border-border-subtle",
-        elev ? "rounded-[14px] shadow-[var(--shadow-elev)]" : "rounded-[14px] shadow-[var(--shadow-soft)]",
-        hover && "hover:shadow-[var(--shadow-warm)] hover:border-brand-500/30 transition-all cursor-pointer",
+        "bg-surface border border-border/70 rounded-2xl",
+        elev ? "shadow-[var(--shadow-elev)]" : "shadow-2xs",
+        hover && "hover:shadow-[var(--shadow-warm)] hover:border-primary/40 transition-all cursor-pointer",
         paddings[padding],
         className
       )}
       {...props}
     >
       {(title || action) && (
-        <div className="flex items-center justify-between gap-2 flex-wrap mb-4">
+        <div className="flex items-center justify-between gap-3 flex-wrap mb-4 pb-3 border-b border-border/60">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             {icon && (
-              <div className="p-2 rounded-[10px] bg-bg text-text-muted shrink-0">
-                <span className="material-symbols-outlined text-[20px]">{icon}</span>
+              <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[18px]">{icon}</span>
               </div>
             )}
             <div className="min-w-0 flex-1">
               {title && (
-                <h3 className="text-text-main font-semibold break-words">{title}</h3>
+                <h3 className="text-sm font-semibold text-text-main uppercase tracking-wide break-words">{title}</h3>
               )}
               {subtitle && (
-                <p className="text-sm text-text-muted break-words">{subtitle}</p>
+                <p className="text-xs text-text-muted break-words mt-0.5">{subtitle}</p>
               )}
             </div>
           </div>
@@ -62,8 +62,8 @@ Card.Section = function CardSection({ children, className, ...props }) {
   return (
     <div
       className={cn(
-        "p-4 rounded-[10px]",
-        "bg-bg border border-border-subtle",
+        "p-3.5 sm:p-4 rounded-xl",
+        "bg-bg/60 border border-border/60",
         className
       )}
       {...props}
@@ -78,8 +78,8 @@ Card.Row = function CardRow({ children, className, ...props }) {
     <div
       className={cn(
         "p-3 -mx-3 px-3 transition-colors",
-        "border-b border-border-subtle last:border-b-0",
-        "hover:bg-surface-2/50",
+        "border-b border-border/50 last:border-b-0",
+        "hover:bg-surface-2/40",
         className
       )}
       {...props}
@@ -98,16 +98,16 @@ Card.ListItem = function CardListItem({
   return (
     <div
       className={cn(
-        "group flex items-center justify-between p-3 -mx-3 px-3",
-        "border-b border-border-subtle last:border-b-0",
-        "hover:bg-surface-2/50 transition-colors",
+        "group flex items-center justify-between gap-3 p-3 -mx-3 px-3",
+        "border-b border-border/50 last:border-b-0",
+        "hover:bg-surface-2/40 transition-colors",
         className
       )}
       {...props}
     >
       <div className="flex-1 min-w-0">{children}</div>
       {actions && (
-        <div className="flex items-center gap-1 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+        <div className="flex items-center gap-1.5 shrink-0">
           {actions}
         </div>
       )}

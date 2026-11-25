@@ -50,11 +50,11 @@ const REASON_LABELS = {
 
 function SummaryCard({ label, value, sub, tone }) {
   return (
-    <Card className="p-4">
-      <p className="text-xs text-text-muted uppercase tracking-wide">{label}</p>
-      <p className={`text-xl font-semibold mt-1 ${tone || ""}`}>{value}</p>
-      {sub && <p className="text-xs text-text-muted mt-0.5">{sub}</p>}
-    </Card>
+    <div className="min-w-0 rounded-2xl border border-border/70 bg-surface p-3.5 sm:p-4 flex flex-col justify-between shadow-2xs">
+      <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">{label}</p>
+      <p className={`text-xl font-bold tracking-tight mt-2 ${tone || "text-text-main"}`}>{value}</p>
+      {sub && <p className="text-[10px] text-text-muted mt-0.5">{sub}</p>}
+    </div>
   );
 }
 
@@ -80,7 +80,6 @@ export default function PxpipeClient() {
       const healthRes = await fetch("/api/pxpipe/health", { method: "POST" });
       setHealth(await healthRes.json());
     } catch {
-      /* sections render placeholders */
     } finally {
       setLoading(false);
     }
@@ -102,21 +101,25 @@ export default function PxpipeClient() {
           : "Stopped";
 
   return (
-    <div className="space-y-6 min-w-0">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <h2 className="text-lg font-semibold flex items-center gap-2">
-          <span className="material-symbols-outlined text-primary">image</span>
-          PXPIPE Dashboard
-        </h2>
-        <div className="flex items-center gap-2">
-          <a href="/dashboard/token-saver" className="text-xs text-primary underline hover:opacity-80">
-            Token Saver settings
-          </a>
-          <Button size="sm" variant="ghost" onClick={refresh} disabled={loading}>
-            {loading ? "Refreshing…" : "Refresh"}
-          </Button>
+    <div className="flex flex-col gap-5 min-w-0">
+      <Card padding="sm">
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]">image</span>
+            </div>
+            <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">PXPIPE Dashboard</h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <a href="/dashboard/token-saver" className="text-xs text-primary hover:underline font-medium">
+              Token Saver settings
+            </a>
+            <Button size="sm" variant="secondary" onClick={refresh} disabled={loading}>
+              {loading ? "Refreshing…" : "Refresh"}
+            </Button>
+          </div>
         </div>
-      </div>
+      </Card>
 
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         <SummaryCard

@@ -10,46 +10,39 @@ import { getProviderAlias } from "@/shared/constants/providers";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { CheckCircle2, XCircle, Bot, FlaskConical, Check, Copy, X, Plus } from "lucide-react";
 
-// ── ModelRow ───────────────────────────────────────────────────
 export function ModelRow({ model, fullModel, copied, onCopy, testStatus, isCustom, isFree, onDeleteAlias, onTest, isTesting }) {
   const borderColor = testStatus === "ok" ? "border-green-500/40" : testStatus === "error" ? "border-red-500/40" : "border-border";
   const iconColor = testStatus === "ok" ? "#22c55e" : testStatus === "error" ? "#ef4444" : undefined;
 
   return (
-    <div className={`group w-full sm:w-auto max-w-full min-w-0 px-3 py-2 rounded-lg border ${borderColor} hover:bg-sidebar/50 transition-colors`}>
-      <div className="flex items-center gap-2 min-w-0">
+    <div className={`group flex h-full min-w-0 flex-col justify-between gap-2.5 rounded-xl border px-3 py-2.5 transition-colors ${testStatus === "ok" ? "border-emerald-500/40 bg-emerald-500/[0.04]" : testStatus === "error" ? "border-red-500/40 bg-red-500/[0.04]" : "border-border/70 bg-bg/60 hover:border-border"}`}>
+      <div className="flex items-start gap-2 min-w-0">
         {testStatus === "ok" ? (
-          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
         ) : testStatus === "error" ? (
-          <XCircle className="w-4 h-4 text-red-500 shrink-0" />
+          <XCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
         ) : (
-          <Bot className="w-4 h-4 text-text-muted shrink-0" />
+          <Bot className="w-4 h-4 text-text-muted shrink-0 mt-0.5" />
         )}
         <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-          <code className="text-xs text-text-muted font-mono bg-sidebar px-1.5 py-0.5 rounded max-w-full break-all sm:truncate">{fullModel}</code>
-          {model.name && <span className="text-[9px] text-text-muted/70 italic pl-1 truncate">{model.name}</span>}
+          <code className="text-xs text-text-main font-mono bg-surface-2/80 border border-border/50 px-2 py-0.5 rounded-lg truncate" title={fullModel}>{fullModel}</code>
+          {model.name && <span className="text-[11px] text-text-muted pl-0.5 truncate">{model.name}</span>}
         </div>
+      </div>
+      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-border/40">
+        {isFree && <span className="mr-auto text-[10px] font-bold text-emerald-500 bg-emerald-500/10 px-1.5 py-0.5 rounded">FREE</span>}
         {onTest && (
-          <div className="relative group/btn shrink-0">
-            <button onClick={onTest} disabled={isTesting} className={`p-1 hover:bg-sidebar rounded text-text-muted hover:text-primary transition-opacity ${isTesting ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100"}`}>
-              <FlaskConical className={`w-3.5 h-3.5 ${isTesting ? "animate-spin" : ""}`} />
-            </button>
-            <span className="hidden sm:block pointer-events-none absolute z-10 mt-1 top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
-              {isTesting ? "Testing..." : "Test"}
-            </span>
-          </div>
-        )}
-        <div className="relative group/btn shrink-0">
-          <button onClick={() => onCopy(fullModel, `model-${model.id}`)} className="p-1 hover:bg-sidebar rounded text-text-muted hover:text-primary">
-            {copied === `model-${model.id}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+          <button onClick={onTest} disabled={isTesting} className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50">
+            <FlaskConical className={`w-3.5 h-3.5 ${isTesting ? "animate-spin" : ""}`} />
+            <span>{isTesting ? "Testing..." : "Test"}</span>
           </button>
-          <span className="hidden sm:block pointer-events-none absolute z-10 mt-1 top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
-            {copied === `model-${model.id}` ? "Copied!" : "Copy"}
-          </span>
-        </div>
-        {isFree && <span className="text-[10px] font-bold text-green-500 bg-green-500/10 px-1.5 py-0.5 rounded shrink-0">FREE</span>}
+        )}
+        <button onClick={() => onCopy(fullModel, `model-${model.id}`)} className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer">
+          {copied === `model-${model.id}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+          <span>{copied === `model-${model.id}` ? "Copied" : "Copy"}</span>
+        </button>
         {isCustom && (
-          <button onClick={onDeleteAlias} className="p-1 hover:bg-red-500/10 rounded text-text-muted hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0" title="Remove custom model">
+          <button onClick={onDeleteAlias} className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-colors cursor-pointer" title="Remove custom model">
             <X className="w-3.5 h-3.5" />
           </button>
         )}
@@ -71,7 +64,6 @@ ModelRow.propTypes = {
   isTesting: PropTypes.bool,
 };
 
-// ── AddCustomModelModal ────────────────────────────────────────
 function AddCustomModelModal({ isOpen, onSave, onClose }) {
   const [modelId, setModelId] = useState("");
 
@@ -110,9 +102,6 @@ AddCustomModelModal.propTypes = {
   onClose: PropTypes.func.isRequired,
 };
 
-// ── ModelsCard ─────────────────────────────────────────────────
-// Self-contained card: shows models for a provider, filtered by optional `kindFilter`.
-// kindFilter: if provided, only shows models with matching type/kinds field.
 export default function ModelsCard({ providerId, kindFilter, providerAliasOverride }) {
   const { copied, copy } = useCopyToClipboard();
   const [modelAliases, setModelAliases] = useState({});
@@ -202,7 +191,6 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
     } finally { setTestingModelId(null); }
   };
 
-  // Built-in models — filter by kindFilter if provided
   const allBuiltIn = getModelsByProviderId(providerId);
   const builtInModels = kindFilter
     ? allBuiltIn.filter((m) => {
@@ -211,7 +199,6 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
       })
     : allBuiltIn;
 
-  // Custom models for this provider + kind, dedupe vs built-in
   const myCustomModels = customModels.filter(
     (m) => m.providerAlias === providerAlias
       && getModelKind(m, "llm") === effectiveType
@@ -223,12 +210,12 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
   return (
     <>
       <Card>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">Models{kindFilter ? ` — ${kindFilter.toUpperCase()}` : ""}</h2>
+        <div className="flex items-center justify-between mb-4 pb-3 border-b border-border/60">
+          <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Models{kindFilter ? ` — ${kindFilter.toUpperCase()}` : ""}</h2>
         </div>
         {testError && <p className="text-xs text-red-500 mb-3 break-words">{testError}</p>}
 
-        <div className="flex flex-wrap gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
           {displayModels.map((model) => {
             const fullModel = `${providerAlias}/${model.id}`;
             const existingAlias = Object.entries(modelAliases).find(([, m]) => m === fullModel)?.[0];
@@ -290,6 +277,6 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
 
 ModelsCard.propTypes = {
   providerId: PropTypes.string.isRequired,
-  kindFilter: PropTypes.string, // e.g. "tts", "embedding" — filters models shown
-  providerAliasOverride: PropTypes.string, // override alias (e.g. for custom-embedding nodes using prefix)
+  kindFilter: PropTypes.string,
+  providerAliasOverride: PropTypes.string,
 };

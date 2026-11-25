@@ -2,7 +2,6 @@
 
 import { cn } from "@/shared/utils/cn";
 
-// Spinner loading
 export function Spinner({ size = "md", className }) {
   const sizes = {
     sm: "size-4",
@@ -24,7 +23,6 @@ export function Spinner({ size = "md", className }) {
   );
 }
 
-// Full page loading
 export function PageLoading({ message = "Loading..." }) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-bg">
@@ -34,7 +32,6 @@ export function PageLoading({ message = "Loading..." }) {
   );
 }
 
-// Skeleton loading
 export function Skeleton({ className, ...props }) {
   return (
     <div
@@ -47,16 +44,15 @@ export function Skeleton({ className, ...props }) {
   );
 }
 
-// Card skeleton
 export function CardSkeleton() {
   return (
-    <div className="p-6 rounded-[14px] border border-border-subtle bg-surface shadow-[var(--shadow-soft)]">
+    <div className="p-5 rounded-2xl border border-border/70 bg-surface shadow-2xs">
       <div className="flex items-center justify-between mb-4">
-        <Skeleton className="h-4 w-24" />
-        <Skeleton className="size-10 rounded-[10px]" />
+        <Skeleton className="h-4 w-28" />
+        <Skeleton className="size-8 rounded-xl" />
       </div>
-      <Skeleton className="h-8 w-16 mb-2" />
-      <Skeleton className="h-3 w-20" />
+      <Skeleton className="h-8 w-20 mb-2" />
+      <Skeleton className="h-3 w-24" />
     </div>
   );
 }

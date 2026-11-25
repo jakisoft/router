@@ -7,6 +7,7 @@ import UsageStats from "@/shared/components/UsageStats";
 import RequestDetailsTab from "./components/RequestDetailsTab";
 
 const PERIODS = [
+  { value: "live", label: "Live" },
   { value: "today", label: "Today" },
   { value: "24h", label: "24h" },
   { value: "7d", label: "7D" },
@@ -43,7 +44,6 @@ function UsageContent() {
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      {/* Tabs + period selector on same row */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <SegmentedControl
           options={[

@@ -5,7 +5,6 @@ import { AI_MODELS } from "@/shared/constants/config";
 import { getProviderAlias, ALIAS_TO_ID } from "@/shared/constants/providers";
 import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
 
-// GET /api/models - Get models with aliases
 export async function GET() {
   try {
     const modelAliases = await getModelAliases();
@@ -37,15 +36,6 @@ export async function GET() {
         };
       });
 
-    // Custom models ride along; their stored caps override the name heuristic.
-    // A custom row whose provider alias routes to an already-listed model is a
-    // pure shadow: the real entry wins (and is listed first), but this row would
-    // land later with the same routedModel key and the client's last-write-wins
-    // map then serves its thinner caps (a pre-registry "add custom model" row
-    // stores {vision, reasoning} only — no contextWindow). Drop the shadow and
-    // resolve the survivors' provider id, not the UI alias: the capability
-    // tables are keyed by provider id, and an alias like `ocg` misses the
-    // provider-scoped entries and falls back to the generic patterns.
     const seenFull = new Set(models.map((m) => m.fullModel));
     const seenRouted = new Set(models.map((m) => m.routedModel));
     const customModels = (await getCustomModels()).filter((m) => {
@@ -82,7 +72,6 @@ export async function GET() {
   }
 }
 
-// PUT /api/models - Update model alias
 export async function PUT(request) {
   try {
     const body = await request.json();
@@ -94,7 +83,6 @@ export async function PUT(request) {
 
     const modelAliases = await getModelAliases();
 
-    // Check if alias already exists for different model
     const existingModel = Object.entries(modelAliases).find(
       ([key, val]) => val === alias && key !== model
     );
@@ -103,7 +91,6 @@ export async function PUT(request) {
       return NextResponse.json({ error: "Alias already in use" }, { status: 400 });
     }
 
-    // Update alias
     await setModelAlias(model, alias);
 
     return NextResponse.json({ success: true, model, alias });

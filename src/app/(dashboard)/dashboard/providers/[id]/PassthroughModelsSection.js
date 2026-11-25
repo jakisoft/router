@@ -19,60 +19,53 @@ function PassthroughModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias
     : undefined;
 
   return (
-    <div className={`flex items-center gap-3 p-3 rounded-lg border ${borderColor} hover:bg-sidebar/50 min-w-0`}>
-      <span
-        className="material-symbols-outlined text-base text-text-muted shrink-0"
-        style={iconColor ? { color: iconColor } : undefined}
-      >
-        {testStatus === "ok" ? "check_circle" : testStatus === "error" ? "cancel" : "smart_toy"}
-      </span>
-
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium truncate">{modelId}</p>
-
-        <div className="flex items-center flex-wrap gap-1.5 mt-1 min-w-0">
-          <code className="text-xs text-text-muted font-mono bg-sidebar px-1.5 py-0.5 rounded max-w-full break-all">{fullModel}</code>
-          <div className="flex items-center gap-1 shrink-0">
-            <div className="relative group/btn">
-              <button
-                onClick={() => onCopy(fullModel, `model-${modelId}`)}
-                className="p-0.5 hover:bg-sidebar rounded text-text-muted hover:text-primary"
-              >
-                <span className="material-symbols-outlined text-sm">
-                  {copied === `model-${modelId}` ? "check" : "content_copy"}
-                </span>
-              </button>
-              <span className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
-                {copied === `model-${modelId}` ? "Copied!" : "Copy"}
-              </span>
-            </div>
-            {onTest && (
-              <div className="relative group/btn">
-                <button
-                  onClick={onTest}
-                  disabled={isTesting}
-                  className="p-0.5 hover:bg-sidebar rounded text-text-muted hover:text-primary transition-colors"
-                >
-                  <span className="material-symbols-outlined text-sm" style={isTesting ? { animation: "spin 1s linear infinite" } : undefined}>
-                    {isTesting ? "progress_activity" : "science"}
-                  </span>
-                </button>
-                <span className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
-                  {isTesting ? "Testing..." : "Test"}
-                </span>
-              </div>
-            )}
-          </div>
+    <div className={`flex flex-col justify-between gap-2.5 p-3 rounded-xl border ${testStatus === "ok" ? "border-emerald-500/40 bg-emerald-500/[0.04]" : testStatus === "error" ? "border-red-500/40 bg-red-500/[0.04]" : "border-border/70 bg-bg/60 hover:border-border"} transition-colors min-w-0`}>
+      <div className="flex items-start gap-2.5 min-w-0">
+        <span
+          className="material-symbols-outlined text-[18px] text-text-muted shrink-0 mt-0.5"
+          style={iconColor ? { color: iconColor } : undefined}
+        >
+          {testStatus === "ok" ? "check_circle" : testStatus === "error" ? "cancel" : "smart_toy"}
+        </span>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-semibold text-text-main truncate">{modelId}</p>
+          <code className="mt-1 block truncate text-[11px] text-text-muted font-mono bg-surface-2/80 border border-border/50 px-2 py-0.5 rounded-lg" title={fullModel}>
+            {fullModel}
+          </code>
         </div>
       </div>
-
-      <button
-        onClick={onDeleteAlias}
-        className="p-1.5 hover:bg-red-500/10 rounded-lg text-red-500 shrink-0 transition-colors cursor-pointer"
-        title="Remove model"
-      >
-        <span className="material-symbols-outlined text-sm">delete</span>
-      </button>
+      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-border/40">
+        {onTest && (
+          <button
+            onClick={onTest}
+            disabled={isTesting}
+            className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50"
+            title="Test model"
+          >
+            <span className="material-symbols-outlined text-[14px]" style={isTesting ? { animation: "spin 1s linear infinite" } : undefined}>
+              {isTesting ? "progress_activity" : "science"}
+            </span>
+            <span>{isTesting ? "Testing..." : "Test"}</span>
+          </button>
+        )}
+        <button
+          onClick={() => onCopy(fullModel, `model-${modelId}`)}
+          className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer"
+          title="Copy model ID"
+        >
+          <span className="material-symbols-outlined text-[14px]">
+            {copied === `model-${modelId}` ? "check" : "content_copy"}
+          </span>
+          <span>{copied === `model-${modelId}` ? "Copied" : "Copy"}</span>
+        </button>
+        <button
+          onClick={onDeleteAlias}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-colors cursor-pointer"
+          title="Remove model"
+        >
+          <span className="material-symbols-outlined text-[14px]">delete</span>
+        </button>
+      </div>
     </div>
   );
 }
@@ -143,9 +136,8 @@ export default function PassthroughModelsSection({ providerAlias, modelAliases, 
         </Button>
       </div>
 
-      {/* Models list */}
       {allModels.length > 0 && (
-        <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
           {allModels.map(({ id, fullModel, alias, source }) => (
             <PassthroughModelRow
               key={`${source}-${fullModel}`}

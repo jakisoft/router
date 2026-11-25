@@ -5,9 +5,6 @@ import { formatResetTime, getRemainingPercentage } from "./utils";
 
 const PAGE_SIZE = 10;
 
-/**
- * Format reset time display (Today, 12:00 PM)
- */
 function formatResetTimeDisplay(resetTime) {
   if (!resetTime) return null;
 
@@ -39,9 +36,6 @@ function formatResetTimeDisplay(resetTime) {
   }
 }
 
-/**
- * Get color classes based on remaining percentage
- */
 function getColorClasses(remainingPercentage) {
   if (remainingPercentage > 70) {
     return {
@@ -81,9 +75,6 @@ function sortQuotas(quotas, sortMode) {
   return quotas;
 }
 
-/**
- * Quota Table Component - Table-based display for quota data
- */
 export default function QuotaTable({
   quotas = [],
   compact = false,
@@ -155,13 +146,7 @@ export default function QuotaTable({
           const colors = isCreditBalance
             ? { text: "text-blue-600 dark:text-blue-400", bg: "bg-blue-500", bgLight: "bg-blue-500/10", emoji: "💰" }
             : getColorClasses(quota.colorPercentage ?? quota.remaining);
-          // Qoder flags open-ended plans with `neverExpires` (its API reports a
-          // year-9999 sentinel). Return "-"/"Never expires" rather than an empty
-          // countdown: the render below branches on `countdown !== "-"`, so an
-          // empty string would fall through to the "in " label.
           const countdown = quota.neverExpires ? "-" : formatResetTime(quota.resetAt);
-          // Providers that expose a detail page but no per-bucket reset date
-          // (Qoder add-on grants) get a pointer to it instead of a bare "N/A".
           const seeDetails = !quota.neverExpires && !quota.resetAt && Boolean(quota.detailUrl);
           const resetDisplay = quota.emptyMessage
             ? quota.emptyMessage
@@ -171,14 +156,9 @@ export default function QuotaTable({
               ? "See details"
               : formatResetTimeDisplay(quota.resetAt);
           const resetSecondaryText = seeDetails && quota.detailUrl ? quota.detailUrl : resetDisplay;
-          // recurring defaults true: a missing flag means the quota
-          // refreshes at resetAt. Bonus/one-shot packs set recurring:false
-          // and their resetAt is a hard expiry, so word it as "expires".
           const recurring = quota.recurring !== false;
           const countdownLabel = recurring ? `in ${countdown}` : `expires in ${countdown}`;
 
-          // "See details" rows are a link to the provider's own usage page —
-          // used where the API exposes no per-bucket date (Qoder add-on grants).
           const renderResetCell = (className) =>
             seeDetails ? (
               <a
@@ -201,7 +181,6 @@ export default function QuotaTable({
               key={`${quota.name}-${quota.index}`}
               className={`flex items-center gap-2 border-b border-black/5 dark:border-white/5 hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-colors ${cellPad}`}
             >
-              {/* Name */}
               <div className="flex w-24 sm:w-36 min-w-0 items-center gap-1.5">
                 <span className="text-[10px] shrink-0">{colors.emoji}</span>
                 <span className={`${nameText} font-medium text-text-primary truncate`}>
@@ -209,7 +188,6 @@ export default function QuotaTable({
                 </span>
               </div>
 
-              {/* Progress + used/total */}
               <div className={`min-w-0 flex-1 ${compact ? "space-y-1" : "space-y-1.5"}`}>
                 {!isUnlimited && !isCreditBalance && (
                 <div className={`${compact ? "h-1" : "h-1.5"} rounded-full overflow-hidden border ${colors.bgLight} ${
@@ -247,7 +225,6 @@ export default function QuotaTable({
                 </div>
               </div>
 
-              {/* Reset time */}
               <div className="min-w-0 shrink">
                 {countdown !== "-" || resetDisplay ? (
                   compact ? (
@@ -276,7 +253,6 @@ export default function QuotaTable({
                 )}
               </div>
 
-              {/* Hide action */}
               {hasHideAction && (
                 <button
                   type="button"

@@ -4,81 +4,82 @@ import { CapacityBadges } from "@/shared/components";
 export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, isCustom, isFree, onDeleteAlias, onTest, isTesting, onDisable, caps, thinkingSuffix }) {
   const displayModel = thinkingSuffix ? `${fullModel}(${thinkingSuffix})` : fullModel;
   const borderColor = testStatus === "ok"
-    ? "border-green-500/40"
+    ? "border-emerald-500/40 bg-emerald-500/[0.04]"
     : testStatus === "error"
-    ? "border-red-500/40"
-    : "border-border";
+    ? "border-red-500/40 bg-red-500/[0.04]"
+    : "border-border/70 bg-bg/60 hover:border-border";
 
   const iconColor = testStatus === "ok"
-    ? "#22c55e"
+    ? "#10b981"
     : testStatus === "error"
     ? "#ef4444"
     : undefined;
 
   return (
-    <div className={`group w-full sm:w-auto min-w-0 max-w-full rounded-lg border px-3 py-2 ${borderColor} hover:bg-sidebar/50`}>
-      <div className="flex min-w-0 items-start gap-2 sm:items-center">
-        <span
-          className="material-symbols-outlined shrink-0 text-base mt-0.5 sm:mt-0"
-          style={iconColor ? { color: iconColor } : undefined}
-        >
-          {testStatus === "ok" ? "check_circle" : testStatus === "error" ? "cancel" : "smart_toy"}
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <code className="w-fit max-w-full break-all rounded bg-sidebar px-1.5 py-0.5 font-mono text-xs text-text-muted sm:max-w-[360px] sm:truncate">{displayModel}</code>
-          <span className="flex min-w-0 items-center text-[9px] gap-1 pl-1">
-            {model.name && <span className="break-all sm:truncate text-[9px] italic text-text-muted/70">{model.name}</span>}
-            <CapacityBadges caps={caps} colorOverride="text-text-muted/70" size={12} />
+    <div className={`group flex h-full min-w-0 flex-col justify-between gap-2.5 rounded-xl border p-3 transition-colors ${borderColor}`}>
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-start gap-2">
+          <span
+            className="material-symbols-outlined shrink-0 text-[18px] mt-0.5 text-text-muted"
+            style={iconColor ? { color: iconColor } : undefined}
+          >
+            {testStatus === "ok" ? "check_circle" : testStatus === "error" ? "cancel" : "smart_toy"}
           </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-          {onTest && (
-            <div className="relative shrink-0 group/btn">
-              <button
-                onClick={onTest}
-                disabled={isTesting}
-                className={`rounded p-0.5 text-text-muted transition-opacity hover:bg-sidebar hover:text-primary ${isTesting ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100"}`}
-              >
-                <span className="material-symbols-outlined text-sm" style={isTesting ? { animation: "spin 1s linear infinite" } : undefined}>
-                  {isTesting ? "progress_activity" : "science"}
-                </span>
-              </button>
-              <span className="hidden sm:block z-10 pointer-events-none absolute mt-1 top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
-                {isTesting ? "Testing..." : "Test"}
-              </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <code className="w-full truncate rounded-lg bg-surface-2/80 border border-border/50 px-2 py-1 font-mono text-xs text-text-main" title={displayModel}>
+              {displayModel}
+            </code>
+            <div className="flex min-w-0 items-center justify-between gap-1.5 px-0.5">
+              {model.name ? (
+                <span className="truncate text-[11px] text-text-muted" title={model.name}>{model.name}</span>
+              ) : <span />}
+              <CapacityBadges caps={caps} colorOverride="text-text-muted/70" size={12} />
             </div>
-          )}
-          <div className="relative shrink-0 group/btn">
-            <button
-              onClick={() => onCopy(displayModel, `model-${model.id}`)}
-              className="rounded p-0.5 text-text-muted hover:bg-sidebar hover:text-primary"
-            >
-              <span className="material-symbols-outlined text-sm">
-                {copied === `model-${model.id}` ? "check" : "content_copy"}
-              </span>
-            </button>
-            <span className="hidden sm:block z-10 pointer-events-none absolute mt-1 top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
-              {copied === `model-${model.id}` ? "Copied!" : "Copy"}
-            </span>
           </div>
-          {isCustom ? (
-            <button
-              onClick={onDeleteAlias}
-              className="rounded p-0.5 text-text-muted opacity-100 transition-opacity hover:bg-red-500/10 hover:text-red-500 sm:opacity-0 sm:group-hover:opacity-100"
-              title="Remove custom model"
-            >
-              <span className="material-symbols-outlined text-sm">close</span>
-            </button>
-          ) : onDisable ? (
-            <button
-              onClick={onDisable}
-              className="rounded p-0.5 text-text-muted opacity-100 transition-opacity hover:bg-red-500/10 hover:text-red-500 sm:opacity-0 sm:group-hover:opacity-100"
-              title="Disable this model"
-            >
-              <span className="material-symbols-outlined text-sm">close</span>
-            </button>
-          ) : null}
         </div>
+      </div>
+
+      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-border/40">
+        {onTest && (
+          <button
+            onClick={onTest}
+            disabled={isTesting}
+            className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50"
+            title="Test model"
+          >
+            <span className="material-symbols-outlined text-[14px]" style={isTesting ? { animation: "spin 1s linear infinite" } : undefined}>
+              {isTesting ? "progress_activity" : "science"}
+            </span>
+            <span>{isTesting ? "Testing..." : "Test"}</span>
+          </button>
+        )}
+        <button
+          onClick={() => onCopy(displayModel, `model-${model.id}`)}
+          className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer"
+          title="Copy model ID"
+        >
+          <span className="material-symbols-outlined text-[14px]">
+            {copied === `model-${model.id}` ? "check" : "content_copy"}
+          </span>
+          <span>{copied === `model-${model.id}` ? "Copied" : "Copy"}</span>
+        </button>
+        {isCustom ? (
+          <button
+            onClick={onDeleteAlias}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-colors cursor-pointer"
+            title="Remove custom model"
+          >
+            <span className="material-symbols-outlined text-[14px]">close</span>
+          </button>
+        ) : onDisable ? (
+          <button
+            onClick={onDisable}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border/70 bg-surface text-text-muted hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-500 transition-colors cursor-pointer"
+            title="Disable this model"
+          >
+            <span className="material-symbols-outlined text-[14px]">close</span>
+          </button>
+        ) : null}
       </div>
     </div>
   );

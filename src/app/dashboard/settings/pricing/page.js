@@ -34,7 +34,6 @@ export default function PricingSettingsPage() {
     loadPricing();
   };
 
-  // Count total models with pricing
   const getModelCount = () => {
     if (!currentPricing) return 0;
     let count = 0;
@@ -44,59 +43,57 @@ export default function PricingSettingsPage() {
     return count;
   };
 
-  // Get providers list
   const getProviders = () => {
     if (!currentPricing) return [];
     return Object.keys(currentPricing).sort();
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Pricing Settings</h1>
-          <p className="text-text-muted mt-1">
-            Configure pricing rates for cost tracking and calculations
-          </p>
+    <div className="max-w-7xl mx-auto p-6 space-y-5">
+      <Card padding="sm">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h1 className="text-lg font-semibold text-text-main uppercase tracking-wide">Pricing Settings</h1>
+            <p className="text-xs text-text-muted mt-0.5">
+              Configure pricing rates for cost tracking and calculations
+            </p>
+          </div>
+          <button
+            onClick={() => setShowModal(true)}
+            className="h-9 px-4 bg-primary text-white text-xs font-semibold rounded-xl hover:bg-primary/90 transition-colors cursor-pointer"
+          >
+            Edit Pricing
+          </button>
         </div>
-        <button
-          onClick={() => setShowModal(true)}
-          className="px-4 py-2 bg-primary text-white rounded hover:bg-primary/90 transition-colors"
-        >
-          Edit Pricing
-        </button>
-      </div>
+      </Card>
 
-      {/* Quick Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="p-4">
-          <div className="text-text-muted text-sm uppercase font-semibold">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="rounded-2xl border border-border/70 bg-surface p-4 shadow-2xs">
+          <div className="text-text-muted text-[11px] uppercase tracking-wider font-semibold">
             Total Models
           </div>
-          <div className="text-2xl font-bold mt-1">
+          <div className="text-2xl font-bold mt-1.5 text-text-main">
             {loading ? "..." : getModelCount()}
           </div>
-        </Card>
-        <Card className="p-4">
-          <div className="text-text-muted text-sm uppercase font-semibold">
+        </div>
+        <div className="rounded-2xl border border-border/70 bg-surface p-4 shadow-2xs">
+          <div className="text-text-muted text-[11px] uppercase tracking-wider font-semibold">
             Providers
           </div>
-          <div className="text-2xl font-bold mt-1">
+          <div className="text-2xl font-bold mt-1.5 text-text-main">
             {loading ? "..." : getProviders().length}
           </div>
-        </Card>
-        <Card className="p-4">
-          <div className="text-text-muted text-sm uppercase font-semibold">
+        </div>
+        <div className="rounded-2xl border border-border/70 bg-surface p-4 shadow-2xs">
+          <div className="text-text-muted text-[11px] uppercase tracking-wider font-semibold">
             Status
           </div>
-          <div className="text-2xl font-bold mt-1 text-success">
+          <div className="text-2xl font-bold mt-1.5 text-emerald-500">
             {loading ? "..." : "Active"}
           </div>
-        </Card>
+        </div>
       </div>
 
-      {/* Info Section */}
       <Card className="p-6">
         <h2 className="text-xl font-semibold mb-4">How Pricing Works</h2>
         <div className="space-y-3 text-sm text-text-muted">
@@ -125,7 +122,6 @@ export default function PricingSettingsPage() {
         </div>
       </Card>
 
-      {/* Current Pricing Preview */}
       <Card className="p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-semibold">Current Pricing Overview</h2>
@@ -160,7 +156,6 @@ export default function PricingSettingsPage() {
         )}
       </Card>
 
-      {/* Pricing Modal */}
       {showModal && (
         <PricingModal
           isOpen={showModal}

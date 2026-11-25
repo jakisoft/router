@@ -41,19 +41,19 @@ export default function ProviderBarChart({ byProvider }) {
   const label = viewMode === "tokens" ? "Tokens" : "Requests";
 
   return (
-    <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-text-muted uppercase tracking-wide">By Provider</span>
-        <div className="grid grid-cols-2 items-center gap-1 rounded-lg border border-border bg-bg-subtle p-1">
+    <Card className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
+        <span className="text-xs font-semibold text-text-main uppercase tracking-wider">By Provider</span>
+        <div className="grid grid-cols-2 items-center gap-1 rounded-xl border border-border/70 bg-surface-2 p-1">
           <button
             onClick={() => setViewMode("tokens")}
-            className={`px-2.5 py-0.5 rounded-md text-xs font-medium transition-colors ${viewMode === "tokens" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-bg-hover"}`}
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${viewMode === "tokens" ? "bg-surface text-text-main font-semibold shadow-xs" : "text-text-muted hover:text-text-main"}`}
           >
             Tokens
           </button>
           <button
             onClick={() => setViewMode("requests")}
-            className={`px-2.5 py-0.5 rounded-md text-xs font-medium transition-colors ${viewMode === "requests" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-bg-hover"}`}
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${viewMode === "requests" ? "bg-surface text-text-main font-semibold shadow-xs" : "text-text-muted hover:text-text-main"}`}
           >
             Requests
           </button>
@@ -61,11 +61,11 @@ export default function ProviderBarChart({ byProvider }) {
       </div>
 
       {!chartData.length ? (
-        <div className="h-44 flex items-center justify-center text-text-muted text-sm">No provider usage yet</div>
+        <div className="h-48 flex items-center justify-center text-text-muted text-sm">No provider usage yet</div>
       ) : (
-        <ResponsiveContainer width="100%" height={180}>
-          <BarChart data={chartData} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
-            <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.1} vertical={false} />
+        <ResponsiveContainer width="100%" height={200}>
+          <BarChart data={chartData} margin={{ top: 6, right: 12, left: 0, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.12} vertical={false} />
             <XAxis
               dataKey="name"
               tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.6 }}
@@ -75,24 +75,25 @@ export default function ProviderBarChart({ byProvider }) {
               tickFormatter={(v) => v.length > 10 ? v.slice(0, 10) + "…" : v}
             />
             <YAxis
-              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.5 }}
+              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.55 }}
               tickLine={false}
               axisLine={false}
               tickFormatter={fmt}
-              width={44}
+              width={46}
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: "var(--color-bg)",
+                backgroundColor: "var(--color-surface)",
                 border: "1px solid var(--color-border)",
-                borderRadius: "8px",
+                borderRadius: "12px",
                 fontSize: "12px",
+                boxShadow: "0 8px 24px rgba(0,0,0,0.15)",
               }}
               formatter={(value) => [fmt(value), label]}
             />
-            <Bar dataKey={viewMode} radius={[4, 4, 0, 0]}>
+            <Bar dataKey={viewMode} radius={[6, 6, 0, 0]} isAnimationActive animationDuration={450}>
               {chartData.map((_, i) => (
-                <Cell key={i} fill={COLORS[i % COLORS.length]} fillOpacity={0.85} />
+                <Cell key={i} fill={COLORS[i % COLORS.length]} fillOpacity={0.88} />
               ))}
             </Bar>
           </BarChart>

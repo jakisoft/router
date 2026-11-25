@@ -197,6 +197,7 @@ const TABLE_OPTIONS = [
 ];
 
 const PERIODS = [
+  { value: "live", label: "Live" },
   { value: "today", label: "Today" },
   { value: "24h", label: "24h" },
   { value: "7d", label: "7D" },
@@ -219,6 +220,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   const [viewMode, setViewMode] = useState("costs");
   const [providers, setProviders] = useState([]);
   const [periodLocal, setPeriodLocal] = useState("today");
+  const [liveTick, setLiveTick] = useState(0);
   const isInitialLoad = useRef(true);
   const hasLoadedStats = useRef(false);
   const period = periodProp ?? periodLocal;
@@ -263,13 +265,14 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       }
     }
 
-    fetch(`/api/usage/stats?period=${period}`)
+    fetch(`/api/usage/stats?period=${period}`, { cache: "no-store" })
       .then((r) => r.ok ? r.json() : null)
       .then((data) => {
         if (data) {
           hasLoadedStats.current = true;
           isInitialLoad.current = false;
           setStats((prev) => ({ ...prev, ...data }));
+          setLiveTick((t) => t + 1);
         }
       })
       .catch(() => {})
@@ -307,6 +310,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
             pending: data.pending,
           };
         });
+        setLiveTick((t) => t + 1);
         if (hasLoadedStats.current) setLoading(false);
       } catch (err) {
         console.error("SSE parse error:", err);
@@ -507,7 +511,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         </div>
       )}
 
-      {loading ? spinner : <UsageChart period={period} />}
+      {loading ? spinner : <UsageChart period={period} refreshKey={liveTick} />}
 
       {!loading && (stats.byProvider || stats.byModel) && (
         <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">

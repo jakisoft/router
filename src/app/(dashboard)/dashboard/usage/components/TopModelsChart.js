@@ -44,19 +44,19 @@ export default function TopModelsChart({ byModel }) {
   const label = viewMode === "tokens" ? "Tokens" : "Requests";
 
   return (
-    <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-text-muted uppercase tracking-wide">Top Models</span>
-        <div className="grid grid-cols-2 items-center gap-1 rounded-lg border border-border bg-bg-subtle p-1">
+    <Card className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
+        <span className="text-xs font-semibold text-text-main uppercase tracking-wider">Top Models</span>
+        <div className="grid grid-cols-2 items-center gap-1 rounded-xl border border-border/70 bg-surface-2 p-1">
           <button
             onClick={() => setViewMode("tokens")}
-            className={`px-2.5 py-0.5 rounded-md text-xs font-medium transition-colors ${viewMode === "tokens" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-bg-hover"}`}
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${viewMode === "tokens" ? "bg-surface text-text-main font-semibold shadow-xs" : "text-text-muted hover:text-text-main"}`}
           >
             Tokens
           </button>
           <button
             onClick={() => setViewMode("requests")}
-            className={`px-2.5 py-0.5 rounded-md text-xs font-medium transition-colors ${viewMode === "requests" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-bg-hover"}`}
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${viewMode === "requests" ? "bg-surface text-text-main font-semibold shadow-xs" : "text-text-muted hover:text-text-main"}`}
           >
             Requests
           </button>
@@ -64,18 +64,18 @@ export default function TopModelsChart({ byModel }) {
       </div>
 
       {!chartData.length ? (
-        <div className="h-44 flex items-center justify-center text-text-muted text-sm">No model usage yet</div>
+        <div className="h-48 flex items-center justify-center text-text-muted text-sm">No model usage yet</div>
       ) : (
-        <ResponsiveContainer width="100%" height={180}>
+        <ResponsiveContainer width="100%" height={200}>
           <BarChart
             data={chartData}
             layout="vertical"
-            margin={{ top: 4, right: 40, left: 4, bottom: 4 }}
+            margin={{ top: 6, right: 28, left: 4, bottom: 4 }}
           >
-            <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.1} horizontal={false} />
+            <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.12} horizontal={false} />
             <XAxis
               type="number"
-              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.5 }}
+              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.55 }}
               tickLine={false}
               axisLine={false}
               tickFormatter={fmt}
@@ -86,20 +86,21 @@ export default function TopModelsChart({ byModel }) {
               tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.7 }}
               tickLine={false}
               axisLine={false}
-              width={90}
+              width={100}
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: "var(--color-bg)",
+                backgroundColor: "var(--color-surface)",
                 border: "1px solid var(--color-border)",
-                borderRadius: "8px",
+                borderRadius: "12px",
                 fontSize: "12px",
+                boxShadow: "0 8px 24px rgba(0,0,0,0.15)",
               }}
               formatter={(value) => [fmt(value), label]}
             />
-            <Bar dataKey={viewMode} radius={[0, 4, 4, 0]}>
+            <Bar dataKey={viewMode} radius={[0, 6, 6, 0]} isAnimationActive animationDuration={450}>
               {chartData.map((_, i) => (
-                <Cell key={i} fill={COLORS[i % COLORS.length]} fillOpacity={0.85} />
+                <Cell key={i} fill={COLORS[i % COLORS.length]} fillOpacity={0.88} />
               ))}
             </Bar>
           </BarChart>

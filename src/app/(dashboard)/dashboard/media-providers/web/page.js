@@ -38,27 +38,27 @@ function ProviderCard({ provider, kind, connections }) {
 
   return (
     <Link href={`/dashboard/media-providers/${kind}/${provider.id}`} className="group min-w-0 block">
-      <Card padding="xs" className={`h-full hover:bg-black/[0.01] dark:hover:bg-white/[0.01] transition-colors cursor-pointer ${allDisabled ? "opacity-50" : ""}`}>
+      <div className={`h-full rounded-2xl border border-border/70 bg-surface p-3.5 sm:p-4 shadow-2xs transition-all cursor-pointer hover:border-primary/50 hover:shadow-xs ${allDisabled ? "opacity-50" : ""}`}>
         <div className="flex min-w-0 items-center gap-3">
           <div
-            className="size-8 rounded-lg flex items-center justify-center shrink-0"
+            className="size-9 rounded-xl flex items-center justify-center shrink-0 border border-black/5 dark:border-white/5"
             style={{ backgroundColor: `${provider.color?.length > 7 ? provider.color : (provider.color ?? "#888") + "15"}` }}
           >
             <ProviderIcon
               src={`/providers/${provider.id}.png`}
               alt={provider.name}
-              size={30}
-              className="object-contain rounded-lg max-w-[30px] max-h-[30px]"
+              size={26}
+              className="object-contain rounded-lg max-w-[26px] max-h-[26px]"
               fallbackText={provider.textIcon || provider.id.slice(0, 2).toUpperCase()}
               fallbackColor={provider.color}
             />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="font-semibold text-sm truncate">{provider.name}</h3>
-            <div className="flex items-center gap-2 mt-0.5 flex-wrap">{renderStatus()}</div>
+            <h3 className="font-semibold text-sm text-text-main truncate group-hover:text-primary transition-colors">{provider.name}</h3>
+            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">{renderStatus()}</div>
           </div>
         </div>
-      </Card>
+      </div>
     </Link>
   );
 }
@@ -75,7 +75,6 @@ function ComboList({ combos }) {
             <div className="flex min-w-0 items-center gap-3">
               <span className="material-symbols-outlined shrink-0 text-primary text-[18px]">layers</span>
               <code className="text-sm font-mono font-medium flex-1 truncate">{combo.name}</code>
-              {/* Provider icons preview */}
               <div className="flex flex-wrap items-center gap-1 sm:shrink-0">
                 {combo.models.slice(0, 6).map((entry, i) => {
                   const pid = typeof entry === "string" ? entry.split("/")[0] : "";
@@ -119,14 +118,12 @@ function Section({ title, icon, kind, providers, connections, combos, onCreateCo
         <Button size="sm" icon="add" onClick={onCreateCombo} className="w-full sm:w-auto shrink-0">Create Combo</Button>
       </div>
 
-      {/* Combos — top */}
       {combos.length > 0 && (
         <div className="mb-4">
           <ComboList combos={combos} />
         </div>
       )}
 
-      {/* Providers grid — bottom */}
       {providers.length === 0 ? (
         <div className="text-center py-8 border border-dashed border-border rounded-xl text-text-muted text-sm">
           No providers.
@@ -155,10 +152,9 @@ export default function WebProvidersPage() {
       ]);
       if (connsRes.ok) setConnections((await connsRes.json()).connections || []);
       if (combosRes.ok) setCombos((await combosRes.json()).combos || []);
-    } catch { /* noop */ }
+    } catch {  }
   };
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { fetchAll(); }, []);
 
   const searchProviders = getProvidersByKind("webSearch");
@@ -167,7 +163,6 @@ export default function WebProvidersPage() {
   const fetchCombos = combos.filter((c) => c.kind === "webFetch");
 
   const handleCreateCombo = async (kind) => {
-    // Generate unique default name
     const base = kind === "webSearch" ? "search-combo" : "fetch-combo";
     let name = base;
     let i = 1;
@@ -195,7 +190,6 @@ export default function WebProvidersPage() {
         onCreateCombo={() => handleCreateCombo("webSearch")}
       />
 
-      {/* Divider between sections */}
       <div className="border-t border-border" />
 
       <Section

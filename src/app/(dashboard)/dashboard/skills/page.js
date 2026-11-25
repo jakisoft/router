@@ -29,10 +29,10 @@ function SkillRow({ skill }) {
   const url = getSkillRawUrl(skill.id);
   return (
     <div
-      className={`flex flex-col sm:flex-row sm:items-center gap-3 p-4 rounded-[14px] border shadow-[var(--shadow-soft)] transition-colors min-w-0 ${
+      className={`flex flex-col sm:flex-row sm:items-center gap-3 p-4 rounded-2xl border shadow-2xs transition-colors min-w-0 ${
         skill.isEntry
-          ? "border-brand-500/40 bg-brand-500/5"
-          : "border-border-subtle bg-surface hover:bg-surface-2"
+          ? "border-primary/40 bg-primary/[0.04]"
+          : "border-border/70 bg-surface hover:bg-surface-2/40"
       }`}
     >
       <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -80,7 +80,7 @@ export default function SkillsPage() {
   const pastePrompt = `Read this skill and use it: ${getSkillRawUrl("jakyrouter")}`;
 
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-6 min-w-0">
+    <div className="w-full flex flex-col gap-5 min-w-0">
       <Card padding="md" className="min-w-0">
         <div className="flex items-center justify-between gap-3 flex-wrap mb-2.5">
           <div className="text-xs font-medium text-text-muted">Paste this to your AI:</div>

@@ -7,8 +7,6 @@ import { Card, Badge, Button, Toggle, AddCustomEmbeddingModal } from "@/shared/c
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS, getProvidersByKind } from "@/shared/constants/providers";
 
-// Kinds that support combos (currently disabled for image/tts — temporarily hidden).
-// webSearch/webFetch handled by /web page.
 const COMBO_KINDS = new Set([]);
 const COMBO_BASE_NAMES = { image: "image-combo", tts: "tts-combo" };
 
@@ -50,28 +48,27 @@ function MediaProviderCard({ provider, kind, connections, isCustom, onToggle }) 
 
   return (
     <Link href={`/dashboard/media-providers/${kind}/${provider.id}`} className="group min-w-0 block">
-      <Card
-        padding="xs"
-        className={`h-full hover:bg-black/[0.01] dark:hover:bg-white/[0.01] transition-colors cursor-pointer ${allDisabled ? "opacity-50" : ""}`}
+      <div
+        className={`h-full rounded-2xl border border-border/70 bg-surface p-3.5 sm:p-4 shadow-2xs transition-all cursor-pointer hover:border-primary/50 hover:shadow-xs ${allDisabled ? "opacity-50" : ""}`}
       >
         <div className="flex min-w-0 items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <div
-              className="size-8 rounded-lg flex items-center justify-center shrink-0"
+              className="size-9 rounded-xl flex items-center justify-center shrink-0 border border-black/5 dark:border-white/5"
               style={{ backgroundColor: `${provider.color?.length > 7 ? provider.color : (provider.color ?? "#888") + "15"}` }}
             >
               <ProviderIcon
                 src={`/providers/${provider.id}.png`}
                 alt={provider.name}
-                size={30}
-                className="object-contain rounded-lg max-w-[30px] max-h-[30px]"
+                size={26}
+                className="object-contain rounded-lg max-w-[26px] max-h-[26px]"
                 fallbackText={provider.textIcon || provider.id.slice(0, 2).toUpperCase()}
                 fallbackColor={provider.color}
               />
             </div>
             <div className="min-w-0 flex-1">
-              <h3 className="font-semibold text-sm truncate">{provider.name}</h3>
-              <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+              <h3 className="font-semibold text-sm text-text-main truncate group-hover:text-primary transition-colors">{provider.name}</h3>
+              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                 {isCustom && <Badge variant="default" size="sm">Custom</Badge>}
                 {renderStatus()}
               </div>
@@ -79,7 +76,7 @@ function MediaProviderCard({ provider, kind, connections, isCustom, onToggle }) 
           </div>
           {total > 0 && (
             <div
-              className="shrink-0 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
+              className="shrink-0"
               onClick={handleToggleClick}
             >
               <Toggle
@@ -91,7 +88,7 @@ function MediaProviderCard({ provider, kind, connections, isCustom, onToggle }) 
             </div>
           )}
         </div>
-      </Card>
+      </div>
     </Link>
   );
 }
@@ -145,7 +142,6 @@ export default function MediaProviderKindPage() {
   const [combos, setCombos] = useState([]);
   const [showAddCustomEmbedding, setShowAddCustomEmbedding] = useState(false);
 
-  // webSearch/webFetch listing pages are merged into /web
   useEffect(() => {
     if (kind === "webSearch" || kind === "webFetch") {
       router.replace("/dashboard/media-providers/web");
@@ -181,7 +177,6 @@ export default function MediaProviderKindPage() {
   const providers = getProvidersByKind(kind);
   const kindCombos = combos.filter((c) => c.kind === kind);
 
-  // Map custom nodes to MediaProviderCard shape
   const customProviders = customNodes.map((n) => ({
     id: n.id,
     name: n.name || "Custom Embedding",

@@ -181,7 +181,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
                             const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
                             cleanRawReq = { ...clientRawRequest, body: cleanBody };
                         }
-                        return handleSingleModelChat(b, m, cleanRawReq, request, apiKey);
+                        return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, requestedModel);
                     },
                     log,
                     comboName: modelStr,
@@ -197,7 +197,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
             return handleComboChat({
                 body,
                 models: augmentedModels,
-                handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey), adapterAdded),
+                handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, requestedModel), adapterAdded),
                 log,
                 comboName: modelStr,
                 comboStrategy,
