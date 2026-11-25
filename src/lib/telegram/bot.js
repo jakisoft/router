@@ -1,6 +1,7 @@
 import dns from "node:dns";
 dns.setDefaultResultOrder("ipv4first");
 
+import https from "node:https";
 import { Telegraf, RichMessage, Input } from "@icanseeuanywhere/telekaf";
 import crypto from "node:crypto";
 import { listSecurityEvents } from "@/lib/trustEvents.js";
@@ -8,6 +9,23 @@ import { getAdapter } from "@/lib/db/driver.js";
 import { exportDb, getSettings, updateSettings, getCombos } from "@/lib/db/index.js";
 
 const challenges = globalThis.__jakyrouter_challenges || (globalThis.__jakyrouter_challenges = new Map());
+const telegramHttpsAgent =
+  globalThis.__jakyrouter_telegram_agent ||
+  (globalThis.__jakyrouter_telegram_agent = new https.Agent({
+    keepAlive: true,
+    keepAliveMsecs: 10000,
+    family: 4,
+    autoSelectFamily: false,
+  }));
+
+function createTelegrafInstance(token) {
+  return new Telegraf(token, {
+    telegram: {
+      agent: telegramHttpsAgent,
+      attachmentAgent: telegramHttpsAgent,
+    },
+  });
+}
 
 export function parseClientInfo(uaString) {
   if (!uaString) return "Perangkat Tidak Dikenal";
@@ -413,6 +431,33 @@ async function buildAuditMessage() {
   return { html, keyboard: { inline_keyboard: keyboard } };
 }
 
+function formatTelegramError(err) {
+  if (!err) return "unknown error";
+  const parts = [];
+  if (err.message) parts.push(err.message);
+  if (err.code) parts.push(`code=${err.code}`);
+  if (err.cause?.message) parts.push(`cause=${err.cause.message}`);
+  if (Array.isArray(err.errors) && err.errors.length > 0) {
+    parts.push(err.errors.map((e) => e?.message || e?.code || String(e)).join("; "));
+  }
+  return parts.join(" | ") || String(err);
+}
+
+async function sendWithRetry(fn, attempts = 2) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (i < attempts - 1) {
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 export async function notifyLoginAttempt(challenge) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const ownerId = getOwnerId();
@@ -426,7 +471,7 @@ export async function notifyLoginAttempt(challenge) {
     bot = initTelegramBot();
   }
   if (!bot) {
-    bot = new Telegraf(token);
+    bot = createTelegrafInstance(token);
     globalThis.__jakyrouter_bot = bot;
   }
 
@@ -456,12 +501,14 @@ export async function notifyLoginAttempt(challenge) {
     .build();
 
   try {
-    await bot.telegram.sendRichMessage(ownerId, html, {
-      reply_markup: { inline_keyboard: keyboard }
-    });
+    await sendWithRetry(() =>
+      bot.telegram.sendRichMessage(ownerId, html, {
+        reply_markup: { inline_keyboard: keyboard }
+      })
+    );
     console.log(`[TelegramBot] Successfully dispatched verification prompt to owner ${ownerId}`);
   } catch (err) {
-    console.error("[TelegramBot] notifyLoginAttempt error:", err.message);
+    console.error("[TelegramBot] notifyLoginAttempt error:", formatTelegramError(err));
   }
 }
 
@@ -475,7 +522,7 @@ export async function sendStartupNotification() {
     bot = initTelegramBot();
   }
   if (!bot) {
-    bot = new Telegraf(token);
+    bot = createTelegrafInstance(token);
     globalThis.__jakyrouter_bot = bot;
   }
 
@@ -516,12 +563,14 @@ export async function sendStartupNotification() {
     .build();
 
   try {
-    await bot.telegram.sendRichMessage(ownerId, html, {
-      reply_markup: { inline_keyboard: keyboard }
-    });
+    await sendWithRetry(() =>
+      bot.telegram.sendRichMessage(ownerId, html, {
+        reply_markup: { inline_keyboard: keyboard }
+      })
+    );
     console.log("[TelegramBot] Startup notification dispatched");
   } catch (err) {
-    console.error("[TelegramBot] sendStartupNotification error:", err.message);
+    console.error("[TelegramBot] sendStartupNotification error:", formatTelegramError(err));
   }
 }
 
@@ -547,7 +596,7 @@ function startAutoBackupScheduler(bot) {
         console.log("[TelegramBot] Auto backup sent to owner");
       }
     } catch (err) {
-      console.error("[TelegramBot] Auto backup error:", err.message);
+      console.error("[TelegramBot] Auto backup error:", formatTelegramError(err));
     } finally {
       running = false;
     }
@@ -558,40 +607,77 @@ function startAutoBackupScheduler(bot) {
 }
 
 async function launchWithRetry(bot) {
+  if (globalThis.__jakyrouter_bot_supervisor_running) return;
+  globalThis.__jakyrouter_bot_supervisor_running = true;
+  globalThis.__jakyrouter_bot_stopped = false;
+
+  const delays = [3000, 5000, 10000, 20000, 30000];
+  let attempt = 0;
+
   try {
-    await bot.telegram.deleteWebhook({ drop_pending_updates: true });
-    bot.launch().catch((err) => {
-      console.error("[TelegramBot] Polling loop error:", err.message);
-    });
-    globalThis.__jakyrouter_bot_started = true;
+    while (!globalThis.__jakyrouter_bot_stopped) {
+      try {
+        bot.botInfo = await bot.telegram.getMe();
+        await bot.telegram.deleteWebhook({ drop_pending_updates: false });
+        globalThis.__jakyrouter_bot_started = true;
+        globalThis.__jakyrouter_bot_starting = false;
+        attempt = 0;
+        console.log("[TelegramBot] Bot polling successfully started");
+        startAutoBackupScheduler(bot);
+        if (!globalThis.__jakyrouter_startup_notified) {
+          globalThis.__jakyrouter_startup_notified = true;
+          sendStartupNotification().catch(() => {});
+        }
+        await bot.startPolling();
+        if (globalThis.__jakyrouter_bot_stopped) break;
+        globalThis.__jakyrouter_bot_started = false;
+        console.warn("[TelegramBot] Polling stopped unexpectedly, restarting...");
+      } catch (err) {
+        globalThis.__jakyrouter_bot_started = false;
+        console.error("[TelegramBot] Polling/launch error:", formatTelegramError(err));
+      }
+
+      if (globalThis.__jakyrouter_bot_stopped) break;
+      const delay = delays[Math.min(attempt, delays.length - 1)];
+      attempt += 1;
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  } finally {
     globalThis.__jakyrouter_bot_starting = false;
-    console.log("[TelegramBot] Bot polling successfully started");
-    startAutoBackupScheduler(bot);
-    await sendStartupNotification();
-  } catch (err) {
-    console.error("[TelegramBot] Failed to initiate launch:", err.message);
-    globalThis.__jakyrouter_bot_starting = false;
+    globalThis.__jakyrouter_bot_supervisor_running = false;
   }
 }
 
 export function initTelegramBot() {
-  if (globalThis.__jakyrouter_bot) {
-    return globalThis.__jakyrouter_bot;
-  }
-  if (globalThis.__jakyrouter_bot_starting) {
-    return globalThis.__jakyrouter_bot;
-  }
-  globalThis.__jakyrouter_bot_starting = true;
-
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const ownerId = getOwnerId();
 
   if (!token || !ownerId) {
+    globalThis.__jakyrouter_bot_starting = false;
     return null;
   }
 
+  if (globalThis.__jakyrouter_bot) {
+    if (
+      !globalThis.__jakyrouter_bot_started &&
+      !globalThis.__jakyrouter_bot_supervisor_running &&
+      !globalThis.__jakyrouter_bot_stopped
+    ) {
+      globalThis.__jakyrouter_bot_starting = true;
+      launchWithRetry(globalThis.__jakyrouter_bot).catch((err) => {
+        console.error("[TelegramBot] launchWithRetry recovery error:", formatTelegramError(err));
+      });
+    }
+    return globalThis.__jakyrouter_bot;
+  }
+
+  if (globalThis.__jakyrouter_bot_starting) {
+    return null;
+  }
+  globalThis.__jakyrouter_bot_starting = true;
+
   try {
-    const bot = new Telegraf(token);
+    const bot = createTelegrafInstance(token);
     globalThis.__jakyrouter_bot = bot;
 
     bot.catch((err) => {
@@ -823,10 +909,12 @@ export function initTelegramBot() {
     });
 
     launchWithRetry(bot).catch((err) => {
-      console.error("[TelegramBot] launchWithRetry final error:", err.message);
+      console.error("[TelegramBot] launchWithRetry final error:", formatTelegramError(err));
     });
 
     const stop = () => {
+      globalThis.__jakyrouter_bot_stopped = true;
+      globalThis.__jakyrouter_bot_started = false;
       try {
         bot.stop();
       } catch {}
@@ -836,7 +924,8 @@ export function initTelegramBot() {
 
     return bot;
   } catch (err) {
-    console.error("[TelegramBot] init failed:", err.message);
+    globalThis.__jakyrouter_bot_starting = false;
+    console.error("[TelegramBot] init failed:", formatTelegramError(err));
     return null;
   }
 }

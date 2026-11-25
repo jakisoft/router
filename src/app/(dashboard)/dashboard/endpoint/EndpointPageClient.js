@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import PropTypes from "prop-types";
+import { Copy, Check } from "lucide-react";
 import { Card, Button, Input, Modal, CardSkeleton, Toggle, ConfirmModal } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import {
@@ -14,7 +15,6 @@ import {
 } from "./endpointConstants";
 import { clientPingUrl, clientPingAny } from "./endpointPing";
 import useSettingsStore from "@/store/settingsStore";
-import EndpointRow from "./components/EndpointRow";
 import StatusAlert from "./components/StatusAlert";
 import Tooltip from "./components/Tooltip";
 import SecurityWarning from "./components/SecurityWarning";
@@ -30,7 +30,7 @@ export default function APIPageClient({ machineId }) {
   const [requireApiKey, setRequireApiKey] = useState(false);
   const [requireLogin, setRequireLogin] = useState(true);
   const [hasPassword, setHasPassword] = useState(true);
- const [tunnelDashboardAccess, setTunnelDashboardAccess] = useState(false);
+  const [tunnelDashboardAccess, setTunnelDashboardAccess] = useState(false);
 
   const [tunnelChecking, setTunnelChecking] = useState(true);
   const [tunnelEnabled, setTunnelEnabled] = useState(false);
@@ -701,208 +701,302 @@ export default function APIPageClient({ machineId }) {
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <Card>
-        <div className="mb-4 pb-3 border-b border-border/60 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+        <div className="mb-4 pb-3 border-b border-border/60 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]">api</span>
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">API Endpoint</h2>
-              <p className="text-xs text-text-muted">Connect any OpenAI-compatible client using one of these base URLs</p>
+              <p className="text-xs text-text-muted">Connect any OpenAI-compatible client using these endpoints</p>
             </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[11px] font-medium">
+              <span className="size-1.5 rounded-full bg-emerald-500" />
+              Local Ready
+            </span>
+            {(tunnelEnabled || tsEnabled) && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/10 text-primary text-[11px] font-medium">
+                <span className="size-1.5 rounded-full bg-primary" />
+                {[tunnelEnabled && "Tunnel", tsEnabled && "Tailscale"].filter(Boolean).join(" + ")}
+              </span>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-col gap-2.5">
-          <EndpointRow
-            label="Local"
-            url={currentEndpoint}
-            copyId="local_url"
-            copied={copied}
-            onCopy={copy}
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-[100px_minmax(0,1fr)_168px] items-stretch sm:items-center gap-2 min-w-0">
-            <span className={`h-9 inline-flex items-center justify-center text-[11px] font-mono px-2.5 rounded-xl shrink-0 text-center font-semibold ${
-              tunnelEnabled ? "bg-primary/10 text-primary border border-primary/20" : "bg-surface-2 text-text-muted border border-border/70"
-            }`}>Tunnel</span>
-            {tunnelEnabled && !tunnelLoading && tunnelReachable ? (
-              <Input
-                value={`${tunnelPublicUrl || tunnelUrl}/v1`}
-                readOnly
-                className="min-w-0 w-full"
-                inputClassName="h-9 py-1.5 font-mono text-xs"
-              />
-            ) : tunnelEnabled && !tunnelLoading && !tunnelReachable ? (
-              <div className="min-w-0 w-full h-9 flex items-center gap-2 px-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-500/5 text-xs text-amber-600 dark:text-amber-400">
-                <span className="material-symbols-outlined animate-spin text-sm shrink-0">progress_activity</span>
-                <span className="min-w-0 truncate">{tunnelEverReachable ? "Tunnel reconnecting..." : "Tunnel checking..."}</span>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+          <div className="lg:col-span-5 flex flex-col justify-between gap-3 rounded-xl border border-border/60 bg-bg/60 p-4 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
+                <span className="text-xs font-semibold text-text-main uppercase tracking-wide">Local</span>
+                <span className="px-2 py-0.5 rounded-full bg-surface-2 text-[10px] font-medium text-text-muted">
+                  Primary
+                </span>
               </div>
-            ) : tunnelLoading ? (
-              <div className="min-w-0 w-full h-9 flex items-center gap-2 px-3 rounded-xl border border-border/70 bg-surface-2/80 text-xs text-text-muted">
-                <span className="material-symbols-outlined animate-spin text-sm shrink-0">progress_activity</span>
-                <span className="min-w-0 truncate">{tunnelProgress || "Creating tunnel..."}</span>
-              </div>
-            ) : tunnelStatus?.type === "error" ? (
-              <div className="min-w-0 w-full min-h-9 flex items-center gap-2 px-3 py-1.5 rounded-xl border border-red-300 dark:border-red-800 bg-red-500/5 text-xs text-red-600 dark:text-red-400">
-                <span className="material-symbols-outlined text-sm shrink-0">error</span>
-                <span className="min-w-0 break-words">{tunnelStatus.message}</span>
-              </div>
-            ) : tunnelChecking ? (
-              <div className="min-w-0 w-full h-9 flex items-center gap-2 px-3 rounded-xl border border-border/70 bg-surface-2/80 text-xs text-text-muted">
-                <span className="material-symbols-outlined animate-spin text-sm shrink-0">progress_activity</span>
-                <span className="min-w-0 truncate">Checking...</span>
-              </div>
-            ) : (
-              <div className="min-w-0 w-full h-9 flex items-center rounded-xl border border-border/60 bg-surface-2/60 px-3 text-xs text-text-muted font-mono truncate">
-                Public Cloudflare tunnel proxy
-              </div>
-            )}
+              <span className="text-[11px] font-mono text-text-muted shrink-0">/v1</span>
+            </div>
 
-            <div className="flex items-center justify-end gap-1.5 shrink-0">
-              {tunnelEnabled && !tunnelLoading && tunnelReachable ? (
-                <>
-                  <button
-                    onClick={() => copy(`${tunnelPublicUrl || tunnelUrl}/v1`, "tunnel_url")}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 px-3 h-9 rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-text-main text-xs font-medium transition-colors cursor-pointer"
-                    title="Copy tunnel URL"
-                  >
-                    <span className="material-symbols-outlined text-[15px]">{copied === "tunnel_url" ? "check" : "content_copy"}</span>
-                    <span>{copied === "tunnel_url" ? "Copied" : "Copy"}</span>
-                  </button>
-                  <button
-                    onClick={() => setShowDisableTunnelModal(true)}
-                    className="inline-flex items-center justify-center px-3 h-9 rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 text-xs transition-colors cursor-pointer shrink-0"
-                    title="Disable Tunnel"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">power_settings_new</span>
-                  </button>
-                </>
-              ) : (tunnelEnabled || tunnelLoading || tunnelChecking) ? (
-                <button
-                  onClick={() => {
-                    if (tunnelLoading) { setTunnelLoading(false); setTunnelProgress(""); }
-                    else if (tunnelChecking) setTunnelChecking(false);
-                    else setShowDisableTunnelModal(true);
-                  }}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 px-3 h-9 rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 text-xs font-medium transition-colors cursor-pointer"
-                  title="Stop / Disable"
-                >
-                  <span className="material-symbols-outlined text-[16px]">power_settings_new</span>
-                  <span>Stop</span>
-                </button>
-              ) : (
-                <Button
-                  size="md"
-                  icon="cloud_upload"
-                  fullWidth
-                  onClick={() => {
-                    if (isLoginUnsafe) {
-                      setTunnelStatus({ type: "error", message: `Security required: ${unsafeReason}` });
-                      return;
-                    }
-                    if (!requireApiKey) {
-                      setTunnelStatus({ type: "error", message: "Security required: Enable \"Require API key\" before activating the tunnel." });
-                      return;
-                    }
-                    setShowEnableTunnelModal(true);
-                  }}
-                >
-                  Enable
-                </Button>
-              )}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-surface px-3 h-10 min-w-0">
+              <code className="text-xs font-mono text-text-main truncate select-all min-w-0 flex-1">
+                {currentEndpoint}
+              </code>
+              <button
+                type="button"
+                onClick={() => copy(currentEndpoint, "local_url")}
+                className="inline-flex items-center justify-center size-7 rounded-lg text-text-muted hover:text-text-main hover:bg-surface-2/80 transition-colors cursor-pointer shrink-0"
+                title="Copy local URL"
+                aria-label="Copy local URL"
+              >
+                {copied === "local_url" ? (
+                  <Check className="size-3.5 text-emerald-500" />
+                ) : (
+                  <Copy className="size-3.5" />
+                )}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11px] text-text-muted pt-0.5">
+              <span className="truncate">Direct gateway • Zero latency</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-medium shrink-0">Online</span>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-[100px_minmax(0,1fr)_168px] items-stretch sm:items-center gap-2 min-w-0">
-            <span className={`h-9 inline-flex items-center justify-center text-[11px] font-mono px-2.5 rounded-xl shrink-0 text-center font-semibold ${
-              tsEnabled ? "bg-primary/10 text-primary border border-primary/20" : "bg-surface-2 text-text-muted border border-border/70"
-            }`}>Tailscale</span>
-            {tsEnabled && !tsLoading && tsReachable ? (
-              <Input
-                value={`${tsUrl}/v1`}
-                readOnly
-                className="min-w-0 w-full"
-                inputClassName="h-9 py-1.5 font-mono text-xs"
-              />
-            ) : tsEnabled && !tsLoading && !tsReachable ? (
-              <div className="min-w-0 w-full h-9 flex items-center gap-2 px-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-500/5 text-xs text-amber-600 dark:text-amber-400">
-                <span className="material-symbols-outlined animate-spin text-sm shrink-0">progress_activity</span>
-                <span className="min-w-0 truncate">{tsEverReachable ? "Tailscale reconnecting..." : "Tailscale checking..."}</span>
-              </div>
-            ) : (tsLoading || tsConnecting) ? (
-              <div className="min-w-0 w-full h-9 flex items-center gap-2 px-3 rounded-xl border border-border/70 bg-surface-2/80 text-xs text-text-muted">
-                <span className="material-symbols-outlined animate-spin text-sm shrink-0">progress_activity</span>
-                <span className="min-w-0 truncate">{tsProgress || "Connecting..."}</span>
-              </div>
-            ) : tsStatus?.type === "error" ? (
-              <div className="min-w-0 w-full min-h-9 flex items-center gap-2 px-3 py-1.5 rounded-xl border border-red-300 dark:border-red-800 bg-red-500/5 text-xs text-red-600 dark:text-red-400">
-                <span className="material-symbols-outlined text-sm shrink-0">error</span>
-                <span className="min-w-0 break-words">{tsStatus.message}</span>
-              </div>
-            ) : (
-              <div className="min-w-0 w-full h-9 flex items-center rounded-xl border border-border/60 bg-surface-2/60 px-3 text-xs text-text-muted font-mono truncate">
-                Private mesh VPN network
-              </div>
-            )}
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="flex flex-col justify-between gap-3 rounded-xl border border-border/60 bg-bg/60 p-4 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`size-2 rounded-full shrink-0 ${
+                      tunnelEnabled && tunnelReachable
+                        ? "bg-primary"
+                        : tunnelEnabled || tunnelLoading
+                        ? "bg-amber-500 animate-pulse"
+                        : "bg-text-subtle/50"
+                    }`}
+                  />
+                  <span className="text-xs font-semibold text-text-main uppercase tracking-wide truncate">
+                    Tunnel
+                  </span>
+                </div>
 
-            <div className="flex items-center justify-end gap-1.5 shrink-0">
-              {tsEnabled && !tsLoading && tsReachable ? (
-                <>
-                  <button
-                    onClick={() => copy(`${tsUrl}/v1`, "ts_url")}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 px-3 h-9 rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-text-main text-xs font-medium transition-colors cursor-pointer"
-                    title="Copy Tailscale URL"
-                  >
-                    <span className="material-symbols-outlined text-[15px]">{copied === "ts_url" ? "check" : "content_copy"}</span>
-                    <span>{copied === "ts_url" ? "Copied" : "Copy"}</span>
-                  </button>
-                  <button
-                    onClick={() => setShowDisableTsModal(true)}
-                    className="inline-flex items-center justify-center px-3 h-9 rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 text-xs transition-colors cursor-pointer shrink-0"
-                    title="Disable Tailscale"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">power_settings_new</span>
-                  </button>
-                </>
-              ) : (tsLoading || tsConnecting) ? (
-                <>
-                  {tsAuthUrl && (
-                    <Button
-                      size="md"
-                      icon="open_in_new"
-                      className="flex-1"
-                      onClick={() => window.open(tsAuthUrl, "tailscale_auth", "width=600,height=700,noopener,noreferrer")}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {tunnelEnabled && !tunnelLoading && tunnelReachable ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowDisableTunnelModal(true)}
+                      className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg bg-red-500/10 text-red-500 hover:bg-red-500/20 text-[11px] font-medium transition-colors cursor-pointer"
+                      title="Disable Tunnel"
                     >
-                      {tsAuthLabel || "Open"}
+                      <span className="material-symbols-outlined text-[14px]">power_settings_new</span>
+                      <span>Disable</span>
+                    </button>
+                  ) : (tunnelEnabled || tunnelLoading || tunnelChecking) ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (tunnelLoading) { setTunnelLoading(false); setTunnelProgress(""); }
+                        else if (tunnelChecking) setTunnelChecking(false);
+                        else setShowDisableTunnelModal(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg bg-red-500/10 text-red-500 hover:bg-red-500/20 text-[11px] font-medium transition-colors cursor-pointer"
+                      title="Stop / Disable"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">power_settings_new</span>
+                      <span>Stop</span>
+                    </button>
+                  ) : (
+                    <Button
+                      size="xs"
+                      icon="cloud_upload"
+                      onClick={() => {
+                        if (isLoginUnsafe) {
+                          setTunnelStatus({ type: "error", message: `Security required: ${unsafeReason}` });
+                          return;
+                        }
+                        if (!requireApiKey) {
+                          setTunnelStatus({ type: "error", message: "Security required: Enable \"Require API key\" before activating the tunnel." });
+                          return;
+                        }
+                        setShowEnableTunnelModal(true);
+                      }}
+                    >
+                      Enable
                     </Button>
                   )}
+                </div>
+              </div>
+
+              {tunnelEnabled && !tunnelLoading && tunnelReachable ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-surface px-3 h-10 min-w-0">
+                  <code className="text-xs font-mono text-text-main truncate select-all min-w-0 flex-1">
+                    {`${tunnelPublicUrl || tunnelUrl}/v1`}
+                  </code>
                   <button
-                    onClick={() => { setTsLoading(false); setTsConnecting(false); setTsProgress(""); clearUserAuth(); }}
-                    className="inline-flex items-center justify-center px-3 h-9 rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 text-xs transition-colors cursor-pointer shrink-0"
-                    title="Stop"
+                    type="button"
+                    onClick={() => copy(`${tunnelPublicUrl || tunnelUrl}/v1`, "tunnel_url")}
+                    className="inline-flex items-center justify-center size-7 rounded-lg text-text-muted hover:text-text-main hover:bg-surface-2/80 transition-colors cursor-pointer shrink-0"
+                    title="Copy tunnel URL"
+                    aria-label="Copy tunnel URL"
                   >
-                    <span className="material-symbols-outlined text-[16px]">power_settings_new</span>
+                    {copied === "tunnel_url" ? (
+                      <Check className="size-3.5 text-emerald-500" />
+                    ) : (
+                      <Copy className="size-3.5" />
+                    )}
                   </button>
-                </>
-              ) : tsStatus?.type === "error" ? (
-                <Button size="md" icon="vpn_lock" fullWidth onClick={handleOpenTsModal}>Enable</Button>
+                </div>
+              ) : tunnelEnabled && !tunnelLoading && !tunnelReachable ? (
+                <div className="h-10 flex items-center gap-2 px-3 rounded-xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-500/5 text-xs text-amber-600 dark:text-amber-400 min-w-0">
+                  <span className="material-symbols-outlined animate-spin text-sm shrink-0">progress_activity</span>
+                  <span className="min-w-0 truncate">{tunnelEverReachable ? "Reconnecting..." : "Checking..."}</span>
+                </div>
+              ) : tunnelLoading ? (
+                <div className="h-10 flex items-center gap-2 px-3 rounded-xl border border-border/60 bg-surface text-xs text-text-muted min-w-0">
+                  <span className="material-symbols-outlined animate-spin text-sm shrink-0">progress_activity</span>
+                  <span className="min-w-0 truncate">{tunnelProgress || "Creating tunnel..."}</span>
+                </div>
+              ) : tunnelStatus?.type === "error" ? (
+                <div className="min-h-10 flex items-center gap-2 px-3 py-1.5 rounded-xl border border-red-300/70 dark:border-red-800/70 bg-red-500/5 text-xs text-red-600 dark:text-red-400 min-w-0">
+                  <span className="material-symbols-outlined text-sm shrink-0">error</span>
+                  <span className="min-w-0 break-words">{tunnelStatus.message}</span>
+                </div>
+              ) : tunnelChecking ? (
+                <div className="h-10 flex items-center gap-2 px-3 rounded-xl border border-border/60 bg-surface text-xs text-text-muted min-w-0">
+                  <span className="material-symbols-outlined animate-spin text-sm shrink-0">progress_activity</span>
+                  <span className="min-w-0 truncate">Checking...</span>
+                </div>
               ) : (
-                <Button
-                  size="md"
-                  icon="vpn_lock"
-                  fullWidth
-                  onClick={() => {
-                    if (isLoginUnsafe) {
-                      setTsStatus({ type: "error", message: `Security required: ${unsafeReason}` });
-                      return;
-                    }
-                    handleOpenTsModal();
-                  }}
-                  className="bg-linear-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white!"
-                >
-                  Enable
-                </Button>
+                <div className="h-10 flex items-center px-3 rounded-xl border border-border/50 bg-surface/60 text-xs text-text-muted font-mono truncate min-w-0">
+                  Public Cloudflare proxy
+                </div>
               )}
+
+              <div className="flex items-center justify-between gap-2 text-[11px] text-text-muted pt-0.5">
+                <span className="truncate">Cloudflare HTTPS</span>
+                <span className={`font-medium shrink-0 ${tunnelEnabled && tunnelReachable ? "text-primary" : ""}`}>
+                  {tunnelEnabled && tunnelReachable ? "Active" : tunnelLoading || tunnelChecking ? "Pending" : "Standby"}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col justify-between gap-3 rounded-xl border border-border/60 bg-bg/60 p-4 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`size-2 rounded-full shrink-0 ${
+                      tsEnabled && tsReachable
+                        ? "bg-primary"
+                        : tsEnabled || tsLoading || tsConnecting
+                        ? "bg-amber-500 animate-pulse"
+                        : "bg-text-subtle/50"
+                    }`}
+                  />
+                  <span className="text-xs font-semibold text-text-main uppercase tracking-wide truncate">
+                    Tailscale
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {tsEnabled && !tsLoading && tsReachable ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowDisableTsModal(true)}
+                      className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg bg-red-500/10 text-red-500 hover:bg-red-500/20 text-[11px] font-medium transition-colors cursor-pointer"
+                      title="Disable Tailscale"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">power_settings_new</span>
+                      <span>Disable</span>
+                    </button>
+                  ) : (tsLoading || tsConnecting) ? (
+                    <>
+                      {tsAuthUrl && (
+                        <Button
+                          size="xs"
+                          icon="open_in_new"
+                          onClick={() => window.open(tsAuthUrl, "tailscale_auth", "width=600,height=700,noopener,noreferrer")}
+                        >
+                          {tsAuthLabel || "Open"}
+                        </Button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => { setTsLoading(false); setTsConnecting(false); setTsProgress(""); clearUserAuth(); }}
+                        className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg bg-red-500/10 text-red-500 hover:bg-red-500/20 text-[11px] font-medium transition-colors cursor-pointer"
+                        title="Stop"
+                      >
+                        <span className="material-symbols-outlined text-[14px]">power_settings_new</span>
+                        <span>Stop</span>
+                      </button>
+                    </>
+                  ) : tsStatus?.type === "error" ? (
+                    <Button size="xs" icon="vpn_lock" onClick={handleOpenTsModal}>Enable</Button>
+                  ) : (
+                    <Button
+                      size="xs"
+                      icon="vpn_lock"
+                      onClick={() => {
+                        if (isLoginUnsafe) {
+                          setTsStatus({ type: "error", message: `Security required: ${unsafeReason}` });
+                          return;
+                        }
+                        handleOpenTsModal();
+                      }}
+                      className="bg-linear-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white!"
+                    >
+                      Enable
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {tsEnabled && !tsLoading && tsReachable ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-surface px-3 h-10 min-w-0">
+                  <code className="text-xs font-mono text-text-main truncate select-all min-w-0 flex-1">
+                    {`${tsUrl}/v1`}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => copy(`${tsUrl}/v1`, "ts_url")}
+                    className="inline-flex items-center justify-center size-7 rounded-lg text-text-muted hover:text-text-main hover:bg-surface-2/80 transition-colors cursor-pointer shrink-0"
+                    title="Copy Tailscale URL"
+                    aria-label="Copy Tailscale URL"
+                  >
+                    {copied === "ts_url" ? (
+                      <Check className="size-3.5 text-emerald-500" />
+                    ) : (
+                      <Copy className="size-3.5" />
+                    )}
+                  </button>
+                </div>
+              ) : tsEnabled && !tsLoading && !tsReachable ? (
+                <div className="h-10 flex items-center gap-2 px-3 rounded-xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-500/5 text-xs text-amber-600 dark:text-amber-400 min-w-0">
+                  <span className="material-symbols-outlined animate-spin text-sm shrink-0">progress_activity</span>
+                  <span className="min-w-0 truncate">{tsEverReachable ? "Reconnecting..." : "Checking..."}</span>
+                </div>
+              ) : (tsLoading || tsConnecting) ? (
+                <div className="h-10 flex items-center gap-2 px-3 rounded-xl border border-border/60 bg-surface text-xs text-text-muted min-w-0">
+                  <span className="material-symbols-outlined animate-spin text-sm shrink-0">progress_activity</span>
+                  <span className="min-w-0 truncate">{tsProgress || "Connecting..."}</span>
+                </div>
+              ) : tsStatus?.type === "error" ? (
+                <div className="min-h-10 flex items-center gap-2 px-3 py-1.5 rounded-xl border border-red-300/70 dark:border-red-800/70 bg-red-500/5 text-xs text-red-600 dark:text-red-400 min-w-0">
+                  <span className="material-symbols-outlined text-sm shrink-0">error</span>
+                  <span className="min-w-0 break-words">{tsStatus.message}</span>
+                </div>
+              ) : (
+                <div className="h-10 flex items-center px-3 rounded-xl border border-border/50 bg-surface/60 text-xs text-text-muted font-mono truncate min-w-0">
+                  Private mesh VPN
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 text-[11px] text-text-muted pt-0.5">
+                <span className="truncate">Tailscale Funnel</span>
+                <span className={`font-medium shrink-0 ${tsEnabled && tsReachable ? "text-primary" : ""}`}>
+                  {tsEnabled && tsReachable ? "Active" : tsLoading || tsConnecting ? "Pending" : "Standby"}
+                </span>
+              </div>
             </div>
           </div>
         </div>
