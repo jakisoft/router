@@ -20,6 +20,7 @@ import Tooltip from "./components/Tooltip";
 import SecurityWarning from "./components/SecurityWarning";
 import KeyAccessControls from "./components/KeyAccessControls";
 import KeyAccessEditor from "./components/KeyAccessEditor";
+import KeyLimitsEditor from "./components/KeyLimitsEditor";
 
 const DEFAULT_KEY_ACCESS = {
   prefixMode: "all",
@@ -27,12 +28,32 @@ const DEFAULT_KEY_ACCESS = {
   modelMode: "all",
   models: [],
 };
+
+const DEFAULT_KEY_LIMITS = {
+  rpm: null,
+  rph: null,
+  rpd: null,
+  maxConcurrent: null,
+  maxRequestsDay: null,
+  maxRequestsMonth: null,
+  maxRequestsTotal: null,
+  maxTokensDay: null,
+  maxTokensMonth: null,
+  maxTokensTotal: null,
+  maxCostDay: null,
+  maxCostMonth: null,
+  maxCostTotal: null,
+  expiresAt: null,
+  allowedIps: [],
+};
 export default function APIPageClient({ machineId }) {
   const [keys, setKeys] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
   const [newKeyAccess, setNewKeyAccess] = useState(DEFAULT_KEY_ACCESS);
+  const [newKeyLimits, setNewKeyLimits] = useState(DEFAULT_KEY_LIMITS);
+  const [showNewKeyLimits, setShowNewKeyLimits] = useState(false);
   const [accessOptions, setAccessOptions] = useState({ prefixes: [], modelsByPrefix: {}, allModels: [] });
   const [accessOptionsLoading, setAccessOptionsLoading] = useState(false);
   const [createdKey, setCreatedKey] = useState(null);
@@ -633,6 +654,7 @@ export default function APIPageClient({ machineId }) {
             modelMode: newKeyAccess.modelMode,
             models: newKeyAccess.modelMode === "custom" ? newKeyAccess.models : [],
           },
+          limits: newKeyLimits,
         }),
       });
       const data = await res.json();
@@ -642,6 +664,8 @@ export default function APIPageClient({ machineId }) {
         await fetchData();
         setNewKeyName("");
         setNewKeyAccess(DEFAULT_KEY_ACCESS);
+        setNewKeyLimits(DEFAULT_KEY_LIMITS);
+        setShowNewKeyLimits(false);
         setShowAddModal(false);
       }
     } catch (error) {
@@ -702,6 +726,34 @@ export default function APIPageClient({ machineId }) {
       }
     } catch (error) {
       console.log("Error updating key access:", error);
+    }
+  };
+
+  const handleUpdateKeyLimits = async (id, limits) => {
+    try {
+      const res = await fetch(`/api/keys/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ limits }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.key) {
+        setKeys(prev => prev.map(k => k.id === id ? { ...k, limits: data.key.limits, usage: data.key.usage || k.usage } : k));
+      }
+    } catch (error) {
+      console.log("Error updating key limits:", error);
+    }
+  };
+
+  const handleResetKeyUsage = async (id) => {
+    try {
+      const res = await fetch(`/api/keys/${id}/reset-usage`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.usage) {
+        setKeys(prev => prev.map(k => k.id === id ? { ...k, usage: data.usage } : k));
+      }
+    } catch (error) {
+      console.log("Error resetting key usage:", error);
     }
   };
 
@@ -1242,6 +1294,8 @@ export default function APIPageClient({ machineId }) {
                   <KeyAccessControls
                     apiKey={key}
                     onChange={(access) => handleUpdateKeyAccess(key.id, access)}
+                    onChangeLimits={(limits) => handleUpdateKeyLimits(key.id, limits)}
+                    onResetUsage={() => handleResetKeyUsage(key.id)}
                     accessOptions={accessOptions}
                     optionsLoading={accessOptionsLoading}
                     onOpenOptions={loadAccessOptions}
@@ -1256,11 +1310,13 @@ export default function APIPageClient({ machineId }) {
       <Modal
         isOpen={showAddModal}
         title="Create API Key"
-        size="lg"
+        size="xl"
         onClose={() => {
           setShowAddModal(false);
           setNewKeyName("");
           setNewKeyAccess(DEFAULT_KEY_ACCESS);
+          setNewKeyLimits(DEFAULT_KEY_LIMITS);
+          setShowNewKeyLimits(false);
         }}
       >
         <div className="flex flex-col gap-4">
@@ -1276,12 +1332,28 @@ export default function APIPageClient({ machineId }) {
             accessOptions={accessOptions}
             loading={accessOptionsLoading}
           />
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowNewKeyLimits((v) => !v)}
+              className="text-xs font-medium text-primary hover:underline cursor-pointer"
+            >
+              {showNewKeyLimits ? "Hide Usage Limits & IP Whitelist" : "+ Configure Usage Limits, Expiry & IP Whitelist (Optional)"}
+            </button>
+            {showNewKeyLimits && (
+              <div className="mt-2">
+                <KeyLimitsEditor value={newKeyLimits} onChange={setNewKeyLimits} />
+              </div>
+            )}
+          </div>
           <div className="flex flex-col-reverse sm:flex-row gap-2">
             <Button
               onClick={() => {
                 setShowAddModal(false);
                 setNewKeyName("");
                 setNewKeyAccess(DEFAULT_KEY_ACCESS);
+                setNewKeyLimits(DEFAULT_KEY_LIMITS);
+                setShowNewKeyLimits(false);
               }}
               variant="ghost"
               fullWidth

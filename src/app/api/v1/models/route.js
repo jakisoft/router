@@ -4,6 +4,7 @@ import { getProviderConnections, getCombos, getCustomModels, getModelAliases } f
 import { getInjectVariants } from "@/lib/db/repos/promptInjectRepo.js";
 import { getDisabledModels } from "@/lib/disabledModelsDb";
 import { getKeyAccessContext, filterModelsListForKey } from "@/sse/services/keyAccess.js";
+import { enforceApiKeyLimits } from "@/lib/keyLimitsEnforcer.js";
 import { resolveKiroModels } from "open-sse/services/kiroModels.js";
 import { resolveKimchiModels } from "open-sse/services/kimchiModels.js";
 import { resolveQoderModels, routableQoderModels } from "open-sse/services/qoderModels.js";
@@ -596,6 +597,8 @@ export async function OPTIONS() {
 }
 export async function GET(request) {
     try {
+        const limitCheck = await enforceApiKeyLimits(request, { countRequest: false });
+        if (limitCheck.denied) return limitCheck.denied;
         const skipDynamicFetch = request?.headers?.get(INTERNAL_MODELS_FETCH_HEADER) === "1";
         const data = await filterModelsListForKey(await getKeyAccessContext(request), await buildModelsList([LLM_KIND], { skipDynamicFetch }));
         return Response.json({ object: "list", data }, {

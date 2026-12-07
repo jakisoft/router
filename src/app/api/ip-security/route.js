@@ -5,6 +5,9 @@ import {
   getIpSecurityStats,
   getIpGeoCacheMany,
   purgeExpiredBlockedIps,
+  getLoginAttempts,
+  getSecurityThreats,
+  getSecurityConfig,
 } from "@/lib/localDb";
 import {
   classifyLocalIp,
@@ -69,14 +72,19 @@ export async function GET(request) {
     const limit = Math.min(500, Math.max(10, Number(searchParams.get("limit") || 200)));
     const refreshGeo = searchParams.get("refreshGeo") === "1";
 
-    const [stats, summaryRows, blockedRows] = await Promise.all([
+    const [stats, summaryRows, blockedRows, loginRows, threatRows, securityConfig] = await Promise.all([
       getIpSecurityStats(),
       getIpRequestSummary({ limit }),
       getBlockedIps({ includeExpired: false }),
+      getLoginAttempts({ limit }),
+      getSecurityThreats({ limit }),
+      getSecurityConfig(),
     ]);
 
     const allBaseIps = new Set();
     for (const r of summaryRows) allBaseIps.add(r.ip);
+    for (const l of loginRows) if (l.ip) allBaseIps.add(l.ip);
+    for (const t of threatRows) if (t.ip) allBaseIps.add(t.ip);
     for (const b of blockedRows) {
       const base = b.ip.includes("/") ? b.ip.split("/")[0] : b.ip;
       allBaseIps.add(base);
@@ -95,10 +103,10 @@ export async function GET(request) {
       geoMap = await getIpGeoCacheMany(ipList);
     }
 
+    const findRule = (ip) => blockedRows.find((rule) => ipMatchesRule(ip, rule.ip)) || null;
+
     const requestIps = summaryRows.map((row) => {
-      const matchedRule = blockedRows.find((rule) => ipMatchesRule(row.ip, rule.ip)) || null;
-      const geo = resolveGeoWithFallback(row.ip, geoMap, row.countryCode);
-      const clientInfo = parseClientAgent(row.lastUserAgent);
+      const matchedRule = findRule(row.ip);
       return {
         ...row,
         isBlocked: Boolean(matchedRule),
@@ -111,8 +119,30 @@ export async function GET(request) {
               expiresAt: matchedRule.expiresAt,
             }
           : null,
-        geo,
-        clientInfo,
+        geo: resolveGeoWithFallback(row.ip, geoMap, row.countryCode),
+        clientInfo: parseClientAgent(row.lastUserAgent),
+      };
+    });
+
+    const loginAttempts = loginRows.map((row) => {
+      const matchedRule = findRule(row.ip);
+      return {
+        ...row,
+        isBlocked: Boolean(matchedRule),
+        blockedRuleId: matchedRule?.id || null,
+        geo: resolveGeoWithFallback(row.ip, geoMap, row.countryCode),
+        clientInfo: parseClientAgent(row.userAgent),
+      };
+    });
+
+    const securityThreats = threatRows.map((row) => {
+      const matchedRule = findRule(row.ip);
+      return {
+        ...row,
+        isBlocked: Boolean(matchedRule),
+        blockedRuleId: matchedRule?.id || null,
+        geo: resolveGeoWithFallback(row.ip, geoMap, row.countryCode),
+        clientInfo: parseClientAgent(row.userAgent),
       };
     });
 
@@ -124,7 +154,10 @@ export async function GET(request) {
     return NextResponse.json({
       stats,
       requestIps,
+      loginAttempts,
+      securityThreats,
       blockedIps,
+      securityConfig,
       currentClientIp: extractRequestIp(request),
     });
   } catch (error) {

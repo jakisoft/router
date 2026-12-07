@@ -2,6 +2,7 @@ import { EventEmitter } from "events";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { getMeta, setMeta } from "../helpers/metaStore.js";
+import { getApiKeyByKey, recordApiKeyUsage } from "./apiKeysRepo.js";
 
 function maskApiKey(key) {
   if (!key || typeof key !== "string") return null;
@@ -300,6 +301,17 @@ export async function saveRequestUsage(entry) {
     if (inserted) {
       pushToRing(entry);
       scheduleStatsEvent("update", 250);
+      if (entry.apiKey && typeof entry.apiKey === "string") {
+        const totalTok = (promptTokens || 0) + (completionTokens || 0);
+        const totalCost = Number(entry.cost || 0);
+        if (totalTok > 0 || totalCost > 0) {
+          getApiKeyByKey(entry.apiKey)
+            .then((rec) => {
+              if (rec?.id) return recordApiKeyUsage(rec.id, { requests: 0, tokens: totalTok, cost: totalCost });
+            })
+            .catch(() => {});
+        }
+      }
     }
   } catch (e) {
     console.error("Failed to save usage stats:", e);

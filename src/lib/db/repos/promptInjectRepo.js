@@ -11,6 +11,7 @@ const GLOBAL_KEY = "global";
 const BYKEY_KEY = "byKey";
 const MODELS_KEY = "prompts";
 const BYKEYMODEL_KEY = "byKeyModel";
+const BYPREFIX_KEY = "byPrefix";
 const VARIANTS_KEY = "variants";
 const TEMPLATES_KEY = "list";
 const MAX_TURNS = 50;
@@ -215,6 +216,36 @@ export async function deleteInjectKeyModelPrompt(keyId, model) {
   return true;
 }
 
+export async function getInjectPrefixPrompts() {
+  return cleanMap(await kv.get(BYPREFIX_KEY, {}));
+}
+
+export async function setInjectPrefixPrompt(prefix, entry) {
+  invalidateInjectSnapshot();
+  const cleanPrefix = String(prefix || "").trim().replace(/\/+$/, "").toLowerCase();
+  if (!cleanPrefix) return null;
+  const current = await getInjectPrefixPrompts();
+  const clean = cleanEntry(entry);
+  if (!clean) {
+    delete current[cleanPrefix];
+    await kv.set(BYPREFIX_KEY, current);
+    return null;
+  }
+  current[cleanPrefix] = { ...clean, updatedAt: new Date().toISOString() };
+  await kv.set(BYPREFIX_KEY, current);
+  return current[cleanPrefix];
+}
+
+export async function deleteInjectPrefixPrompt(prefix) {
+  invalidateInjectSnapshot();
+  const cleanPrefix = String(prefix || "").trim().replace(/\/+$/, "").toLowerCase();
+  const current = await getInjectPrefixPrompts();
+  if (!current[cleanPrefix]) return false;
+  delete current[cleanPrefix];
+  await kv.set(BYPREFIX_KEY, current);
+  return true;
+}
+
 export async function getInjectVariants() {
   return cleanVariantMap(await kv.get(VARIANTS_KEY, {}));
 }
@@ -304,7 +335,7 @@ export async function deletePromptTemplate(id) {
   return true;
 }
 
-export function selectPromptInjections({ global, byKey, byModel, byKeyModel, byVariant } = {}, ctx = {}) {
+export function selectPromptInjections({ global, byKey, byPrefix, byModel, byKeyModel, byVariant } = {}, ctx = {}) {
   const out = [];
   const push = (name, e) => {
     if (!e || !e.enabled) return;
@@ -312,6 +343,22 @@ export function selectPromptInjections({ global, byKey, byModel, byKeyModel, byV
     else out.push({ name, mode: "single", text: e.content, position: e.position });
   };
   push("global", cleanEntry(global));
+  const prefixCandidates = new Set();
+  if (typeof ctx.prefix === "string" && ctx.prefix.trim()) {
+    prefixCandidates.add(ctx.prefix.trim().toLowerCase());
+  }
+  for (const candidate of [ctx.requestedModel, ctx.resolvedModel]) {
+    if (typeof candidate === "string" && candidate.includes("/")) {
+      prefixCandidates.add(candidate.slice(0, candidate.indexOf("/")).trim().toLowerCase());
+    }
+  }
+  const prefixMap = cleanMap(byPrefix);
+  for (const p of prefixCandidates) {
+    if (prefixMap[p]?.enabled) {
+      push(`prefix:${p}`, prefixMap[p]);
+      break;
+    }
+  }
   if (ctx.apiKeyId) push("user", cleanMap(byKey)[ctx.apiKeyId]);
   let variantHit = null;
   if (typeof ctx.requestedModel === "string" && ctx.requestedModel && !ctx.requestedModel.includes("/")) {
@@ -354,14 +401,15 @@ async function getInjectSnapshot() {
   if (!snapshotInflight) {
     snapshotInflight = (async () => {
       await migrateModelPromptsToVariants().catch(() => {});
-      const [global, byKey, byModel, byKeyModel, byVariant] = await Promise.all([
+      const [global, byKey, byPrefix, byModel, byKeyModel, byVariant] = await Promise.all([
         getInjectGlobal(),
         getInjectUserPrompts(),
+        getInjectPrefixPrompts(),
         getInjectModelPrompts(),
         getInjectKeyModelPrompts(),
         getInjectVariants(),
       ]);
-      snapshot = { at: Date.now(), global, byKey, byModel, byKeyModel, byVariant };
+      snapshot = { at: Date.now(), global, byKey, byPrefix, byModel, byKeyModel, byVariant };
       return snapshot;
     })().finally(() => { snapshotInflight = null; });
   }

@@ -1,8 +1,40 @@
 import { v4 as uuidv4 } from "uuid";
 import { getAdapter } from "../driver.js";
+import { makeKv } from "../helpers/kvStore.js";
 
+const securityConfigKv = makeKv("securityConfig");
 const MAX_IP_LOGS = 10000;
+const MAX_LOGIN_LOGS = 5000;
+const MAX_THREAT_LOGS = 5000;
 let insertCounter = 0;
+let loginCounter = 0;
+let threatCounter = 0;
+
+export const DEFAULT_SECURITY_CONFIG = Object.freeze({
+  autoBanLoginEnabled: true,
+  autoBanLoginThreshold: 8,
+  autoBanLoginWindowMin: 60,
+  autoBanLoginDurationMin: 1440,
+  antiScanEnabled: true,
+  antiScanAutoBanThreshold: 3,
+  antiScanBanDurationMin: 1440,
+  antiKeyBruteEnabled: true,
+  antiKeyBruteThreshold: 15,
+  antiKeyBruteWindowMin: 10,
+  antiKeyBruteBanDurationMin: 120,
+  ipRateLimitEnabled: false,
+  ipRateLimitRpm: 120,
+  blockProxyVpn: false,
+  blockedCountries: [],
+  sanitizeUpstreamErrors: true,
+  securityHeadersEnabled: true,
+  telegramAlertsEnabled: true,
+  promptGuardMode: "log",
+  promptGuardAutoBanThreshold: 5,
+  promptAutoHarden: false,
+  promptOutputLeakGuard: true,
+  promptStripClientSystem: false,
+});
 
 function rowToBlockedIp(row) {
   if (!row) return null;
@@ -298,6 +330,15 @@ export async function getIpSecurityStats() {
      WHERE expiresAt IS NULL OR expiresAt > ?`,
     [now]
   ) || {};
+  const loginStats = db.get(
+    `SELECT
+       COUNT(*) AS totalLoginAttempts,
+       SUM(CASE WHEN status IN ('failed', 'locked', 'blocked', '2fa_denied') THEN 1 ELSE 0 END) AS failedLoginAttempts
+     FROM loginAttempts`
+  ) || {};
+  const threatStats = db.get(
+    `SELECT COUNT(*) AS totalThreats FROM securityThreats`
+  ) || {};
 
   return {
     uniqueIps: Number(logStats.uniqueIps || 0),
@@ -305,6 +346,9 @@ export async function getIpSecurityStats() {
     blockedRequests: Number(logStats.blockedRequests || 0),
     activeBlockedIps: Number(blockStats.activeBlockedIps || 0),
     totalBlockedHits: Number(blockStats.totalBlockedHits || 0),
+    totalLoginAttempts: Number(loginStats.totalLoginAttempts || 0),
+    failedLoginAttempts: Number(loginStats.failedLoginAttempts || 0),
+    totalThreats: Number(threatStats.totalThreats || 0),
   };
 }
 
@@ -389,4 +433,210 @@ export async function clearIpRequestLogs(ip = null) {
   }
   const res = db.run(`DELETE FROM ipRequestLogs`);
   return res?.changes ?? 0;
+}
+
+export async function insertLoginAttempt({
+  ip,
+  status = "failed",
+  reason = "",
+  userAgent = "",
+  countryCode = null,
+}) {
+  const db = await getAdapter();
+  const now = new Date().toISOString();
+  db.run(
+    `INSERT INTO loginAttempts(ip, status, reason, userAgent, countryCode, createdAt) VALUES(?, ?, ?, ?, ?, ?)`,
+    [
+      ip || "127.0.0.1",
+      status || "failed",
+      reason ? String(reason).slice(0, 250) : "",
+      userAgent ? String(userAgent).slice(0, 512) : "",
+      countryCode || null,
+      now,
+    ]
+  );
+  loginCounter += 1;
+  if (loginCounter % 100 === 0) {
+    try {
+      db.run(
+        `DELETE FROM loginAttempts WHERE id NOT IN (SELECT id FROM loginAttempts ORDER BY id DESC LIMIT ?)`,
+        [MAX_LOGIN_LOGS]
+      );
+    } catch {}
+  }
+}
+
+export async function countRecentFailedLogins(ip, windowMinutes = 60) {
+  if (!ip) return 0;
+  const db = await getAdapter();
+  const cutoff = new Date(Date.now() - Math.max(1, Number(windowMinutes) || 60) * 60 * 1000).toISOString();
+  const row = db.get(
+    `SELECT COUNT(*) AS c FROM loginAttempts WHERE ip = ? AND status IN ('failed', 'locked') AND createdAt >= ?`,
+    [ip, cutoff]
+  );
+  return Number(row?.c || 0);
+}
+
+export async function getLoginAttempts({ limit = 200, ip = null } = {}) {
+  const db = await getAdapter();
+  const safeLimit = Math.min(500, Math.max(1, Number(limit) || 200));
+  if (ip) {
+    return db.all(
+      `SELECT * FROM loginAttempts WHERE ip = ? ORDER BY id DESC LIMIT ?`,
+      [ip, safeLimit]
+    );
+  }
+  return db.all(`SELECT * FROM loginAttempts ORDER BY id DESC LIMIT ?`, [safeLimit]);
+}
+
+export async function clearLoginAttempts(ip = null) {
+  const db = await getAdapter();
+  if (ip) {
+    const res = db.run(`DELETE FROM loginAttempts WHERE ip = ?`, [ip]);
+    return res?.changes ?? 0;
+  }
+  const res = db.run(`DELETE FROM loginAttempts`);
+  return res?.changes ?? 0;
+}
+
+export async function insertSecurityThreat({
+  ip,
+  category = "scanner",
+  severity = "medium",
+  method = "GET",
+  path = "",
+  detail = "",
+  action = "blocked",
+  apiKeyName = null,
+  userAgent = "",
+  countryCode = null,
+}) {
+  const db = await getAdapter();
+  const now = new Date().toISOString();
+  db.run(
+    `INSERT INTO securityThreats(ip, category, severity, method, path, detail, action, apiKeyName, userAgent, countryCode, createdAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      ip || "127.0.0.1",
+      category || "scanner",
+      severity || "medium",
+      method || "GET",
+      path ? String(path).slice(0, 300) : "",
+      detail ? String(detail).slice(0, 500) : "",
+      action || "blocked",
+      apiKeyName || null,
+      userAgent ? String(userAgent).slice(0, 512) : "",
+      countryCode || null,
+      now,
+    ]
+  );
+  threatCounter += 1;
+  if (threatCounter % 100 === 0) {
+    try {
+      db.run(
+        `DELETE FROM securityThreats WHERE id NOT IN (SELECT id FROM securityThreats ORDER BY id DESC LIMIT ?)`,
+        [MAX_THREAT_LOGS]
+      );
+    } catch {}
+  }
+}
+
+export async function countRecentThreatsByIp(ip, category, windowMinutes = 60) {
+  if (!ip) return 0;
+  const db = await getAdapter();
+  const cutoff = new Date(Date.now() - Math.max(1, Number(windowMinutes) || 60) * 60 * 1000).toISOString();
+  const row = category
+    ? db.get(
+        `SELECT COUNT(*) AS c FROM securityThreats WHERE ip = ? AND category = ? AND createdAt >= ?`,
+        [ip, category, cutoff]
+      )
+    : db.get(
+        `SELECT COUNT(*) AS c FROM securityThreats WHERE ip = ? AND createdAt >= ?`,
+        [ip, cutoff]
+      );
+  return Number(row?.c || 0);
+}
+
+export async function getSecurityThreats({ limit = 200, ip = null } = {}) {
+  const db = await getAdapter();
+  const safeLimit = Math.min(500, Math.max(1, Number(limit) || 200));
+  if (ip) {
+    return db.all(
+      `SELECT * FROM securityThreats WHERE ip = ? ORDER BY id DESC LIMIT ?`,
+      [ip, safeLimit]
+    );
+  }
+  return db.all(`SELECT * FROM securityThreats ORDER BY id DESC LIMIT ?`, [safeLimit]);
+}
+
+export async function clearSecurityThreats(ip = null) {
+  const db = await getAdapter();
+  if (ip) {
+    const res = db.run(`DELETE FROM securityThreats WHERE ip = ?`, [ip]);
+    return res?.changes ?? 0;
+  }
+  const res = db.run(`DELETE FROM securityThreats`);
+  return res?.changes ?? 0;
+}
+
+export async function getSecurityConfig() {
+  const saved = await securityConfigKv.get("config", null);
+  return {
+    ...DEFAULT_SECURITY_CONFIG,
+    ...(saved && typeof saved === "object" ? saved : {}),
+  };
+}
+
+export async function updateSecurityConfig(patch = {}) {
+  const current = await getSecurityConfig();
+  const next = { ...current };
+  const boolFields = [
+    "autoBanLoginEnabled",
+    "antiScanEnabled",
+    "antiKeyBruteEnabled",
+    "ipRateLimitEnabled",
+    "blockProxyVpn",
+    "sanitizeUpstreamErrors",
+    "securityHeadersEnabled",
+    "telegramAlertsEnabled",
+    "promptAutoHarden",
+    "promptOutputLeakGuard",
+    "promptStripClientSystem",
+  ];
+  for (const f of boolFields) {
+    if (typeof patch[f] === "boolean") next[f] = patch[f];
+  }
+  const intFields = [
+    ["autoBanLoginThreshold", 2, 100],
+    ["autoBanLoginWindowMin", 1, 1440],
+    ["autoBanLoginDurationMin", 0, 525600],
+    ["antiScanAutoBanThreshold", 1, 50],
+    ["antiScanBanDurationMin", 0, 525600],
+    ["antiKeyBruteThreshold", 3, 200],
+    ["antiKeyBruteWindowMin", 1, 1440],
+    ["antiKeyBruteBanDurationMin", 0, 525600],
+    ["ipRateLimitRpm", 5, 10000],
+    ["promptGuardAutoBanThreshold", 1, 100],
+  ];
+  for (const [f, min, max] of intFields) {
+    if (patch[f] !== undefined && Number.isFinite(Number(patch[f]))) {
+      next[f] = Math.min(max, Math.max(min, Math.floor(Number(patch[f]))));
+    }
+  }
+  if (["off", "log", "block"].includes(patch.promptGuardMode)) {
+    next.promptGuardMode = patch.promptGuardMode;
+  }
+  if (Array.isArray(patch.blockedCountries)) {
+    const seen = new Set();
+    const clean = [];
+    for (const c of patch.blockedCountries) {
+      const code = String(c || "").trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(code) && !seen.has(code)) {
+        seen.add(code);
+        clean.push(code);
+      }
+    }
+    next.blockedCountries = clean;
+  }
+  await securityConfigKv.set("config", next);
+  return next;
 }

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
-import { deleteApiKey, getApiKeyById, updateApiKey } from "@/lib/localDb";
+import { deleteApiKey, getApiKeyById, updateApiKey, getApiKeyUsage } from "@/lib/localDb";
 import { validateKeyAccessInput } from "@/shared/utils/keyAccess.js";
+import { validateKeyLimitsInput } from "@/shared/utils/keyLimits.js";
+import { getKeyRuntimeRateUsage } from "@/lib/keyLimitsEnforcer.js";
 
 export async function GET(request, { params }) {
   try {
@@ -9,7 +11,16 @@ export async function GET(request, { params }) {
     if (!key) {
       return NextResponse.json({ error: "Key not found" }, { status: 404 });
     }
-    return NextResponse.json({ key });
+    const usage = await getApiKeyUsage(id).catch(() => null);
+    return NextResponse.json({
+      key: {
+        ...key,
+        usage: {
+          ...(usage || {}),
+          ...getKeyRuntimeRateUsage(id),
+        },
+      },
+    });
   } catch (error) {
     console.log("Error fetching key:", error);
     return NextResponse.json({ error: "Failed to fetch key" }, { status: 500 });
@@ -20,7 +31,7 @@ export async function PUT(request, { params }) {
   try {
     const { id } = await params;
     const body = await request.json();
-    const { isActive, access } = body;
+    const { isActive, access, limits, name } = body;
 
     const existing = await getApiKeyById(id);
     if (!existing) {
@@ -29,15 +40,30 @@ export async function PUT(request, { params }) {
 
     const updateData = {};
     if (isActive !== undefined) updateData.isActive = isActive;
+    if (typeof name === "string" && name.trim()) updateData.name = name.trim();
     if (access !== undefined) {
       const checked = validateKeyAccessInput(access);
       if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
       updateData.access = checked.value;
     }
+    if (limits !== undefined) {
+      const checkedLimits = validateKeyLimitsInput(limits);
+      if (!checkedLimits.ok) return NextResponse.json({ error: checkedLimits.error }, { status: 400 });
+      updateData.limits = checkedLimits.value;
+    }
 
     const updated = await updateApiKey(id, updateData);
+    const usage = await getApiKeyUsage(id).catch(() => null);
 
-    return NextResponse.json({ key: updated });
+    return NextResponse.json({
+      key: {
+        ...updated,
+        usage: {
+          ...(usage || {}),
+          ...getKeyRuntimeRateUsage(id),
+        },
+      },
+    });
   } catch (error) {
     console.log("Error updating key:", error);
     return NextResponse.json({ error: "Failed to update key" }, { status: 500 });

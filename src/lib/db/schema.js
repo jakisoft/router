@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -77,6 +77,7 @@ export const TABLES = {
       createdAt: "TEXT NOT NULL",
       accessRestricted: "INTEGER DEFAULT 0",
       accessAllow: "TEXT",
+      limits: "TEXT",
     },
     indexes: ["CREATE INDEX IF NOT EXISTS idx_ak_key ON apiKeys(key)"],
   },
@@ -202,6 +203,61 @@ export const TABLES = {
       isLocal: "INTEGER DEFAULT 0",
       isProxy: "INTEGER DEFAULT 0",
       isHosting: "INTEGER DEFAULT 0",
+      updatedAt: "TEXT NOT NULL",
+    },
+  },
+  loginAttempts: {
+    columns: {
+      id: "INTEGER PRIMARY KEY AUTOINCREMENT",
+      ip: "TEXT NOT NULL",
+      status: "TEXT NOT NULL",
+      reason: "TEXT",
+      userAgent: "TEXT",
+      countryCode: "TEXT",
+      createdAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_la_ip ON loginAttempts(ip)",
+      "CREATE INDEX IF NOT EXISTS idx_la_created ON loginAttempts(createdAt DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_la_status ON loginAttempts(status)",
+    ],
+  },
+  securityThreats: {
+    columns: {
+      id: "INTEGER PRIMARY KEY AUTOINCREMENT",
+      ip: "TEXT NOT NULL",
+      category: "TEXT NOT NULL",
+      severity: "TEXT DEFAULT 'medium'",
+      method: "TEXT",
+      path: "TEXT",
+      detail: "TEXT",
+      action: "TEXT DEFAULT 'logged'",
+      apiKeyName: "TEXT",
+      userAgent: "TEXT",
+      countryCode: "TEXT",
+      createdAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_st_ip ON securityThreats(ip)",
+      "CREATE INDEX IF NOT EXISTS idx_st_created ON securityThreats(createdAt DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_st_cat ON securityThreats(category)",
+    ],
+  },
+  apiKeyUsageCounters: {
+    columns: {
+      keyId: "TEXT PRIMARY KEY",
+      totalRequests: "INTEGER DEFAULT 0",
+      totalTokens: "INTEGER DEFAULT 0",
+      totalCost: "REAL DEFAULT 0",
+      dayKey: "TEXT",
+      dayRequests: "INTEGER DEFAULT 0",
+      dayTokens: "INTEGER DEFAULT 0",
+      dayCost: "REAL DEFAULT 0",
+      monthKey: "TEXT",
+      monthRequests: "INTEGER DEFAULT 0",
+      monthTokens: "INTEGER DEFAULT 0",
+      monthCost: "REAL DEFAULT 0",
+      lastUsedAt: "TEXT",
       updatedAt: "TEXT NOT NULL",
     },
   },

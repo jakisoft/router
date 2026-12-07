@@ -2,6 +2,7 @@ import { getAdapter } from "./driver.js";
 import { stringifyJson, parseJson } from "./helpers/jsonCol.js";
 import { keyAccessFromColumns, keyAccessToColumns, validateKeyAccessInput } from "@/shared/utils/keyAccess.js";
 import { KEY_ACCESS_UNRESTRICTED } from "@/shared/constants/keyAccess.js";
+import { keyLimitsFromColumn, keyLimitsToColumn } from "@/shared/utils/keyLimits.js";
 import { encryptSensitiveFields, decryptSensitiveFields } from "@/lib/atRestCrypto.js";
 import { invalidateModelsListCache } from "../../sse/services/modelsListCache.js";
 
@@ -28,6 +29,7 @@ export {
 
 export {
   getApiKeys, getApiKeyById, getApiKeyByKey, createApiKey, updateApiKey, deleteApiKey, validateApiKey,
+  getApiKeyUsage, getAllApiKeyUsage, recordApiKeyUsage, resetApiKeyUsage,
 } from "./repos/apiKeysRepo.js";
 
 export {
@@ -64,6 +66,9 @@ export {
   incrementBlockedIpHit, purgeExpiredBlockedIps, insertIpRequestLog,
   updateRecentIpLogModel, getIpGeoCache, getIpGeoCacheMany, upsertIpGeoCache,
   getIpRequestSummary, getIpSecurityStats, getIpDetailLogs, clearIpRequestLogs,
+  insertLoginAttempt, countRecentFailedLogins, getLoginAttempts, clearLoginAttempts,
+  insertSecurityThreat, countRecentThreatsByIp, getSecurityThreats, clearSecurityThreats,
+  getSecurityConfig, updateSecurityConfig, DEFAULT_SECURITY_CONFIG,
 } from "./repos/ipSecurityRepo.js";
 
 export async function exportDb() {
@@ -88,7 +93,7 @@ export async function exportDb() {
     })),
     providerNodes: db.all(`SELECT * FROM providerNodes`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, type: r.type, name: r.name, createdAt: r.createdAt, updatedAt: r.updatedAt })),
     proxyPools: db.all(`SELECT * FROM proxyPools`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, isActive: r.isActive === 1, testStatus: r.testStatus, createdAt: r.createdAt, updatedAt: r.updatedAt })),
-    apiKeys: db.all(`SELECT * FROM apiKeys`).map((r) => ({ id: r.id, key: r.key, name: r.name, machineId: r.machineId, isActive: r.isActive === 1, createdAt: r.createdAt, access: keyAccessFromColumns(r.accessRestricted, r.accessAllow) })),
+    apiKeys: db.all(`SELECT * FROM apiKeys`).map((r) => ({ id: r.id, key: r.key, name: r.name, machineId: r.machineId, isActive: r.isActive === 1, createdAt: r.createdAt, access: keyAccessFromColumns(r.accessRestricted, r.accessAllow), limits: keyLimitsFromColumn(r.limits) })),
     blockedIps: db.all(`SELECT * FROM blockedIps`).map((r) => ({ id: r.id, ip: r.ip, scope: r.scope || "api", reason: r.reason || "", expiresAt: r.expiresAt || null, blockedHits: r.blockedHits || 0, lastBlockedAt: r.lastBlockedAt || null, createdAt: r.createdAt, updatedAt: r.updatedAt })),
     combos: db.all(`SELECT * FROM combos`).map((r) => ({ id: r.id, name: r.name, kind: r.kind, models: parseJson(r.models, []), createdAt: r.createdAt, updatedAt: r.updatedAt })),
     modelAliases: {},
@@ -175,9 +180,10 @@ export async function importDb(payload) {
         access = checked.value;
       }
       const cols = keyAccessToColumns(access);
+      const limitsCol = keyLimitsToColumn(k.limits);
       db.run(
-        `INSERT OR REPLACE INTO apiKeys(id, key, name, machineId, isActive, createdAt, accessRestricted, accessAllow) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
-        [k.id, k.key, k.name || null, k.machineId || null, k.isActive === false ? 0 : 1, k.createdAt || new Date().toISOString(), cols.accessRestricted, cols.accessAllow]
+        `INSERT OR REPLACE INTO apiKeys(id, key, name, machineId, isActive, createdAt, accessRestricted, accessAllow, limits) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [k.id, k.key, k.name || null, k.machineId || null, k.isActive === false ? 0 : 1, k.createdAt || new Date().toISOString(), cols.accessRestricted, cols.accessAllow, limitsCol]
       );
     }
     for (const c of payload.combos || []) {

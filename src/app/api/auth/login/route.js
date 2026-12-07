@@ -10,6 +10,8 @@ import { isLocalRequest } from "@/dashboardGuard";
 import { isTelegram2faEnabled, createLoginChallenge, extractRealIp, initTelegramBot } from "@/lib/telegram/bot.js";
 import { getAdapter } from "@/lib/db/driver.js";
 import { recordSecurityEvent } from "@/lib/trustEvents.js";
+import { extractRequestIp, checkIpBlocked } from "@/lib/ipSecurity";
+import { recordLoginAttemptAndCheckBan } from "@/lib/securityEngine";
 
 const RESET_HINT = "Forgot password? Reset via INITIAL_PASSWORD environment variable.";
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
@@ -24,8 +26,30 @@ function isTunnelRequest(request, settings) {
 export async function POST(request) {
   try {
     const ip = getClientIp(request);
+    const realIp = extractRequestIp(request);
+
+    const blockedRule = await checkIpBlocked(realIp, "dashboard");
+    if (blockedRule) {
+      await recordLoginAttemptAndCheckBan({
+        request,
+        ip: realIp,
+        status: "blocked",
+        reason: blockedRule.reason || "IP blocked",
+      });
+      return NextResponse.json(
+        { error: "Access denied: Your IP address has been blocked" },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
+
     const lock = checkLock(ip);
     if (lock.locked) {
+      await recordLoginAttemptAndCheckBan({
+        request,
+        ip: realIp,
+        status: "locked",
+        reason: `Rate limited (${lock.retryAfter}s)`,
+      });
       return NextResponse.json(
         { error: `Too many failed attempts. Try again in ${lock.retryAfter}s. ${RESET_HINT}`, retryAfter: lock.retryAfter, resetHint: RESET_HINT },
         { status: 429, headers: { "Retry-After": String(lock.retryAfter) } }
@@ -36,6 +60,12 @@ export async function POST(request) {
     const settings = await getSettings();
 
     if (isTunnelRequest(request, settings) && settings.tunnelDashboardAccess !== true) {
+      await recordLoginAttemptAndCheckBan({
+        request,
+        ip: realIp,
+        status: "blocked",
+        reason: "Dashboard access via tunnel disabled",
+      });
       return NextResponse.json({ error: "Dashboard access via tunnel is disabled" }, { status: 403 });
     }
 
@@ -66,6 +96,12 @@ export async function POST(request) {
         !storedHash && !process.env.INITIAL_PASSWORD && !isLocalRequest(request);
 
       if (mustChangePassword) {
+        await recordLoginAttemptAndCheckBan({
+          request,
+          ip: realIp,
+          status: "blocked",
+          reason: "Default password must be changed",
+        });
         return NextResponse.json(
           { success: false, error: "Default password must be changed before remote access.", mustChangePassword },
           { status: 403, headers: NO_STORE_HEADERS }
@@ -74,9 +110,15 @@ export async function POST(request) {
 
       if (isTelegram2faEnabled()) {
         initTelegramBot();
-        const realIp = extractRealIp(request);
+        const tgIp = extractRealIp(request);
         const userAgent = request.headers.get("user-agent") || "";
-        const challenge = await createLoginChallenge({ ip: realIp, userAgent });
+        const challenge = await createLoginChallenge({ ip: tgIp, userAgent });
+        await recordLoginAttemptAndCheckBan({
+          request,
+          ip: realIp,
+          status: "2fa_pending",
+          reason: "Awaiting Telegram 2FA approval",
+        });
         return NextResponse.json({
           requires2fa: true,
           challengeId: challenge.challengeId,
@@ -87,16 +129,37 @@ export async function POST(request) {
       const cookieStore = await cookies();
       await setDashboardAuthCookie(cookieStore, request);
 
+      await recordLoginAttemptAndCheckBan({
+        request,
+        ip: realIp,
+        status: "success",
+        reason: "Authenticated",
+      });
+
       return NextResponse.json({ success: true, mustChangePassword: false }, { headers: NO_STORE_HEADERS });
     }
 
     const userAgent = request.headers.get("user-agent") || "";
     try {
       const db = await getAdapter();
-      recordSecurityEvent(db, { event: "login-failed", ip, userAgent });
+      recordSecurityEvent(db, { event: "login-failed", ip: realIp, userAgent });
     } catch {}
 
     const { remainingBeforeLock } = recordFail(ip);
+    const banResult = await recordLoginAttemptAndCheckBan({
+      request,
+      ip: realIp,
+      status: "failed",
+      reason: "Invalid password",
+    });
+
+    if (banResult?.autoBanned) {
+      return NextResponse.json(
+        { error: "Too many failed attempts. Your IP has been temporarily blocked." },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
+
     const postLock = checkLock(ip);
     if (postLock.locked) {
       return NextResponse.json(

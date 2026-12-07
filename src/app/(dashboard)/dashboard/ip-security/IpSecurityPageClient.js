@@ -23,9 +23,15 @@ import {
   Wifi,
   AlertTriangle,
   Unlock,
+  LogIn,
+  Flame,
+  SlidersHorizontal,
+  Save,
+  X,
 } from "lucide-react";
-import { Card, Button, Input, Modal, ConfirmModal, CardSkeleton } from "@/shared/components";
+import { Card, Button, Input, Modal, ConfirmModal, CardSkeleton, Toggle } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
+import CountryFlag from "./CountryFlag";
 
 const DURATION_OPTIONS = [
   { value: "permanent", label: "Permanent", minutes: 0 },
@@ -35,6 +41,18 @@ const DURATION_OPTIONS = [
   { value: "10080", label: "7 Days", minutes: 10080 },
   { value: "43200", label: "30 Days", minutes: 43200 },
 ];
+
+const THREAT_CATEGORY_LABELS = {
+  scanner: "Scanner Probe",
+  sqli_xss: "SQLi / XSS",
+  invalid_key_flood: "Key Brute-Force",
+  rate_limit: "IP Rate Limit",
+  prompt_injection: "Prompt Injection",
+  prompt_leak: "Output Leak",
+  proxy_blocked: "Proxy / VPN",
+  country_blocked: "Country Block",
+  login_bruteforce: "Login Brute-Force",
+};
 
 function formatRelativeTime(iso) {
   if (!iso) return "-";
@@ -73,6 +91,36 @@ function statusBadgeClass(status, blocked) {
   return "bg-red-500/15 text-red-500 border-red-500/30";
 }
 
+function loginStatusBadge(status) {
+  switch (status) {
+    case "success":
+      return { cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30", label: "Success" };
+    case "2fa_pending":
+      return { cls: "bg-blue-500/15 text-blue-500 border-blue-500/30", label: "2FA Pending" };
+    case "locked":
+      return { cls: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30", label: "Locked" };
+    case "blocked":
+      return { cls: "bg-red-500/15 text-red-500 border-red-500/30", label: "Blocked" };
+    case "2fa_denied":
+      return { cls: "bg-red-500/15 text-red-500 border-red-500/30", label: "2FA Denied" };
+    default:
+      return { cls: "bg-red-500/15 text-red-500 border-red-500/30", label: "Failed" };
+  }
+}
+
+function severityBadge(severity) {
+  switch (severity) {
+    case "critical":
+      return "bg-red-600/15 text-red-500 border-red-500/40";
+    case "high":
+      return "bg-orange-500/15 text-orange-500 border-orange-500/30";
+    case "low":
+      return "bg-blue-500/15 text-blue-500 border-blue-500/30";
+    default:
+      return "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30";
+  }
+}
+
 export default function IpSecurityPageClient() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -87,9 +135,19 @@ export default function IpSecurityPageClient() {
     blockedRequests: 0,
     activeBlockedIps: 0,
     totalBlockedHits: 0,
+    totalLoginAttempts: 0,
+    failedLoginAttempts: 0,
+    totalThreats: 0,
   });
   const [requestIps, setRequestIps] = useState([]);
+  const [loginAttempts, setLoginAttempts] = useState([]);
+  const [securityThreats, setSecurityThreats] = useState([]);
   const [blockedIps, setBlockedIps] = useState([]);
+  const [securityConfig, setSecurityConfig] = useState(null);
+  const [configDraft, setConfigDraft] = useState(null);
+  const [countryInput, setCountryInput] = useState("");
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [configSavedNotice, setConfigSavedNotice] = useState(false);
   const [currentClientIp, setCurrentClientIp] = useState("");
 
   const [showBlockModal, setShowBlockModal] = useState(false);
@@ -116,8 +174,14 @@ export default function IpSecurityPageClient() {
         const data = await res.json();
         setStats(data.stats || {});
         setRequestIps(data.requestIps || []);
+        setLoginAttempts(data.loginAttempts || []);
+        setSecurityThreats(data.securityThreats || []);
         setBlockedIps(data.blockedIps || []);
         setCurrentClientIp(data.currentClientIp || "");
+        if (data.securityConfig) {
+          setSecurityConfig(data.securityConfig);
+          setConfigDraft((prev) => prev || data.securityConfig);
+        }
       }
     } catch (error) {
       console.log("Error fetching IP security overview:", error);
@@ -157,11 +221,11 @@ export default function IpSecurityPageClient() {
     }
   };
 
-  const openBlockModal = (prefillIp = "") => {
+  const openBlockModal = (prefillIp = "", defaultScope = "api", defaultReason = "") => {
     setBlockIpInput(prefillIp);
-    setBlockScope("api");
+    setBlockScope(defaultScope);
     setBlockDuration("permanent");
-    setBlockReason("");
+    setBlockReason(defaultReason);
     setBlockError("");
     setShowBlockModal(true);
   };
@@ -217,17 +281,21 @@ export default function IpSecurityPageClient() {
     }
   };
 
-  const handleClearLogs = (targetIp = null) => {
+  const handleClearLogs = (type = "requests", targetIp = null) => {
+    const labelMap = {
+      requests: targetIp ? `API request logs for ${targetIp}` : "all API request IP logs",
+      logins: "all login attempt logs",
+      threats: "all security threat logs",
+    };
     setConfirmState({
-      title: targetIp ? "Clear IP Logs" : "Clear All IP Logs",
-      message: targetIp
-        ? `Remove all recorded API request logs for ${targetIp}? Blocked rules will stay intact.`
-        : "Remove all recorded API request IP logs? Blocked IP rules will remain active.",
+      title: "Clear Logs",
+      message: `Remove ${labelMap[type] || "logs"}? Active blocked IP rules will remain intact.`,
       onConfirm: async () => {
         setConfirmState(null);
         try {
-          const qs = targetIp ? `?ip=${encodeURIComponent(targetIp)}` : "";
-          const res = await fetch(`/api/ip-security/logs${qs}`, { method: "DELETE" });
+          const params = new URLSearchParams({ type });
+          if (targetIp) params.set("ip", targetIp);
+          const res = await fetch(`/api/ip-security/logs?${params.toString()}`, { method: "DELETE" });
           if (res.ok) {
             await fetchOverview({ silent: true });
             if (detailIp && (!targetIp || detailIp === targetIp)) {
@@ -235,9 +303,51 @@ export default function IpSecurityPageClient() {
             }
           }
         } catch (error) {
-          console.log("Error clearing IP logs:", error);
+          console.log("Error clearing logs:", error);
         }
       },
+    });
+  };
+
+  const handleSaveConfig = async () => {
+    if (!configDraft) return;
+    setSavingConfig(true);
+    setConfigSavedNotice(false);
+    try {
+      const res = await fetch("/api/ip-security/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(configDraft),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSecurityConfig(data.config);
+        setConfigDraft(data.config);
+        setConfigSavedNotice(true);
+        setTimeout(() => setConfigSavedNotice(false), 2500);
+      }
+    } catch (error) {
+      console.log("Error saving security config:", error);
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const addBlockedCountry = () => {
+    const code = countryInput.trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code) || !configDraft) return;
+    const current = configDraft.blockedCountries || [];
+    if (!current.includes(code)) {
+      setConfigDraft({ ...configDraft, blockedCountries: [...current, code] });
+    }
+    setCountryInput("");
+  };
+
+  const removeBlockedCountry = (code) => {
+    if (!configDraft) return;
+    setConfigDraft({
+      ...configDraft,
+      blockedCountries: (configDraft.blockedCountries || []).filter((c) => c !== code),
     });
   };
 
@@ -266,6 +376,51 @@ export default function IpSecurityPageClient() {
       return hay.includes(q);
     });
   }, [requestIps, search, statusFilter]);
+
+  const filteredLogins = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return loginAttempts.filter((item) => {
+      if (statusFilter === "blocked" && item.status === "success") return false;
+      if (statusFilter === "allowed" && item.status !== "success") return false;
+      if (!q) return true;
+      const hay = [
+        item.ip,
+        item.status,
+        item.reason,
+        item.geo?.country,
+        item.geo?.city,
+        item.geo?.isp,
+        item.clientInfo?.client,
+        item.clientInfo?.os,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [loginAttempts, search, statusFilter]);
+
+  const filteredThreats = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return securityThreats;
+    return securityThreats.filter((item) => {
+      const hay = [
+        item.ip,
+        item.category,
+        item.severity,
+        item.path,
+        item.detail,
+        item.action,
+        item.apiKeyName,
+        item.geo?.country,
+        item.geo?.isp,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [securityThreats, search]);
 
   const filteredBlockedIps = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -309,53 +464,63 @@ export default function IpSecurityPageClient() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-medium text-text-muted uppercase tracking-wide">Unique IPs</p>
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-text-muted uppercase tracking-wide truncate">Unique IPs</p>
               <p className="text-2xl font-bold text-text-main mt-1" data-i18n-skip="true">{stats.uniqueIps || 0}</p>
             </div>
-            <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <Globe className="size-5" />
+            <div className="size-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Globe className="size-4.5" />
             </div>
           </div>
         </Card>
 
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-medium text-text-muted uppercase tracking-wide">API Requests</p>
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-text-muted uppercase tracking-wide truncate">API Requests</p>
               <p className="text-2xl font-bold text-text-main mt-1" data-i18n-skip="true">{stats.totalRequests || 0}</p>
             </div>
-            <div className="size-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
-              <Activity className="size-5" />
+            <div className="size-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+              <Activity className="size-4.5" />
             </div>
           </div>
         </Card>
 
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-medium text-text-muted uppercase tracking-wide">Blocked IPs</p>
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-text-muted uppercase tracking-wide truncate">Failed Logins</p>
+              <p className="text-2xl font-bold text-amber-500 mt-1" data-i18n-skip="true">{stats.failedLoginAttempts || 0}</p>
+            </div>
+            <div className="size-9 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+              <LogIn className="size-4.5" />
+            </div>
+          </div>
+        </Card>
+
+        <Card padding="sm">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-text-muted uppercase tracking-wide truncate">Threats Caught</p>
+              <p className="text-2xl font-bold text-orange-500 mt-1" data-i18n-skip="true">{stats.totalThreats || 0}</p>
+            </div>
+            <div className="size-9 rounded-xl bg-orange-500/10 text-orange-500 flex items-center justify-center shrink-0">
+              <Flame className="size-4.5" />
+            </div>
+          </div>
+        </Card>
+
+        <Card padding="sm" className="col-span-2 lg:col-span-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-text-muted uppercase tracking-wide truncate">Blocked IPs</p>
               <p className="text-2xl font-bold text-red-500 mt-1" data-i18n-skip="true">{stats.activeBlockedIps || 0}</p>
             </div>
-            <div className="size-10 rounded-xl bg-red-500/10 text-red-500 flex items-center justify-center shrink-0">
-              <ShieldBan className="size-5" />
-            </div>
-          </div>
-        </Card>
-
-        <Card padding="sm">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-medium text-text-muted uppercase tracking-wide">Blocked Attempts</p>
-              <p className="text-2xl font-bold text-amber-500 mt-1" data-i18n-skip="true">
-                {Math.max(stats.totalBlockedHits || 0, stats.blockedRequests || 0)}
-              </p>
-            </div>
-            <div className="size-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
-              <Ban className="size-5" />
+            <div className="size-9 rounded-xl bg-red-500/10 text-red-500 flex items-center justify-center shrink-0">
+              <ShieldBan className="size-4.5" />
             </div>
           </div>
         </Card>
@@ -369,7 +534,7 @@ export default function IpSecurityPageClient() {
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">IP Security</h2>
-              <p className="text-xs text-text-muted">Monitor API client IPs with geolocation details and block unwanted traffic</p>
+              <p className="text-xs text-text-muted">Monitor API client IPs, login attempts, intrusion threats, and firewall rules</p>
             </div>
           </div>
 
@@ -397,10 +562,10 @@ export default function IpSecurityPageClient() {
               <span>Refresh</span>
             </button>
 
-            {requestIps.length > 0 && (
+            {(activeTab === "requests" || activeTab === "logins" || activeTab === "threats") && (
               <button
                 type="button"
-                onClick={() => handleClearLogs(null)}
+                onClick={() => handleClearLogs(activeTab, null)}
                 className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-border/70 bg-surface hover:bg-red-500/10 hover:text-red-500 hover:border-red-500/30 text-xs font-medium text-text-muted transition-colors cursor-pointer"
               >
                 <Trash2 className="size-3.5" />
@@ -416,14 +581,12 @@ export default function IpSecurityPageClient() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <div className="inline-flex items-center rounded-xl border border-border/70 bg-bg/70 p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border/70 bg-bg/70 p-1">
             <button
               type="button"
-              onClick={() => setActiveTab("requests")}
+              onClick={() => { setActiveTab("requests"); setStatusFilter("all"); }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                activeTab === "requests"
-                  ? "bg-primary text-white shadow-2xs"
-                  : "text-text-muted hover:text-text-main"
+                activeTab === "requests" ? "bg-primary text-white shadow-2xs" : "text-text-muted hover:text-text-main"
               }`}
             >
               <span>API Request IPs</span>
@@ -431,13 +594,38 @@ export default function IpSecurityPageClient() {
                 {requestIps.length}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => { setActiveTab("logins"); setStatusFilter("all"); }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                activeTab === "logins" ? "bg-amber-500 text-white shadow-2xs" : "text-text-muted hover:text-text-main"
+              }`}
+            >
+              <span>Login Attempts</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === "logins" ? "bg-white/20 text-white" : "bg-surface-2 text-text-muted"}`} data-i18n-skip="true">
+                {loginAttempts.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("threats")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                activeTab === "threats" ? "bg-orange-500 text-white shadow-2xs" : "text-text-muted hover:text-text-main"
+              }`}
+            >
+              <span>Security Threats</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${activeTab === "threats" ? "bg-white/20 text-white" : "bg-surface-2 text-text-muted"}`} data-i18n-skip="true">
+                {securityThreats.length}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => setActiveTab("blocked")}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                activeTab === "blocked"
-                  ? "bg-red-500 text-white shadow-2xs"
-                  : "text-text-muted hover:text-text-main"
+                activeTab === "blocked" ? "bg-red-500 text-white shadow-2xs" : "text-text-muted hover:text-text-main"
               }`}
             >
               <span>Blocked IPs</span>
@@ -445,42 +633,59 @@ export default function IpSecurityPageClient() {
                 {blockedIps.length}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("rules")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                activeTab === "rules" ? "bg-primary text-white shadow-2xs" : "text-text-muted hover:text-text-main"
+              }`}
+            >
+              <SlidersHorizontal className="size-3.5" />
+              <span>Protection Rules</span>
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
-            {activeTab === "requests" && (
-              <div className="inline-flex items-center rounded-xl border border-border/70 bg-bg/60 p-0.5">
-                {["all", "allowed", "blocked"].map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setStatusFilter(f)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium capitalize transition-colors cursor-pointer ${
-                      statusFilter === f
-                        ? "bg-surface-2 text-text-main shadow-2xs"
-                        : "text-text-muted hover:text-text-main"
-                    }`}
-                  >
-                    {f === "all" ? "All" : f === "allowed" ? "Allowed" : "Blocked"}
-                  </button>
-                ))}
+          {activeTab !== "rules" && (
+            <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
+              {(activeTab === "requests" || activeTab === "logins") && (
+                <div className="inline-flex items-center rounded-xl border border-border/70 bg-bg/60 p-0.5">
+                  {["all", "allowed", "blocked"].map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setStatusFilter(f)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        statusFilter === f
+                          ? "bg-surface-2 text-text-main shadow-2xs"
+                          : "text-text-muted hover:text-text-main"
+                      }`}
+                    >
+                      {f === "all"
+                        ? "All"
+                        : f === "allowed"
+                          ? activeTab === "logins" ? "Success" : "Allowed"
+                          : activeTab === "logins" ? "Failed" : "Blocked"}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="relative w-full sm:w-64">
+                <Search className="size-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search IP, country, ISP, path..."
+                  className="w-full h-8 pl-8 pr-3 rounded-xl border border-border/70 bg-surface text-xs text-text-main placeholder:text-text-muted/70 outline-none focus:border-primary"
+                />
               </div>
-            )}
-
-            <div className="relative w-full sm:w-64">
-              <Search className="size-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search IP, country, ISP, path..."
-                className="w-full h-8 pl-8 pr-3 rounded-xl border border-border/70 bg-surface text-xs text-text-main placeholder:text-text-muted/70 outline-none focus:border-primary"
-              />
             </div>
-          </div>
+          )}
         </div>
 
-        {activeTab === "requests" ? (
+        {activeTab === "requests" && (
           filteredRequestIps.length === 0 ? (
             <div className="text-center py-12 rounded-xl border border-dashed border-border/70 bg-bg/40">
               <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-primary/10 text-primary mb-3">
@@ -494,22 +699,19 @@ export default function IpSecurityPageClient() {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-border/60 bg-bg/70 text-[11px] font-semibold text-text-muted uppercase tracking-wider">
-                    <th className="py-2.5 px-3">IP Address</th>
-                    <th className="py-2.5 px-3">Location & Flag</th>
-                    <th className="py-2.5 px-3">ISP / Network</th>
-                    <th className="py-2.5 px-3">Requests</th>
-                    <th className="py-2.5 px-3">Last Activity</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3 text-right">Actions</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">IP Address</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Location</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">ISP / Network</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap text-center">Requests</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Last Activity</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap text-center">Status</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/50 text-xs">
                   {filteredRequestIps.map((item) => (
-                    <tr
-                      key={item.ip}
-                      className="hover:bg-surface-2/40 transition-colors"
-                    >
-                      <td className="py-3 px-3 align-top">
+                    <tr key={item.ip} className="hover:bg-surface-2/40 transition-colors">
+                      <td className="py-3 px-3.5 align-middle whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <code className="font-mono font-semibold text-text-main" data-i18n-skip="true">{item.ip}</code>
                           <button
@@ -525,65 +727,63 @@ export default function IpSecurityPageClient() {
                             )}
                           </button>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1 mt-1">
-                          {item.geo?.isLocal && (
-                            <span className="px-1.5 py-0.2 rounded bg-blue-500/10 text-blue-500 text-[10px] font-medium">Local</span>
-                          )}
-                          {item.geo?.isProxy && (
-                            <span className="px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-500 text-[10px] font-medium">Proxy/VPN</span>
-                          )}
-                          {item.geo?.isHosting && (
-                            <span className="px-1.5 py-0.2 rounded bg-purple-500/10 text-purple-500 text-[10px] font-medium">Hosting</span>
-                          )}
-                          {currentClientIp === item.ip && (
-                            <span className="px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-500 text-[10px] font-medium">You</span>
-                          )}
-                        </div>
+                        {(item.geo?.isLocal || item.geo?.isProxy || item.geo?.isHosting || currentClientIp === item.ip) && (
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            {item.geo?.isLocal && (
+                              <span className="px-1.5 py-0.2 rounded bg-blue-500/10 text-blue-500 text-[10px] font-medium">Local</span>
+                            )}
+                            {item.geo?.isProxy && (
+                              <span className="px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-500 text-[10px] font-medium">Proxy/VPN</span>
+                            )}
+                            {item.geo?.isHosting && (
+                              <span className="px-1.5 py-0.2 rounded bg-purple-500/10 text-purple-500 text-[10px] font-medium">Hosting</span>
+                            )}
+                            {currentClientIp === item.ip && (
+                              <span className="px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-500 text-[10px] font-medium">You</span>
+                            )}
+                          </div>
+                        )}
                       </td>
 
-                      <td className="py-3 px-3 align-top">
-                        <div className="flex items-center gap-2">
-                          <span className="text-lg leading-none" data-i18n-skip="true">{item.geo?.flag || "🌐"}</span>
+                      <td className="py-3 px-3.5 align-middle">
+                        <div className="flex items-center gap-2.5 min-w-[140px]">
+                          <CountryFlag countryCode={item.geo?.countryCode} isLocal={item.geo?.isLocal} size="sm" />
                           <div className="min-w-0">
-                            <p className="font-medium text-text-main truncate max-w-[160px]" data-i18n-skip="true">
+                            <p className="font-medium text-text-main truncate max-w-[155px] leading-tight" data-i18n-skip="true">
                               {item.geo?.country || "Unknown"}
-                              {item.geo?.countryCode ? ` (${item.geo.countryCode})` : ""}
+                              {item.geo?.countryCode && !item.geo?.isLocal ? ` (${item.geo.countryCode})` : ""}
                             </p>
-                            {(item.geo?.city || item.geo?.region) && (
-                              <p className="text-[11px] text-text-muted truncate max-w-[160px]" data-i18n-skip="true">
-                                {[item.geo.city, item.geo.region].filter(Boolean).join(", ")}
-                              </p>
-                            )}
+                            <p className="text-[11px] text-text-muted truncate max-w-[155px] leading-tight mt-0.5" data-i18n-skip="true">
+                              {[item.geo?.city, item.geo?.region].filter(Boolean).join(", ") || "-"}
+                            </p>
                           </div>
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 align-top">
-                        <p className="text-text-main truncate max-w-[170px]" data-i18n-skip="true">
-                          {item.geo?.isp || item.geo?.org || "-"}
-                        </p>
-                        {item.geo?.asn && (
-                          <p className="text-[10px] font-mono text-text-muted truncate max-w-[170px]" data-i18n-skip="true">
-                            {item.geo.asn}
+                      <td className="py-3 px-3.5 align-middle">
+                        <div className="min-w-[120px] max-w-[175px]">
+                          <p className="text-text-main truncate leading-tight" data-i18n-skip="true">
+                            {item.geo?.isp || item.geo?.org || "-"}
+                          </p>
+                          <p className="text-[10px] font-mono text-text-muted truncate leading-tight mt-0.5" data-i18n-skip="true">
+                            {item.geo?.asn || "-"}
+                          </p>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3.5 align-middle text-center whitespace-nowrap">
+                        <span className="font-semibold text-text-main" data-i18n-skip="true">{item.totalRequests}</span>
+                        {item.blockedRequests > 0 && (
+                          <p className="text-[10px] text-red-500 font-medium leading-tight mt-0.5" data-i18n-skip="true">
+                            {item.blockedRequests} blocked
                           </p>
                         )}
                       </td>
 
-                      <td className="py-3 px-3 align-top">
-                        <div className="flex flex-col gap-1">
-                          <span className="font-semibold text-text-main" data-i18n-skip="true">{item.totalRequests}</span>
-                          {item.blockedRequests > 0 && (
-                            <span className="inline-flex items-center gap-1 text-[10px] text-red-500 font-medium" data-i18n-skip="true">
-                              {item.blockedRequests} blocked
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-3 align-top">
-                        <div className="flex flex-col gap-0.5 max-w-[230px]">
+                      <td className="py-3 px-3.5 align-middle">
+                        <div className="flex flex-col gap-0.5 max-w-[235px]">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <span className={`px-1.5 py-0.2 rounded border text-[10px] font-mono ${statusBadgeClass(item.lastStatus, item.lastBlocked)}`} data-i18n-skip="true">
+                            <span className={`px-1.5 py-0.2 rounded border text-[10px] font-mono shrink-0 ${statusBadgeClass(item.lastStatus, item.lastBlocked)}`} data-i18n-skip="true">
                               {item.lastMethod} {item.lastStatus}
                             </span>
                             <code className="text-[11px] font-mono text-text-main truncate" data-i18n-skip="true">
@@ -613,21 +813,21 @@ export default function IpSecurityPageClient() {
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 align-top">
+                      <td className="py-3 px-3.5 align-middle text-center whitespace-nowrap">
                         {item.isBlocked ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/15 text-red-500 border border-red-500/30 text-[10px] font-semibold">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-500/15 text-red-500 border border-red-500/30 text-[10px] font-semibold">
                             <ShieldBan className="size-3" />
                             <span>Blocked</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-semibold">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-semibold">
                             <ShieldCheck className="size-3" />
                             <span>Allowed</span>
                           </span>
                         )}
                       </td>
 
-                      <td className="py-3 px-3 align-top text-right">
+                      <td className="py-3 px-3.5 align-middle text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
@@ -649,7 +849,7 @@ export default function IpSecurityPageClient() {
                           ) : (
                             <button
                               type="button"
-                              onClick={() => openBlockModal(item.ip)}
+                              onClick={() => openBlockModal(item.ip, "api")}
                               className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-500 text-[11px] font-medium transition-colors cursor-pointer"
                             >
                               <Ban className="size-3" />
@@ -664,128 +864,585 @@ export default function IpSecurityPageClient() {
               </table>
             </div>
           )
-        ) : filteredBlockedIps.length === 0 ? (
-          <div className="text-center py-12 rounded-xl border border-dashed border-border/70 bg-bg/40">
-            <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-red-500/10 text-red-500 mb-3">
-              <ShieldCheck className="size-6" />
-            </div>
-            <p className="text-sm font-medium text-text-main mb-1">No blocked IPs</p>
-            <p className="text-xs text-text-muted mb-4">Add an IP address or CIDR range to block unwanted API requests</p>
-            <Button size="sm" onClick={() => openBlockModal("")}>
-              <Plus className="size-3.5 mr-1" />
-              <span>Block IP</span>
-            </Button>
-          </div>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-border/60">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-border/60 bg-bg/70 text-[11px] font-semibold text-text-muted uppercase tracking-wider">
-                  <th className="py-2.5 px-3">IP / CIDR</th>
-                  <th className="py-2.5 px-3">Location & Flag</th>
-                  <th className="py-2.5 px-3">Scope</th>
-                  <th className="py-2.5 px-3">Reason</th>
-                  <th className="py-2.5 px-3">Blocked Hits</th>
-                  <th className="py-2.5 px-3">Expires</th>
-                  <th className="py-2.5 px-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/50 text-xs">
-                {filteredBlockedIps.map((rule) => (
-                  <tr key={rule.id} className="hover:bg-surface-2/40 transition-colors">
-                    <td className="py-3 px-3 align-top">
-                      <code className="font-mono font-semibold text-red-500" data-i18n-skip="true">{rule.ip}</code>
-                      <p className="text-[10px] text-text-muted mt-0.5" data-i18n-skip="true">
-                        {formatDateTime(rule.createdAt)}
-                      </p>
-                    </td>
+        )}
 
-                    <td className="py-3 px-3 align-top">
-                      <div className="flex items-center gap-2">
-                        <span className="text-lg leading-none" data-i18n-skip="true">{rule.geo?.flag || "🌐"}</span>
-                        <div className="min-w-0">
-                          <p className="font-medium text-text-main truncate max-w-[150px]" data-i18n-skip="true">
-                            {rule.geo?.country || "Unknown"}
+        {activeTab === "logins" && (
+          filteredLogins.length === 0 ? (
+            <div className="text-center py-12 rounded-xl border border-dashed border-border/70 bg-bg/40">
+              <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-amber-500/10 text-amber-500 mb-3">
+                <LogIn className="size-6" />
+              </div>
+              <p className="text-sm font-medium text-text-main mb-1">No login attempts recorded yet</p>
+              <p className="text-xs text-text-muted">Dashboard sign-in successes, failures, lockouts, and 2FA events will appear here</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-border/60">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-border/60 bg-bg/70 text-[11px] font-semibold text-text-muted uppercase tracking-wider">
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Time</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">IP Address</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Location</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Client / Device</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap text-center">Result</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Reason</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50 text-xs">
+                  {filteredLogins.map((row) => {
+                    const badge = loginStatusBadge(row.status);
+                    return (
+                      <tr key={row.id} className="hover:bg-surface-2/40 transition-colors">
+                        <td className="py-3 px-3.5 align-middle whitespace-nowrap">
+                          <p className="text-text-main font-medium" data-i18n-skip="true">{formatRelativeTime(row.createdAt)}</p>
+                          <p className="text-[10px] text-text-muted" data-i18n-skip="true">{formatDateTime(row.createdAt)}</p>
+                        </td>
+
+                        <td className="py-3 px-3.5 align-middle whitespace-nowrap">
+                          <code className="font-mono font-semibold text-text-main" data-i18n-skip="true">{row.ip}</code>
+                          {row.geo?.isp && (
+                            <p className="text-[10px] text-text-muted truncate max-w-[150px]" data-i18n-skip="true">{row.geo.isp}</p>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-3.5 align-middle">
+                          <div className="flex items-center gap-2.5 min-w-[130px]">
+                            <CountryFlag countryCode={row.geo?.countryCode} isLocal={row.geo?.isLocal} size="sm" />
+                            <div className="min-w-0">
+                              <p className="font-medium text-text-main truncate max-w-[140px] leading-tight" data-i18n-skip="true">
+                                {row.geo?.country || "Unknown"}
+                              </p>
+                              <p className="text-[10px] text-text-muted truncate max-w-[140px] leading-tight mt-0.5" data-i18n-skip="true">
+                                {[row.geo?.city, row.geo?.region].filter(Boolean).join(", ") || "-"}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-3.5 align-middle">
+                          <p className="text-text-main truncate max-w-[170px]" data-i18n-skip="true">
+                            {row.clientInfo ? `${row.clientInfo.client} (${row.clientInfo.os})` : "-"}
                           </p>
-                          {rule.geo?.isp && (
-                            <p className="text-[10px] text-text-muted truncate max-w-[150px]" data-i18n-skip="true">
-                              {rule.geo.isp}
+                          {row.userAgent && (
+                            <p className="text-[10px] font-mono text-text-muted truncate max-w-[170px]" title={row.userAgent} data-i18n-skip="true">
+                              {row.userAgent}
                             </p>
                           )}
-                        </div>
-                      </div>
-                    </td>
+                        </td>
 
-                    <td className="py-3 px-3 align-top">
-                      <span
-                        className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                          rule.scope === "all"
+                        <td className="py-3 px-3.5 align-middle text-center whitespace-nowrap">
+                          <span className={`inline-flex px-2.5 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-3.5 align-middle">
+                          <p className="text-text-muted max-w-[180px] truncate" title={row.reason} data-i18n-skip="true">
+                            {row.reason || "-"}
+                          </p>
+                        </td>
+
+                        <td className="py-3 px-3.5 align-middle text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openDetailModal(row.ip)}
+                              className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-border/70 bg-surface hover:bg-surface-2 text-text-main text-[11px] font-medium cursor-pointer"
+                            >
+                              <Eye className="size-3" />
+                              <span>Details</span>
+                            </button>
+                            {row.isBlocked ? (
+                              <button
+                                type="button"
+                                onClick={() => handleUnblock({ id: row.blockedRuleId, ip: row.ip })}
+                                className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[11px] font-medium cursor-pointer"
+                              >
+                                <Unlock className="size-3" />
+                                <span>Unblock</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openBlockModal(row.ip, "all", "Suspicious login attempts")}
+                                className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-500 text-[11px] font-medium cursor-pointer"
+                              >
+                                <Ban className="size-3" />
+                                <span>Block</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+
+        {activeTab === "threats" && (
+          filteredThreats.length === 0 ? (
+            <div className="text-center py-12 rounded-xl border border-dashed border-border/70 bg-bg/40">
+              <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-emerald-500/10 text-emerald-500 mb-3">
+                <ShieldCheck className="size-6" />
+              </div>
+              <p className="text-sm font-medium text-text-main mb-1">No security threats detected</p>
+              <p className="text-xs text-text-muted">Scanner probes, brute-force attacks, scraping floods, and prompt-leak attempts will appear here</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-border/60">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-border/60 bg-bg/70 text-[11px] font-semibold text-text-muted uppercase tracking-wider">
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Time</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">IP & Location</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Threat Type</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Target & Detail</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap text-center">Action</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap text-right">Controls</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50 text-xs">
+                  {filteredThreats.map((t) => (
+                    <tr key={t.id} className="hover:bg-surface-2/40 transition-colors">
+                      <td className="py-3 px-3.5 align-middle whitespace-nowrap">
+                        <p className="text-text-main font-medium" data-i18n-skip="true">{formatRelativeTime(t.createdAt)}</p>
+                        <p className="text-[10px] text-text-muted" data-i18n-skip="true">{formatDateTime(t.createdAt)}</p>
+                      </td>
+
+                      <td className="py-3 px-3.5 align-middle">
+                        <div className="flex items-center gap-2.5">
+                          <CountryFlag countryCode={t.geo?.countryCode} isLocal={t.geo?.isLocal} size="sm" />
+                          <div className="min-w-0">
+                            <code className="font-mono font-semibold text-text-main block leading-tight" data-i18n-skip="true">{t.ip}</code>
+                            <p className="text-[10px] text-text-muted truncate max-w-[150px] leading-tight mt-0.5" data-i18n-skip="true">
+                              {t.geo?.country || "Unknown"}{t.geo?.isp ? ` • ${t.geo.isp}` : ""}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3.5 align-middle whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`inline-flex px-2 py-0.5 rounded-full border text-[10px] font-semibold uppercase ${severityBadge(t.severity)}`}>
+                            {t.severity}
+                          </span>
+                          <span className="font-medium text-text-main">
+                            {THREAT_CATEGORY_LABELS[t.category] || t.category}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3.5 align-middle">
+                        <div className="max-w-[280px]">
+                          <code className="text-[11px] font-mono text-text-main block truncate" data-i18n-skip="true">
+                            {t.method} {t.path}
+                          </code>
+                          <p className="text-[11px] text-text-muted truncate mt-0.5" title={t.detail} data-i18n-skip="true">
+                            {t.detail}
+                          </p>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3.5 align-middle text-center whitespace-nowrap">
+                        <span className={`inline-flex px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
+                          t.action === "auto_banned"
                             ? "bg-red-500/15 text-red-500 border-red-500/30"
-                            : "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
-                        }`}
-                      >
-                        {rule.scope === "all" ? "API & Dashboard" : "API Only"}
-                      </span>
-                    </td>
-
-                    <td className="py-3 px-3 align-top">
-                      <p className="text-text-main max-w-[200px] break-words" data-i18n-skip="true">
-                        {rule.reason || "-"}
-                      </p>
-                    </td>
-
-                    <td className="py-3 px-3 align-top">
-                      <span className="font-semibold text-text-main" data-i18n-skip="true">{rule.blockedHits || 0}</span>
-                      {rule.lastBlockedAt && (
-                        <p className="text-[10px] text-text-muted" data-i18n-skip="true">
-                          {formatRelativeTime(rule.lastBlockedAt)}
-                        </p>
-                      )}
-                    </td>
-
-                    <td className="py-3 px-3 align-top">
-                      {rule.expiresAt ? (
-                        <div className="flex flex-col">
-                          <span className="text-amber-600 dark:text-amber-400 font-medium" data-i18n-skip="true">
-                            {formatRelativeTime(rule.expiresAt)}
-                          </span>
-                          <span className="text-[10px] text-text-muted" data-i18n-skip="true">
-                            {formatDateTime(rule.expiresAt)}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full bg-surface-2 text-[10px] font-medium text-text-muted">
-                          Permanent
+                            : t.action === "blocked" || t.action === "redacted"
+                              ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                              : "bg-surface-2 text-text-muted border-border/60"
+                        }`}>
+                          {t.action === "auto_banned" ? "Auto-Banned" : t.action === "redacted" ? "Redacted" : t.action === "blocked" ? "Blocked" : "Logged"}
                         </span>
-                      )}
-                    </td>
+                      </td>
 
-                    <td className="py-3 px-3 align-top text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        {!rule.ip.includes("/") && (
+                      <td className="py-3 px-3.5 align-middle text-right whitespace-nowrap">
+                        {t.isBlocked ? (
                           <button
                             type="button"
-                            onClick={() => openDetailModal(rule.ip)}
-                            className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-border/70 bg-surface hover:bg-surface-2 text-text-main text-[11px] font-medium transition-colors cursor-pointer"
+                            onClick={() => handleUnblock({ id: t.blockedRuleId, ip: t.ip })}
+                            className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[11px] font-medium cursor-pointer"
                           >
-                            <Eye className="size-3" />
-                            <span>Details</span>
+                            <Unlock className="size-3" />
+                            <span>Unblock</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openBlockModal(t.ip, "all", t.detail || t.category)}
+                            className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-500 text-[11px] font-medium cursor-pointer"
+                          >
+                            <Ban className="size-3" />
+                            <span>Block</span>
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => handleUnblock({ id: rule.id })}
-                          className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[11px] font-medium transition-colors cursor-pointer"
-                        >
-                          <Unlock className="size-3" />
-                          <span>Unblock</span>
-                        </button>
-                      </div>
-                    </td>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+
+        {activeTab === "blocked" && (
+          filteredBlockedIps.length === 0 ? (
+            <div className="text-center py-12 rounded-xl border border-dashed border-border/70 bg-bg/40">
+              <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-red-500/10 text-red-500 mb-3">
+                <ShieldCheck className="size-6" />
+              </div>
+              <p className="text-sm font-medium text-text-main mb-1">No blocked IPs</p>
+              <p className="text-xs text-text-muted mb-4">Add an IP address or CIDR range to block unwanted API requests</p>
+              <Button size="sm" onClick={() => openBlockModal("")}>
+                <Plus className="size-3.5 mr-1" />
+                <span>Block IP</span>
+              </Button>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-border/60">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-border/60 bg-bg/70 text-[11px] font-semibold text-text-muted uppercase tracking-wider">
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">IP / CIDR</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Location</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap text-center">Scope</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Reason</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap text-center">Blocked Hits</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap">Expires</th>
+                    <th className="py-2.5 px-3.5 whitespace-nowrap text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border/50 text-xs">
+                  {filteredBlockedIps.map((rule) => (
+                    <tr key={rule.id} className="hover:bg-surface-2/40 transition-colors">
+                      <td className="py-3 px-3.5 align-middle whitespace-nowrap">
+                        <code className="font-mono font-semibold text-red-500 block" data-i18n-skip="true">{rule.ip}</code>
+                        <p className="text-[10px] text-text-muted mt-0.5" data-i18n-skip="true">
+                          {formatDateTime(rule.createdAt)}
+                        </p>
+                      </td>
+
+                      <td className="py-3 px-3.5 align-middle">
+                        <div className="flex items-center gap-2.5 min-w-[130px]">
+                          <CountryFlag countryCode={rule.geo?.countryCode} isLocal={rule.geo?.isLocal} size="sm" />
+                          <div className="min-w-0">
+                            <p className="font-medium text-text-main truncate max-w-[140px] leading-tight" data-i18n-skip="true">
+                              {rule.geo?.country || "Unknown"}
+                            </p>
+                            <p className="text-[10px] text-text-muted truncate max-w-[140px] leading-tight mt-0.5" data-i18n-skip="true">
+                              {rule.geo?.isp || "-"}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3.5 align-middle text-center whitespace-nowrap">
+                        <span
+                          className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${
+                            rule.scope === "all"
+                              ? "bg-red-500/15 text-red-500 border-red-500/30"
+                              : "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                          }`}
+                        >
+                          {rule.scope === "all" ? "API & Dashboard" : "API Only"}
+                        </span>
+                      </td>
+
+                      <td className="py-3 px-3.5 align-middle">
+                        <p className="text-text-main max-w-[200px] truncate" title={rule.reason} data-i18n-skip="true">
+                          {rule.reason || "-"}
+                        </p>
+                      </td>
+
+                      <td className="py-3 px-3.5 align-middle text-center whitespace-nowrap">
+                        <span className="font-semibold text-text-main" data-i18n-skip="true">{rule.blockedHits || 0}</span>
+                        {rule.lastBlockedAt && (
+                          <p className="text-[10px] text-text-muted" data-i18n-skip="true">
+                            {formatRelativeTime(rule.lastBlockedAt)}
+                          </p>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-3.5 align-middle whitespace-nowrap">
+                        {rule.expiresAt ? (
+                          <div className="flex flex-col">
+                            <span className="text-amber-600 dark:text-amber-400 font-medium" data-i18n-skip="true">
+                              {formatRelativeTime(rule.expiresAt)}
+                            </span>
+                            <span className="text-[10px] text-text-muted" data-i18n-skip="true">
+                              {formatDateTime(rule.expiresAt)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-surface-2 text-[10px] font-medium text-text-muted">
+                            Permanent
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-3.5 align-middle text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {!rule.ip.includes("/") && (
+                            <button
+                              type="button"
+                              onClick={() => openDetailModal(rule.ip)}
+                              className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-border/70 bg-surface hover:bg-surface-2 text-text-main text-[11px] font-medium cursor-pointer"
+                            >
+                              <Eye className="size-3" />
+                              <span>Details</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleUnblock({ id: rule.id })}
+                            className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[11px] font-medium cursor-pointer"
+                          >
+                            <Unlock className="size-3" />
+                            <span>Unblock</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+
+        {activeTab === "rules" && configDraft && (
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-border/70 bg-bg/50 p-4 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-text-main uppercase tracking-wide">Login Brute-Force Auto-Ban</p>
+                    <p className="text-[11px] text-text-muted mt-0.5">Automatically block IPs after repeated failed dashboard logins</p>
+                  </div>
+                  <Toggle
+                    size="sm"
+                    checked={Boolean(configDraft.autoBanLoginEnabled)}
+                    onChange={(v) => setConfigDraft({ ...configDraft, autoBanLoginEnabled: v })}
+                  />
+                </div>
+                {configDraft.autoBanLoginEnabled && (
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border/50">
+                    <Input
+                      label="Max Fails"
+                      type="number"
+                      value={configDraft.autoBanLoginThreshold}
+                      onChange={(e) => setConfigDraft({ ...configDraft, autoBanLoginThreshold: Number(e.target.value) })}
+                    />
+                    <Input
+                      label="Window (min)"
+                      type="number"
+                      value={configDraft.autoBanLoginWindowMin}
+                      onChange={(e) => setConfigDraft({ ...configDraft, autoBanLoginWindowMin: Number(e.target.value) })}
+                    />
+                    <Input
+                      label="Ban (min, 0=Perm)"
+                      type="number"
+                      value={configDraft.autoBanLoginDurationMin}
+                      onChange={(e) => setConfigDraft({ ...configDraft, autoBanLoginDurationMin: Number(e.target.value) })}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-border/70 bg-bg/50 p-4 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-text-main uppercase tracking-wide">Anti-Scanner & Intrusion Trap</p>
+                    <p className="text-[11px] text-text-muted mt-0.5">Block vulnerability probes (/.env, /.git, /wp-admin, SQLi/XSS) and auto-ban repeat offenders</p>
+                  </div>
+                  <Toggle
+                    size="sm"
+                    checked={Boolean(configDraft.antiScanEnabled)}
+                    onChange={(v) => setConfigDraft({ ...configDraft, antiScanEnabled: v })}
+                  />
+                </div>
+                {configDraft.antiScanEnabled && (
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/50">
+                    <Input
+                      label="Auto-Ban After Probes"
+                      type="number"
+                      value={configDraft.antiScanAutoBanThreshold}
+                      onChange={(e) => setConfigDraft({ ...configDraft, antiScanAutoBanThreshold: Number(e.target.value) })}
+                    />
+                    <Input
+                      label="Ban Duration (min)"
+                      type="number"
+                      value={configDraft.antiScanBanDurationMin}
+                      onChange={(e) => setConfigDraft({ ...configDraft, antiScanBanDurationMin: Number(e.target.value) })}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-border/70 bg-bg/50 p-4 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-text-main uppercase tracking-wide">Invalid API Key Brute-Force</p>
+                    <p className="text-[11px] text-text-muted mt-0.5">Auto-ban IPs flooding invalid API keys (401 Unauthorized)</p>
+                  </div>
+                  <Toggle
+                    size="sm"
+                    checked={Boolean(configDraft.antiKeyBruteEnabled)}
+                    onChange={(v) => setConfigDraft({ ...configDraft, antiKeyBruteEnabled: v })}
+                  />
+                </div>
+                {configDraft.antiKeyBruteEnabled && (
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border/50">
+                    <Input
+                      label="Max Invalid"
+                      type="number"
+                      value={configDraft.antiKeyBruteThreshold}
+                      onChange={(e) => setConfigDraft({ ...configDraft, antiKeyBruteThreshold: Number(e.target.value) })}
+                    />
+                    <Input
+                      label="Window (min)"
+                      type="number"
+                      value={configDraft.antiKeyBruteWindowMin}
+                      onChange={(e) => setConfigDraft({ ...configDraft, antiKeyBruteWindowMin: Number(e.target.value) })}
+                    />
+                    <Input
+                      label="Ban (min)"
+                      type="number"
+                      value={configDraft.antiKeyBruteBanDurationMin}
+                      onChange={(e) => setConfigDraft({ ...configDraft, antiKeyBruteBanDurationMin: Number(e.target.value) })}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-border/70 bg-bg/50 p-4 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-text-main uppercase tracking-wide">Anti-Scraping IP Rate Limit</p>
+                    <p className="text-[11px] text-text-muted mt-0.5">Limit maximum API requests per minute from a single IP address</p>
+                  </div>
+                  <Toggle
+                    size="sm"
+                    checked={Boolean(configDraft.ipRateLimitEnabled)}
+                    onChange={(v) => setConfigDraft({ ...configDraft, ipRateLimitEnabled: v })}
+                  />
+                </div>
+                {configDraft.ipRateLimitEnabled && (
+                  <div className="pt-2 border-t border-border/50">
+                    <Input
+                      label="Max Requests / Minute per IP"
+                      type="number"
+                      value={configDraft.ipRateLimitRpm}
+                      onChange={(e) => setConfigDraft({ ...configDraft, ipRateLimitRpm: Number(e.target.value) })}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-border/70 bg-bg/50 p-4 flex flex-col gap-3">
+                <p className="text-xs font-semibold text-text-main uppercase tracking-wide">Anti-Leak & Hardening</p>
+                <div className="flex items-center justify-between gap-3 py-1">
+                  <div>
+                    <p className="text-xs font-medium text-text-main">Sanitize Upstream Errors</p>
+                    <p className="text-[11px] text-text-muted">Strip upstream URLs, billing links, API keys, and internal node IDs from error responses</p>
+                  </div>
+                  <Toggle
+                    size="sm"
+                    checked={Boolean(configDraft.sanitizeUpstreamErrors)}
+                    onChange={(v) => setConfigDraft({ ...configDraft, sanitizeUpstreamErrors: v })}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1 border-t border-border/40">
+                  <div>
+                    <p className="text-xs font-medium text-text-main">HTTP Security Headers</p>
+                    <p className="text-[11px] text-text-muted">Apply nosniff, frame protection, and strict referrer headers on responses</p>
+                  </div>
+                  <Toggle
+                    size="sm"
+                    checked={Boolean(configDraft.securityHeadersEnabled)}
+                    onChange={(v) => setConfigDraft({ ...configDraft, securityHeadersEnabled: v })}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1 border-t border-border/40">
+                  <div>
+                    <p className="text-xs font-medium text-text-main">Telegram Security Alerts</p>
+                    <p className="text-[11px] text-text-muted">Send real-time alerts to Telegram owner on auto-bans, intrusions, and leaks</p>
+                  </div>
+                  <Toggle
+                    size="sm"
+                    checked={Boolean(configDraft.telegramAlertsEnabled)}
+                    onChange={(v) => setConfigDraft({ ...configDraft, telegramAlertsEnabled: v })}
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-border/70 bg-bg/50 p-4 flex flex-col gap-3">
+                <p className="text-xs font-semibold text-text-main uppercase tracking-wide">GeoIP & Network Filtering</p>
+                <div className="flex items-center justify-between gap-3 py-1">
+                  <div>
+                    <p className="text-xs font-medium text-text-main">Block Proxy / VPN Traffic</p>
+                    <p className="text-[11px] text-text-muted">Reject API requests from IPs flagged as Proxy or VPN</p>
+                  </div>
+                  <Toggle
+                    size="sm"
+                    checked={Boolean(configDraft.blockProxyVpn)}
+                    onChange={(v) => setConfigDraft({ ...configDraft, blockProxyVpn: v })}
+                  />
+                </div>
+                <div className="pt-2 border-t border-border/40 flex flex-col gap-2">
+                  <p className="text-xs font-medium text-text-main">Blocked Countries (ISO 2-Letter Code)</p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={2}
+                      value={countryInput}
+                      onChange={(e) => setCountryInput(e.target.value.toUpperCase())}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addBlockedCountry(); } }}
+                      placeholder="e.g. RU, CN, KP"
+                      className="h-8 w-36 px-2.5 rounded-lg border border-border/70 bg-surface text-xs font-mono uppercase text-text-main outline-none focus:border-primary"
+                    />
+                    <Button size="xs" variant="secondary" onClick={addBlockedCountry}>
+                      Add Country
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 min-h-[26px]">
+                    {(configDraft.blockedCountries || []).length === 0 ? (
+                      <span className="text-[11px] text-text-muted">No countries blocked</span>
+                    ) : (
+                      configDraft.blockedCountries.map((cc) => (
+                        <span
+                          key={cc}
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border border-red-500/30 bg-red-500/10 text-xs font-mono text-text-main"
+                        >
+                          <CountryFlag countryCode={cc} size="sm" />
+                          <span data-i18n-skip="true">{cc}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeBlockedCountry(cc)}
+                            className="text-text-muted hover:text-red-500 cursor-pointer"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-border/50">
+              {configSavedNotice && (
+                <span className="text-xs text-emerald-500 font-medium">Protection rules saved</span>
+              )}
+              <Button size="sm" disabled={savingConfig} onClick={handleSaveConfig}>
+                <Save className="size-3.5 mr-1.5" />
+                <span>{savingConfig ? "Saving..." : "Save Protection Rules"}</span>
+              </Button>
+            </div>
           </div>
         )}
       </Card>
@@ -913,7 +1570,7 @@ export default function IpSecurityPageClient() {
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-bg/60 p-4">
               <div className="flex items-center gap-3 min-w-0">
-                <span className="text-3xl leading-none" data-i18n-skip="true">{detailData.geo?.flag || "🌐"}</span>
+                <CountryFlag countryCode={detailData.geo?.countryCode} isLocal={detailData.geo?.isLocal} size="lg" />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <code className="text-base font-mono font-bold text-text-main" data-i18n-skip="true">{detailData.ip}</code>
@@ -980,7 +1637,7 @@ export default function IpSecurityPageClient() {
                   <span>Location</span>
                 </div>
                 <p className="text-xs font-semibold text-text-main" data-i18n-skip="true">
-                  {detailData.geo?.country || "Unknown"} {detailData.geo?.countryCode ? `(${detailData.geo.countryCode})` : ""}
+                  {detailData.geo?.country || "Unknown"} {detailData.geo?.countryCode && !detailData.geo?.isLocal ? `(${detailData.geo.countryCode})` : ""}
                 </p>
                 <p className="text-[11px] text-text-muted mt-0.5" data-i18n-skip="true">
                   {[detailData.geo?.city, detailData.geo?.region].filter(Boolean).join(", ") || "-"}
@@ -1122,7 +1779,7 @@ export default function IpSecurityPageClient() {
                 <p className="text-xs font-semibold text-text-main uppercase tracking-wide">Recent Requests</p>
                 <button
                   type="button"
-                  onClick={() => handleClearLogs(detailData.ip)}
+                  onClick={() => handleClearLogs("requests", detailData.ip)}
                   className="text-[11px] text-red-500 hover:underline cursor-pointer"
                 >
                   Clear IP Logs
@@ -1148,20 +1805,20 @@ export default function IpSecurityPageClient() {
                     ) : (
                       detailData.logs.map((entry) => (
                         <tr key={entry.id} className="hover:bg-surface-2/30">
-                          <td className="py-2 px-3 whitespace-nowrap text-[11px] text-text-muted" data-i18n-skip="true">
+                          <td className="py-2 px-3 whitespace-nowrap text-[11px] text-text-muted align-middle" data-i18n-skip="true">
                             {formatDateTime(entry.createdAt)}
                           </td>
-                          <td className="py-2 px-3 whitespace-nowrap">
+                          <td className="py-2 px-3 whitespace-nowrap align-middle">
                             <code className="font-mono text-[11px] text-text-main" data-i18n-skip="true">
                               {entry.method} {entry.path}
                             </code>
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2 px-3 align-middle">
                             <code className="font-mono text-[11px] text-primary" data-i18n-skip="true">
                               {entry.model || "-"}
                             </code>
                           </td>
-                          <td className="py-2 px-3 whitespace-nowrap">
+                          <td className="py-2 px-3 whitespace-nowrap align-middle">
                             <span
                               className={`inline-flex px-1.5 py-0.5 rounded border text-[10px] font-mono ${statusBadgeClass(entry.status, entry.blocked)}`}
                               data-i18n-skip="true"
@@ -1169,10 +1826,10 @@ export default function IpSecurityPageClient() {
                               {entry.blocked ? "BLOCKED 403" : entry.status}
                             </span>
                           </td>
-                          <td className="py-2 px-3 whitespace-nowrap text-[11px] text-text-main" data-i18n-skip="true">
+                          <td className="py-2 px-3 whitespace-nowrap text-[11px] text-text-main align-middle" data-i18n-skip="true">
                             {entry.apiKeyName || "-"}
                           </td>
-                          <td className="py-2 px-3 max-w-[260px]">
+                          <td className="py-2 px-3 max-w-[260px] align-middle">
                             <p className="text-[11px] text-text-main truncate" data-i18n-skip="true">
                               {entry.clientInfo ? `${entry.clientInfo.client} (${entry.clientInfo.os})` : "-"}
                             </p>

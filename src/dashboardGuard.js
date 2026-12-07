@@ -4,6 +4,12 @@ import { getConsistentMachineId } from "@/shared/utils/machineId";
 import { verifyDashboardAuthToken } from "@/lib/auth/dashboardSession";
 import { hasTrustedPeerHeaders } from "@/lib/auth/trustedPeer";
 import { extractRequestIp, checkIpBlocked, recordApiIpRequest } from "@/lib/ipSecurity";
+import {
+  getSecurityConfigCached,
+  inspectSecurityThreat,
+  recordInvalidApiKeyBurst,
+  applySecurityHeaders,
+} from "@/lib/securityEngine";
 
 const CLI_TOKEN_HEADER = "x-9r-cli-token";
 const CLI_TOKEN_SALT = "9r-cli-auth";
@@ -199,6 +205,8 @@ export async function proxy(request) {
   const { pathname } = request.nextUrl;
   const isApiTraffic = isPublicLlmApi(pathname);
   const clientIp = extractRequestIp(request);
+  const secCfg = await getSecurityConfigCached().catch(() => null);
+  const wrap = (res) => applySecurityHeaders(res, secCfg?.securityHeadersEnabled !== false);
 
   if (pathname !== "/api/health") {
     const blockedRule = await checkIpBlocked(clientIp, isApiTraffic ? "api" : "dashboard");
@@ -213,48 +221,72 @@ export async function proxy(request) {
           apiKey: extractApiKey(request),
         });
       }
-      return NextResponse.json(
-        {
-          error: {
-            message: "Access denied: Your IP address has been blocked",
-            type: "ip_blocked",
+      return wrap(
+        NextResponse.json(
+          {
+            error: {
+              message: "Access denied: Your IP address has been blocked",
+              type: "ip_blocked",
+            },
           },
-        },
-        { status: 403 }
+          { status: 403 }
+        )
+      );
+    }
+
+    const threat = await inspectSecurityThreat(request, clientIp, pathname, isApiTraffic);
+    if (threat) {
+      if (isApiTraffic) {
+        recordApiIpRequest({
+          request,
+          ip: clientIp,
+          status: threat.status,
+          blocked: true,
+          apiKey: extractApiKey(request),
+        });
+      }
+      const headers = threat.retryAfter ? { "Retry-After": String(threat.retryAfter) } : {};
+      return wrap(
+        NextResponse.json(
+          { error: { message: threat.message, type: threat.type } },
+          { status: threat.status, headers }
+        )
       );
     }
   }
 
   if (LOCAL_ONLY_PATHS.some((p) => pathname.startsWith(p))) {
     if (!(await canAccessLocalOnlyRoute(request))) {
-      return NextResponse.json({ error: "Local only: CLI token required" }, { status: 403 });
+      return wrap(NextResponse.json({ error: "Local only: CLI token required" }, { status: 403 }));
     }
   }
 
   if (ALWAYS_PROTECTED.some((p) => pathname.startsWith(p))) {
     if (await hasValidCliToken(request) || await hasValidToken(request))
-      return NextResponse.next();
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return wrap(NextResponse.next());
+    return wrap(NextResponse.json({ error: "Unauthorized" }, { status: 401 }));
   }
 
   if (isApiTraffic) {
     const allowed = await canAccessPublicLlmApi(request);
+    const providedKey = extractApiKey(request);
     recordApiIpRequest({
       request,
       ip: clientIp,
       status: allowed ? 200 : 401,
       blocked: false,
-      apiKey: extractApiKey(request),
+      apiKey: providedKey,
     });
-    if (allowed) return NextResponse.next();
-    return NextResponse.json({ error: "API key required for remote API access" }, { status: 401 });
+    if (allowed) return wrap(NextResponse.next());
+    recordInvalidApiKeyBurst(clientIp, request);
+    return wrap(NextResponse.json({ error: "API key required for remote API access" }, { status: 401 }));
   }
 
   if (pathname.startsWith("/api/")) {
-    if (isPublicApi(pathname)) return NextResponse.next();
+    if (isPublicApi(pathname)) return wrap(NextResponse.next());
     if (await hasValidCliToken(request) || await isAuthenticated(request))
-      return NextResponse.next();
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return wrap(NextResponse.next());
+    return wrap(NextResponse.json({ error: "Unauthorized" }, { status: 401 }));
   }
 
   if (pathname.startsWith("/dashboard")) {
@@ -272,29 +304,29 @@ export async function proxy(request) {
           const tunnelHost = settings.tunnelUrl ? new URL(settings.tunnelUrl).hostname.toLowerCase() : "";
           const tailscaleHost = settings.tailscaleUrl ? new URL(settings.tailscaleUrl).hostname.toLowerCase() : "";
           if ((tunnelHost && host === tunnelHost) || (tailscaleHost && host === tailscaleHost)) {
-            return NextResponse.redirect(new URL("/login", request.url));
+            return wrap(NextResponse.redirect(new URL("/login", request.url)));
           }
         }
       }
     } catch {}
 
-    if (!requireLogin) return NextResponse.next();
+    if (!requireLogin) return wrap(NextResponse.next());
 
     const token = request.cookies.get("auth_token")?.value;
     if (token) {
       if (await verifyDashboardAuthToken(token)) {
-        return NextResponse.next();
+        return wrap(NextResponse.next());
       } else {
-        return NextResponse.redirect(new URL("/login", request.url));
+        return wrap(NextResponse.redirect(new URL("/login", request.url)));
       }
     }
 
-    return NextResponse.redirect(new URL("/login", request.url));
+    return wrap(NextResponse.redirect(new URL("/login", request.url)));
   }
 
   if (pathname === "/") {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    return wrap(NextResponse.redirect(new URL("/dashboard", request.url)));
   }
 
-  return NextResponse.next();
+  return wrap(NextResponse.next());
 }
