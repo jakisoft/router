@@ -59,6 +59,13 @@ export {
   saveRequestDetail, getRequestDetails, getRequestDetailById, getDistinctProviders,
 } from "./repos/requestDetailsRepo.js";
 
+export {
+  getBlockedIps, getBlockedIpByValue, upsertBlockedIp, deleteBlockedIp,
+  incrementBlockedIpHit, purgeExpiredBlockedIps, insertIpRequestLog,
+  updateRecentIpLogModel, getIpGeoCache, getIpGeoCacheMany, upsertIpGeoCache,
+  getIpRequestSummary, getIpSecurityStats, getIpDetailLogs, clearIpRequestLogs,
+} from "./repos/ipSecurityRepo.js";
+
 export async function exportDb() {
   const db = await getAdapter();
   const { exportSettings } = await import("./repos/settingsRepo.js");
@@ -82,6 +89,7 @@ export async function exportDb() {
     providerNodes: db.all(`SELECT * FROM providerNodes`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, type: r.type, name: r.name, createdAt: r.createdAt, updatedAt: r.updatedAt })),
     proxyPools: db.all(`SELECT * FROM proxyPools`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, isActive: r.isActive === 1, testStatus: r.testStatus, createdAt: r.createdAt, updatedAt: r.updatedAt })),
     apiKeys: db.all(`SELECT * FROM apiKeys`).map((r) => ({ id: r.id, key: r.key, name: r.name, machineId: r.machineId, isActive: r.isActive === 1, createdAt: r.createdAt, access: keyAccessFromColumns(r.accessRestricted, r.accessAllow) })),
+    blockedIps: db.all(`SELECT * FROM blockedIps`).map((r) => ({ id: r.id, ip: r.ip, scope: r.scope || "api", reason: r.reason || "", expiresAt: r.expiresAt || null, blockedHits: r.blockedHits || 0, lastBlockedAt: r.lastBlockedAt || null, createdAt: r.createdAt, updatedAt: r.updatedAt })),
     combos: db.all(`SELECT * FROM combos`).map((r) => ({ id: r.id, name: r.name, kind: r.kind, models: parseJson(r.models, []), createdAt: r.createdAt, updatedAt: r.updatedAt })),
     modelAliases: {},
     customModels: [],
@@ -199,6 +207,27 @@ export async function importDb(payload) {
     }
     for (const [k, v] of Object.entries(payload.disabledModels || {})) {
       db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('disabledModels', ?, ?)`, [k, stringifyJson(v)]);
+    }
+
+    if (Array.isArray(payload.blockedIps)) {
+      db.run(`DELETE FROM blockedIps`);
+      for (const b of payload.blockedIps) {
+        if (!b?.ip) continue;
+        db.run(
+          `INSERT OR REPLACE INTO blockedIps(id, ip, scope, reason, expiresAt, blockedHits, lastBlockedAt, createdAt, updatedAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            b.id || b.ip,
+            b.ip,
+            b.scope || "api",
+            b.reason || "",
+            b.expiresAt || null,
+            b.blockedHits ?? 0,
+            b.lastBlockedAt || null,
+            b.createdAt || new Date().toISOString(),
+            b.updatedAt || new Date().toISOString(),
+          ]
+        );
+      }
     }
 
     if (Array.isArray(payload.usageHistory)) {

@@ -42,6 +42,7 @@ export default function TopModelsChart({ byModel }) {
 
   const fmt = viewMode === "tokens" ? fmtTokens : String;
   const label = viewMode === "tokens" ? "Tokens" : "Requests";
+  const chartKey = chartData.map((d) => `${d.name}:${d[viewMode]}`).join("|");
 
   return (
     <Card className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
@@ -68,6 +69,7 @@ export default function TopModelsChart({ byModel }) {
       ) : (
         <ResponsiveContainer width="100%" height={200}>
           <BarChart
+            key={chartKey}
             data={chartData}
             layout="vertical"
             margin={{ top: 6, right: 28, left: 4, bottom: 4 }}

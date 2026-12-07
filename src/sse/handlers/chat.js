@@ -22,6 +22,8 @@ import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { getKeyAccessContext, enforceKeyAccess, filterAdapterModels } from "../services/keyAccess.js";
 import { resolveSmartChoice } from "../services/systemoneRouter.js";
+import { updateRecentIpLogModel } from "@/lib/localDb";
+import { extractRequestIp } from "@/lib/ipSecurity";
 export async function handleChat(request, clientRawRequest = null) {
     let body;
     try {
@@ -69,6 +71,7 @@ export async function handleChat(request, clientRawRequest = null) {
         log.warn("CHAT", "Missing model");
         return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing model");
     }
+    updateRecentIpLogModel(extractRequestIp(request), clientRawRequest?.endpoint || "", modelStr).catch(() => {});
     const keyAccess = await getKeyAccessContext(request);
     const keyAccessDenied = await enforceKeyAccess(keyAccess, modelStr);
     if (keyAccessDenied)

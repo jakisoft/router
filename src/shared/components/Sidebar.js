@@ -11,6 +11,7 @@ import {
   BarChart3,
   Gauge,
   ShieldAlert,
+  ShieldBan,
   Zap,
   Terminal,
   ScrollText,
@@ -44,6 +45,7 @@ const navItems = [
   { href: "/dashboard/usage", label: "Usage", Icon: BarChart3 },
   { href: "/dashboard/quota", label: "Quota Tracker", Icon: Gauge },
   { href: "/dashboard/prompt-injection", label: "Prompt Injection", Icon: ShieldAlert },
+  { href: "/dashboard/ip-security", label: "IP Security", Icon: ShieldBan },
   { href: "/dashboard/token-saver", label: "Token Saver", Icon: Zap },
   { href: "/dashboard/cli-tools", label: "CLI Tools", Icon: Terminal },
 ];

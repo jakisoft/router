@@ -19,11 +19,22 @@ import StatusAlert from "./components/StatusAlert";
 import Tooltip from "./components/Tooltip";
 import SecurityWarning from "./components/SecurityWarning";
 import KeyAccessControls from "./components/KeyAccessControls";
+import KeyAccessEditor from "./components/KeyAccessEditor";
+
+const DEFAULT_KEY_ACCESS = {
+  prefixMode: "all",
+  prefixes: [],
+  modelMode: "all",
+  models: [],
+};
 export default function APIPageClient({ machineId }) {
   const [keys, setKeys] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
+  const [newKeyAccess, setNewKeyAccess] = useState(DEFAULT_KEY_ACCESS);
+  const [accessOptions, setAccessOptions] = useState({ prefixes: [], modelsByPrefix: {}, allModels: [] });
+  const [accessOptionsLoading, setAccessOptionsLoading] = useState(false);
   const [createdKey, setCreatedKey] = useState(null);
   const [confirmState, setConfirmState] = useState(null);
 
@@ -88,10 +99,30 @@ export default function APIPageClient({ machineId }) {
     if (tsLogRef.current) tsLogRef.current.scrollTop = tsLogRef.current.scrollHeight;
   }, [tsInstallLog]);
 
+  const loadAccessOptions = useCallback(async () => {
+    setAccessOptionsLoading(true);
+    try {
+      const res = await fetch("/api/keys/access-options", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setAccessOptions({
+          prefixes: data.prefixes || [],
+          modelsByPrefix: data.modelsByPrefix || {},
+          allModels: data.allModels || [],
+        });
+      }
+    } catch (error) {
+      console.log("Error loading key access options:", error);
+    } finally {
+      setAccessOptionsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchData();
     loadSettings();
-  }, []);
+    loadAccessOptions();
+  }, [loadAccessOptions]);
 
   useEffect(() => {
     const anyEnabled = tunnelEnabled || tsEnabled;
@@ -594,7 +625,15 @@ export default function APIPageClient({ machineId }) {
       const res = await fetch("/api/keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newKeyName }),
+        body: JSON.stringify({
+          name: newKeyName.trim(),
+          access: {
+            prefixMode: newKeyAccess.prefixMode,
+            prefixes: newKeyAccess.prefixMode === "custom" ? newKeyAccess.prefixes : [],
+            modelMode: newKeyAccess.modelMode,
+            models: newKeyAccess.modelMode === "custom" ? newKeyAccess.models : [],
+          },
+        }),
       });
       const data = await res.json();
 
@@ -602,6 +641,7 @@ export default function APIPageClient({ machineId }) {
         setCreatedKey(data.key);
         await fetchData();
         setNewKeyName("");
+        setNewKeyAccess(DEFAULT_KEY_ACCESS);
         setShowAddModal(false);
       }
     } catch (error) {
@@ -1064,7 +1104,15 @@ export default function APIPageClient({ machineId }) {
               <p className="text-xs text-text-muted">Manage client access tokens and per-key model permissions</p>
             </div>
           </div>
-          <Button size="sm" icon="add" onClick={() => setShowAddModal(true)}>
+          <Button
+            size="sm"
+            icon="add"
+            onClick={() => {
+              setNewKeyAccess(DEFAULT_KEY_ACCESS);
+              loadAccessOptions();
+              setShowAddModal(true);
+            }}
+          >
             Create Key
           </Button>
         </div>
@@ -1097,7 +1145,15 @@ export default function APIPageClient({ machineId }) {
             </div>
             <p className="text-text-main font-medium mb-1">No API keys yet</p>
             <p className="text-xs text-text-muted mb-4">Create your first API key to get started</p>
-            <Button size="sm" icon="add" onClick={() => setShowAddModal(true)}>
+            <Button
+              size="sm"
+              icon="add"
+              onClick={() => {
+                setNewKeyAccess(DEFAULT_KEY_ACCESS);
+                loadAccessOptions();
+                setShowAddModal(true);
+              }}
+            >
               Create Key
             </Button>
           </div>
@@ -1186,14 +1242,9 @@ export default function APIPageClient({ machineId }) {
                   <KeyAccessControls
                     apiKey={key}
                     onChange={(access) => handleUpdateKeyAccess(key.id, access)}
-                    onRequestRestrict={() => setConfirmState({
-                      title: "Restrict API Key",
-                      message: `Restrict API key "${key.name}"?\n\nIt will only be able to call the combos and models you add. Until you add one, it can call nothing.`,
-                      onConfirm: async () => {
-                        setConfirmState(null);
-                        handleUpdateKeyAccess(key.id, { restricted: true, allow: key.access?.allow || [] });
-                      }
-                    })}
+                    accessOptions={accessOptions}
+                    optionsLoading={accessOptionsLoading}
+                    onOpenOptions={loadAccessOptions}
                   />
                 </div>
               </div>
@@ -1205,9 +1256,11 @@ export default function APIPageClient({ machineId }) {
       <Modal
         isOpen={showAddModal}
         title="Create API Key"
+        size="lg"
         onClose={() => {
           setShowAddModal(false);
           setNewKeyName("");
+          setNewKeyAccess(DEFAULT_KEY_ACCESS);
         }}
       >
         <div className="flex flex-col gap-4">
@@ -1217,11 +1270,18 @@ export default function APIPageClient({ machineId }) {
             onChange={(e) => setNewKeyName(e.target.value)}
             placeholder="Production Key"
           />
+          <KeyAccessEditor
+            value={newKeyAccess}
+            onChange={setNewKeyAccess}
+            accessOptions={accessOptions}
+            loading={accessOptionsLoading}
+          />
           <div className="flex flex-col-reverse sm:flex-row gap-2">
             <Button
               onClick={() => {
                 setShowAddModal(false);
                 setNewKeyName("");
+                setNewKeyAccess(DEFAULT_KEY_ACCESS);
               }}
               variant="ghost"
               fullWidth

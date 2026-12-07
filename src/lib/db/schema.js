@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -145,6 +145,65 @@ export const TABLES = {
       "CREATE INDEX IF NOT EXISTS idx_rd_model ON requestDetails(model)",
       "CREATE INDEX IF NOT EXISTS idx_rd_conn ON requestDetails(connectionId)",
     ],
+  },
+  blockedIps: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      ip: "TEXT UNIQUE NOT NULL",
+      scope: "TEXT DEFAULT 'api'",
+      reason: "TEXT",
+      expiresAt: "TEXT",
+      blockedHits: "INTEGER DEFAULT 0",
+      lastBlockedAt: "TEXT",
+      createdAt: "TEXT NOT NULL",
+      updatedAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_bi_ip ON blockedIps(ip)",
+      "CREATE INDEX IF NOT EXISTS idx_bi_expires ON blockedIps(expiresAt)",
+    ],
+  },
+  ipRequestLogs: {
+    columns: {
+      id: "INTEGER PRIMARY KEY AUTOINCREMENT",
+      ip: "TEXT NOT NULL",
+      method: "TEXT",
+      path: "TEXT",
+      status: "INTEGER DEFAULT 200",
+      blocked: "INTEGER DEFAULT 0",
+      apiKeyId: "TEXT",
+      apiKeyName: "TEXT",
+      model: "TEXT",
+      userAgent: "TEXT",
+      countryCode: "TEXT",
+      createdAt: "TEXT NOT NULL",
+    },
+    indexes: [
+      "CREATE INDEX IF NOT EXISTS idx_irl_ip ON ipRequestLogs(ip)",
+      "CREATE INDEX IF NOT EXISTS idx_irl_created ON ipRequestLogs(createdAt DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_irl_blocked ON ipRequestLogs(blocked)",
+      "CREATE INDEX IF NOT EXISTS idx_irl_ip_created ON ipRequestLogs(ip, createdAt DESC)",
+    ],
+  },
+  ipGeoCache: {
+    columns: {
+      ip: "TEXT PRIMARY KEY",
+      country: "TEXT",
+      countryCode: "TEXT",
+      flag: "TEXT",
+      region: "TEXT",
+      city: "TEXT",
+      isp: "TEXT",
+      org: "TEXT",
+      asn: "TEXT",
+      timezone: "TEXT",
+      lat: "REAL",
+      lon: "REAL",
+      isLocal: "INTEGER DEFAULT 0",
+      isProxy: "INTEGER DEFAULT 0",
+      isHosting: "INTEGER DEFAULT 0",
+      updatedAt: "TEXT NOT NULL",
+    },
   },
 };
 

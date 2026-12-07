@@ -39,6 +39,7 @@ export default function ProviderBarChart({ byProvider }) {
 
   const fmt = viewMode === "tokens" ? fmtTokens : String;
   const label = viewMode === "tokens" ? "Tokens" : "Requests";
+  const chartKey = chartData.map((d) => `${d.name}:${d[viewMode]}`).join("|");
 
   return (
     <Card className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
@@ -64,7 +65,7 @@ export default function ProviderBarChart({ byProvider }) {
         <div className="h-48 flex items-center justify-center text-text-muted text-sm">No provider usage yet</div>
       ) : (
         <ResponsiveContainer width="100%" height={200}>
-          <BarChart data={chartData} margin={{ top: 6, right: 12, left: 0, bottom: 4 }}>
+          <BarChart key={chartKey} data={chartData} margin={{ top: 6, right: 12, left: 0, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.12} vertical={false} />
             <XAxis
               dataKey="name"

@@ -286,9 +286,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
     fetchStats(false);
 
     const intervalId = setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        fetchStats(true);
-      }
+      fetchStats(true);
     }, 8000);
 
     return () => clearInterval(intervalId);

@@ -40,22 +40,25 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState("tokens");
   const hasLoadedRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const fetchData = useCallback(async (silent = false) => {
-    if (!silent && !hasLoadedRef.current) {
-      setLoading(true);
-    }
+    if (!silent && !hasLoadedRef.current) setLoading(true);
     try {
-      const res = await fetch(`/api/usage/chart?period=${period}`, { cache: "no-store" });
-      if (res.ok) {
+      const res = await fetch(`/api/usage/chart?period=${period}&_t=${Date.now()}`, { cache: "no-store" });
+      if (res.ok && mountedRef.current) {
         const json = await res.json();
         hasLoadedRef.current = true;
         setData(Array.isArray(json) ? json : []);
       }
-    } catch (e) {
-      console.error("Failed to fetch chart data:", e);
+    } catch (_) {
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [period]);
 
@@ -65,17 +68,11 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
   }, [fetchData]);
 
   useEffect(() => {
-    if (refreshKey > 0) {
-      fetchData(true);
-    }
+    if (refreshKey > 0) fetchData(true);
   }, [refreshKey, fetchData]);
 
   useEffect(() => {
-    const id = setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        fetchData(true);
-      }
-    }, 5000);
+    const id = setInterval(() => fetchData(true), 5000);
     return () => clearInterval(id);
   }, [fetchData]);
 
@@ -91,7 +88,7 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-border/60">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <span className="text-xs font-semibold text-text-main uppercase tracking-wider">
-            Traffic & Usage Trend
+            Traffic &amp; Usage Trend
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 text-emerald-500 text-[10px] font-medium">
             <Radio className="size-2.5 animate-pulse" />
@@ -172,6 +169,7 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
               formatter={(value) => [cfg.formatter(value), cfg.label]}
             />
             <Area
+              key={`area-${period}-${viewMode}`}
               type="monotone"
               dataKey={cfg.dataKey}
               stroke={cfg.color}

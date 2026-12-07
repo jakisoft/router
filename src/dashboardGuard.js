@@ -3,6 +3,7 @@ import { getSettings, validateApiKey } from "@/lib/localDb";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
 import { verifyDashboardAuthToken } from "@/lib/auth/dashboardSession";
 import { hasTrustedPeerHeaders } from "@/lib/auth/trustedPeer";
+import { extractRequestIp, checkIpBlocked, recordApiIpRequest } from "@/lib/ipSecurity";
 
 const CLI_TOKEN_HEADER = "x-9r-cli-token";
 const CLI_TOKEN_SALT = "9r-cli-auth";
@@ -33,7 +34,7 @@ const PUBLIC_API_PATHS = [
   "/api/settings/require-login",
 ];
 
-const PUBLIC_PREFIXES = ["/v1", "/v1beta", "/api/v1", "/api/v1beta", "/codex", "/responses"];
+const PUBLIC_PREFIXES = ["/v1", "/v1beta", "/api/v1", "/api/v1beta", "/codex", "/responses", "/systemone"];
 
 const ALWAYS_PROTECTED = [
   "/api/shutdown",
@@ -65,6 +66,7 @@ const PROTECTED_API_PATHS = [
   "/api/mcp",
   "/api/translator",
   "/api/tunnel",
+  "/api/ip-security",
 ];
 
 const LOCAL_ONLY_PATHS = [
@@ -195,6 +197,33 @@ export const __test__ = {
 
 export async function proxy(request) {
   const { pathname } = request.nextUrl;
+  const isApiTraffic = isPublicLlmApi(pathname);
+  const clientIp = extractRequestIp(request);
+
+  if (pathname !== "/api/health") {
+    const blockedRule = await checkIpBlocked(clientIp, isApiTraffic ? "api" : "dashboard");
+    if (blockedRule) {
+      if (isApiTraffic) {
+        recordApiIpRequest({
+          request,
+          ip: clientIp,
+          status: 403,
+          blocked: true,
+          blockedRuleId: blockedRule.id,
+          apiKey: extractApiKey(request),
+        });
+      }
+      return NextResponse.json(
+        {
+          error: {
+            message: "Access denied: Your IP address has been blocked",
+            type: "ip_blocked",
+          },
+        },
+        { status: 403 }
+      );
+    }
+  }
 
   if (LOCAL_ONLY_PATHS.some((p) => pathname.startsWith(p))) {
     if (!(await canAccessLocalOnlyRoute(request))) {
@@ -208,8 +237,16 @@ export async function proxy(request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (isPublicLlmApi(pathname)) {
-    if (await canAccessPublicLlmApi(request)) return NextResponse.next();
+  if (isApiTraffic) {
+    const allowed = await canAccessPublicLlmApi(request);
+    recordApiIpRequest({
+      request,
+      ip: clientIp,
+      status: allowed ? 200 : 401,
+      blocked: false,
+      apiKey: extractApiKey(request),
+    });
+    if (allowed) return NextResponse.next();
     return NextResponse.json({ error: "API key required for remote API access" }, { status: 401 });
   }
 

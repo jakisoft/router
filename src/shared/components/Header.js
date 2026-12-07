@@ -165,6 +165,13 @@ const getPageInfo = (pathname) => {
       icon: "security",
       breadcrumbs: [],
     };
+  if (pathname.includes("/ip-security"))
+    return {
+      title: "IP Security",
+      description: "Monitor API client IPs with geolocation details and block unwanted traffic",
+      icon: "shield",
+      breadcrumbs: [],
+    };
   if (pathname.includes("/token-saver"))
     return {
       title: "Token Saver",

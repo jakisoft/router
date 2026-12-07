@@ -1,8 +1,16 @@
-
 export const KEY_ACCESS_MAX_ENTRIES = 200;
 export const KEY_ACCESS_MAX_ENTRY_LENGTH = 256;
 
-export const KEY_ACCESS_UNRESTRICTED = Object.freeze({ restricted: false, allow: Object.freeze([]) });
+export const KEY_ACCESS_MODES = Object.freeze(["all", "custom"]);
+
+export const KEY_ACCESS_UNRESTRICTED = Object.freeze({
+  restricted: false,
+  allow: Object.freeze([]),
+  prefixMode: "all",
+  prefixes: Object.freeze([]),
+  modelMode: "all",
+  models: Object.freeze([]),
+});
 
 export const KEY_ACCESS_PROVIDER_AS_MODEL_KINDS = Object.freeze(["webSearch", "webFetch"]);
 

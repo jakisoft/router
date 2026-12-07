@@ -1,7 +1,8 @@
 import { getApiKeyByKey } from "@/lib/db/repos/apiKeysRepo.js";
 import { getCombos } from "@/lib/db/repos/combosRepo.js";
+import { getProviderNodes } from "@/lib/db/repos/nodesRepo.js";
 import { getModelInfo, getComboModels } from "./model.js";
-import { resolveProviderId } from "@/shared/constants/providers.js";
+import { resolveProviderId, getProviderAlias } from "@/shared/constants/providers.js";
 import {
   KEY_ACCESS_COMBO_OWNER,
   KEY_ACCESS_PROVIDER_AS_MODEL_KINDS,
@@ -11,7 +12,7 @@ import { errorResponse } from "open-sse/utils/error.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import * as log from "../utils/logger.js";
 
-const lower = (s) => String(s).toLowerCase();
+const lower = (s) => String(s || "").toLowerCase();
 const canonicalModel = (provider, model) => lower(`${provider}/${model}`);
 
 export function extractClientApiKey(request) {
@@ -38,6 +39,10 @@ export async function getKeyAccessContext(request) {
   return {
     keyId: record.id,
     keyName: record.name || record.id,
+    prefixMode: record.access.prefixMode || "all",
+    prefixes: record.access.prefixes || [],
+    modelMode: record.access.modelMode || "all",
+    models: record.access.models || [],
     allow: record.access.allow || [],
     _sets: null,
   };
@@ -45,29 +50,142 @@ export async function getKeyAccessContext(request) {
 
 async function getAllowSets(ctx) {
   if (ctx._sets) return ctx._sets;
-  const comboNames = new Set((await getCombos()).map((c) => lower(c.name)));
+  const [combosList, nodesList] = await Promise.all([
+    getCombos().catch(() => []),
+    getProviderNodes().catch(() => []),
+  ]);
+  const comboNames = new Set((combosList || []).map((c) => lower(c.name)));
+  const nodePrefixById = new Map();
+  const nodeIdsByPrefix = new Map();
+  for (const node of nodesList || []) {
+    if (!node?.id || !node?.prefix) continue;
+    const p = lower(node.prefix);
+    const id = lower(node.id);
+    nodePrefixById.set(id, p);
+    if (!nodeIdsByPrefix.has(p)) nodeIdsByPrefix.set(p, new Set());
+    nodeIdsByPrefix.get(p).add(id);
+  }
+
+  const allowedPrefixes = new Set();
+  for (const rawPrefix of ctx.prefixes || []) {
+    const p = lower(rawPrefix).replace(/\/+$/, "");
+    if (!p) continue;
+    allowedPrefixes.add(p);
+    const resolved = lower(resolveProviderId(p));
+    if (resolved) {
+      allowedPrefixes.add(resolved);
+      const alias = lower(getProviderAlias(resolved));
+      if (alias) allowedPrefixes.add(alias);
+    }
+    const matchingNodes = nodeIdsByPrefix.get(p);
+    if (matchingNodes) {
+      for (const nid of matchingNodes) allowedPrefixes.add(nid);
+    }
+    const nodePrefix = nodePrefixById.get(p);
+    if (nodePrefix) allowedPrefixes.add(nodePrefix);
+  }
+
   const combos = new Set();
   const models = new Set();
+  const rawModels = new Set();
   const providers = new Set();
-  for (const entry of ctx.allow) {
+  const modelEntries = ctx.modelMode === "custom" ? (ctx.models || []) : [];
+
+  for (const entry of modelEntries) {
     const key = lower(entry);
+    if (!key) continue;
+    rawModels.add(key);
     if (comboNames.has(key)) {
       combos.add(key);
       continue;
     }
+    if (key.includes("/")) {
+      const slash = key.indexOf("/");
+      const ep = key.slice(0, slash);
+      const em = key.slice(slash + 1);
+      const resolvedP = lower(resolveProviderId(ep));
+      if (resolvedP && em) models.add(canonicalModel(resolvedP, em));
+      const aliasP = lower(getProviderAlias(resolvedP));
+      if (aliasP && em) rawModels.add(`${aliasP}/${em}`);
+      const matchingNodes = nodeIdsByPrefix.get(ep);
+      if (matchingNodes) {
+        for (const nid of matchingNodes) models.add(canonicalModel(nid, em));
+      }
+      const nodePrefix = nodePrefixById.get(ep);
+      if (nodePrefix && em) rawModels.add(`${nodePrefix}/${em}`);
+    } else {
+      providers.add(lower(resolveProviderId(entry)));
+    }
     const info = await getModelInfo(entry);
-    if (info?.provider && info.model) models.add(canonicalModel(info.provider, info.model));
-    if (!entry.includes("/")) providers.add(lower(resolveProviderId(entry)));
+    if (info?.provider && info.model) {
+      models.add(canonicalModel(info.provider, info.model));
+      const np = nodePrefixById.get(lower(info.provider));
+      if (np) rawModels.add(`${np}/${lower(info.model)}`);
+      const al = lower(getProviderAlias(info.provider));
+      if (al) rawModels.add(`${al}/${lower(info.model)}`);
+    }
   }
-  ctx._sets = { combos, models, providers };
+
+  ctx._sets = {
+    comboNames,
+    nodePrefixById,
+    allowedPrefixes,
+    combos,
+    models,
+    rawModels,
+    providers,
+  };
   return ctx._sets;
+}
+
+function isPrefixAllowed(ctx, sets, { requested = "", provider = null, isCombo = false } = {}) {
+  if (ctx.prefixMode !== "custom") return true;
+  if (sets.allowedPrefixes.size === 0) return false;
+  if (isCombo) return sets.allowedPrefixes.has(KEY_ACCESS_COMBO_OWNER);
+
+  const req = lower(requested);
+  if (req.includes("/")) {
+    const rawPrefix = req.slice(0, req.indexOf("/"));
+    if (sets.allowedPrefixes.has(rawPrefix)) return true;
+    const resolvedFromRaw = lower(resolveProviderId(rawPrefix));
+    if (resolvedFromRaw && sets.allowedPrefixes.has(resolvedFromRaw)) return true;
+  }
+  if (provider) {
+    const pLower = lower(provider);
+    if (sets.allowedPrefixes.has(pLower)) return true;
+    const alias = lower(getProviderAlias(provider));
+    if (alias && sets.allowedPrefixes.has(alias)) return true;
+    const nodePrefix = sets.nodePrefixById.get(pLower);
+    if (nodePrefix && sets.allowedPrefixes.has(nodePrefix)) return true;
+  }
+  return false;
+}
+
+function isModelAllowed(ctx, sets, { requested = "", provider = null, model = null, isCombo = false } = {}) {
+  if (ctx.modelMode !== "custom") return true;
+  if (sets.combos.size === 0 && sets.models.size === 0 && sets.rawModels.size === 0 && sets.providers.size === 0) {
+    return false;
+  }
+  const req = lower(requested);
+  if (isCombo) return sets.combos.has(req);
+  if (req && sets.rawModels.has(req)) return true;
+  if (provider && model) {
+    if (sets.models.has(canonicalModel(provider, model))) return true;
+    const np = sets.nodePrefixById.get(lower(provider));
+    if (np && sets.rawModels.has(`${np}/${lower(model)}`)) return true;
+    const alias = lower(getProviderAlias(provider));
+    if (alias && sets.rawModels.has(`${alias}/${lower(model)}`)) return true;
+  }
+  return false;
 }
 
 async function isModelStringAllowed(ctx, requested) {
   const sets = await getAllowSets(ctx);
   const info = await getModelInfo(requested);
-  if (!info?.provider) return sets.combos.has(lower(requested));
-  return sets.models.has(canonicalModel(info.provider, info.model));
+  const isCombo = !info?.provider && sets.comboNames.has(lower(requested));
+  if (!info?.provider && !isCombo) return false;
+  if (!isPrefixAllowed(ctx, sets, { requested, provider: info?.provider, isCombo })) return false;
+  return isModelAllowed(ctx, sets, { requested, provider: info?.provider, model: info?.model, isCombo });
 }
 
 export function keyAccessDeniedResponse(ctx, requested) {
@@ -81,7 +199,7 @@ export async function enforceKeyAccess(ctx, requested) {
   const sets = await getAllowSets(ctx);
   const comboModels = await getComboModels(requested);
   const allowed = comboModels
-    ? sets.combos.has(lower(requested))
+    ? isPrefixAllowed(ctx, sets, { requested, isCombo: true }) && isModelAllowed(ctx, sets, { requested, isCombo: true })
     : await isModelStringAllowed(ctx, requested);
   return allowed ? null : keyAccessDeniedResponse(ctx, requested);
 }
@@ -91,16 +209,33 @@ export async function enforceKeyAccessResolved(ctx, requested, provider, model) 
   const label = requested || (provider ? `${provider}/${model ?? ""}` : "");
   if (!provider || !model) return keyAccessDeniedResponse(ctx, label);
   const sets = await getAllowSets(ctx);
-  return sets.models.has(canonicalModel(provider, model)) ? null : keyAccessDeniedResponse(ctx, label);
+  if (!isPrefixAllowed(ctx, sets, { requested: label, provider, isCombo: false })) {
+    return keyAccessDeniedResponse(ctx, label);
+  }
+  const allowed = isModelAllowed(ctx, sets, { requested: label, provider, model, isCombo: false });
+  return allowed ? null : keyAccessDeniedResponse(ctx, label);
 }
 
 export async function enforceKeyAccessProvider(ctx, requested, comboModels) {
   if (!ctx) return null;
   if (typeof requested !== "string" || !requested) return keyAccessDeniedResponse(ctx, String(requested ?? ""));
   const sets = await getAllowSets(ctx);
-  const allowed = comboModels
-    ? sets.combos.has(lower(requested))
-    : sets.providers.has(lower(resolveProviderId(requested)));
+  if (comboModels) {
+    const allowed =
+      isPrefixAllowed(ctx, sets, { requested, isCombo: true }) &&
+      isModelAllowed(ctx, sets, { requested, isCombo: true });
+    return allowed ? null : keyAccessDeniedResponse(ctx, requested);
+  }
+  const resolved = lower(resolveProviderId(requested));
+  if (!isPrefixAllowed(ctx, sets, { requested, provider: resolved, isCombo: false })) {
+    return keyAccessDeniedResponse(ctx, requested);
+  }
+  if (ctx.modelMode !== "custom") return null;
+  const allowed =
+    sets.providers.has(resolved) ||
+    sets.rawModels.has(lower(requested)) ||
+    sets.rawModels.has(`${lower(requested)}/search`) ||
+    sets.rawModels.has(`${lower(requested)}/fetch`);
   return allowed ? null : keyAccessDeniedResponse(ctx, requested);
 }
 
@@ -122,16 +257,33 @@ export async function filterModelsListForKey(ctx, list) {
   for (const entry of list) {
     if (!entry?.id) continue;
     if (entry.owned_by === KEY_ACCESS_COMBO_OWNER) {
-      if (sets.combos.has(lower(entry.id))) out.push(entry);
+      if (
+        isPrefixAllowed(ctx, sets, { requested: entry.id, isCombo: true }) &&
+        isModelAllowed(ctx, sets, { requested: entry.id, isCombo: true })
+      ) {
+        out.push(entry);
+      }
       continue;
     }
     const info = await getModelInfo(entry.id);
     if (!info?.provider) continue;
-    if (KEY_ACCESS_PROVIDER_AS_MODEL_KINDS.includes(entry.kind)) {
-      if (sets.providers.has(lower(info.provider))) out.push(entry);
+    if (!isPrefixAllowed(ctx, sets, { requested: entry.id, provider: info.provider, isCombo: false })) {
       continue;
     }
-    if (sets.models.has(canonicalModel(info.provider, info.model))) out.push(entry);
+    if (KEY_ACCESS_PROVIDER_AS_MODEL_KINDS.includes(entry.kind)) {
+      if (
+        ctx.modelMode !== "custom" ||
+        sets.providers.has(lower(info.provider)) ||
+        sets.rawModels.has(lower(entry.id)) ||
+        sets.models.has(canonicalModel(info.provider, info.model))
+      ) {
+        out.push(entry);
+      }
+      continue;
+    }
+    if (isModelAllowed(ctx, sets, { requested: entry.id, provider: info.provider, model: info.model, isCombo: false })) {
+      out.push(entry);
+    }
   }
   return out;
 }

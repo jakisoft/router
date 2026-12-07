@@ -1,0 +1,134 @@
+import { NextResponse } from "next/server";
+import {
+  getBlockedIps,
+  getIpRequestSummary,
+  getIpSecurityStats,
+  getIpGeoCacheMany,
+  purgeExpiredBlockedIps,
+} from "@/lib/localDb";
+import {
+  classifyLocalIp,
+  countryCodeToFlag,
+  ensureGeoBackground,
+  ipMatchesRule,
+  lookupIpGeo,
+  parseClientAgent,
+  extractRequestIp,
+} from "@/lib/ipSecurity";
+
+export const dynamic = "force-dynamic";
+
+function resolveGeoWithFallback(rawIp, geoMap, countryCodeHint = null) {
+  const baseIp = rawIp && rawIp.includes("/") ? rawIp.split("/")[0] : rawIp;
+  const local = classifyLocalIp(baseIp);
+  if (local) return local;
+  const cached = geoMap[baseIp];
+  if (cached) return cached;
+  if (countryCodeHint) {
+    return {
+      ip: baseIp,
+      country: countryCodeHint,
+      countryCode: countryCodeHint,
+      flag: countryCodeToFlag(countryCodeHint),
+      region: "",
+      city: "",
+      isp: "",
+      org: "",
+      asn: "",
+      timezone: "",
+      lat: null,
+      lon: null,
+      isLocal: false,
+      isProxy: false,
+      isHosting: false,
+    };
+  }
+  return {
+    ip: baseIp,
+    country: "Unknown",
+    countryCode: "",
+    flag: "🌐",
+    region: "",
+    city: "",
+    isp: "",
+    org: "",
+    asn: "",
+    timezone: "",
+    lat: null,
+    lon: null,
+    isLocal: false,
+    isProxy: false,
+    isHosting: false,
+  };
+}
+
+export async function GET(request) {
+  try {
+    await purgeExpiredBlockedIps().catch(() => {});
+    const { searchParams } = new URL(request.url);
+    const limit = Math.min(500, Math.max(10, Number(searchParams.get("limit") || 200)));
+    const refreshGeo = searchParams.get("refreshGeo") === "1";
+
+    const [stats, summaryRows, blockedRows] = await Promise.all([
+      getIpSecurityStats(),
+      getIpRequestSummary({ limit }),
+      getBlockedIps({ includeExpired: false }),
+    ]);
+
+    const allBaseIps = new Set();
+    for (const r of summaryRows) allBaseIps.add(r.ip);
+    for (const b of blockedRows) {
+      const base = b.ip.includes("/") ? b.ip.split("/")[0] : b.ip;
+      allBaseIps.add(base);
+    }
+
+    const ipList = Array.from(allBaseIps);
+    let geoMap = await getIpGeoCacheMany(ipList);
+
+    const missingPublicIps = ipList.filter((ip) => !classifyLocalIp(ip) && (refreshGeo || !geoMap[ip]));
+    if (missingPublicIps.length > 0) {
+      const batch = missingPublicIps.slice(0, 8);
+      await Promise.all(batch.map((ip) => lookupIpGeo(ip, { force: refreshGeo }).catch(() => null)));
+      for (const ip of missingPublicIps.slice(8)) {
+        ensureGeoBackground(ip);
+      }
+      geoMap = await getIpGeoCacheMany(ipList);
+    }
+
+    const requestIps = summaryRows.map((row) => {
+      const matchedRule = blockedRows.find((rule) => ipMatchesRule(row.ip, rule.ip)) || null;
+      const geo = resolveGeoWithFallback(row.ip, geoMap, row.countryCode);
+      const clientInfo = parseClientAgent(row.lastUserAgent);
+      return {
+        ...row,
+        isBlocked: Boolean(matchedRule),
+        blockedRule: matchedRule
+          ? {
+              id: matchedRule.id,
+              ip: matchedRule.ip,
+              scope: matchedRule.scope,
+              reason: matchedRule.reason,
+              expiresAt: matchedRule.expiresAt,
+            }
+          : null,
+        geo,
+        clientInfo,
+      };
+    });
+
+    const blockedIps = blockedRows.map((rule) => ({
+      ...rule,
+      geo: resolveGeoWithFallback(rule.ip, geoMap, null),
+    }));
+
+    return NextResponse.json({
+      stats,
+      requestIps,
+      blockedIps,
+      currentClientIp: extractRequestIp(request),
+    });
+  } catch (error) {
+    console.log("Error fetching IP security data:", error);
+    return NextResponse.json({ error: "Failed to load IP security data" }, { status: 500 });
+  }
+}
