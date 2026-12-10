@@ -1216,17 +1216,17 @@ export default function APIPageClient({ machineId }) {
                 key={key.id}
                 className={`group rounded-xl border border-border/70 bg-bg/60 p-3.5 sm:p-4 transition-colors hover:border-border ${key.isActive === false ? "opacity-65" : ""}`}
               >
-                <div className="flex items-center justify-between gap-3 mb-2.5">
-                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                    <p className="text-sm font-semibold text-text-main truncate">{key.name}</p>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                <div className="flex items-start justify-between gap-3 mb-2.5">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-text-main truncate min-w-0 max-w-full">{key.name}</p>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
                       key.isActive === false
                         ? "bg-orange-500/10 text-orange-500 border border-orange-500/20"
                         : "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
                     }`}>
                       {key.isActive === false ? "Paused" : "Active"}
                     </span>
-                    <span className="text-[11px] text-text-muted">
+                    <span className="text-[11px] text-text-muted shrink-0">
                       Created {new Date(key.createdAt).toLocaleDateString()}
                     </span>
                   </div>
@@ -1266,10 +1266,10 @@ export default function APIPageClient({ machineId }) {
                       {visibleKeys.has(key.id) ? key.key : maskKey(key.key)}
                     </code>
                   </div>
-                  <div className="flex items-center justify-end gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <button
                       onClick={() => toggleKeyVisibility(key.id)}
-                      className="inline-flex flex-1 items-center justify-center gap-1 px-2.5 h-9 rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-text-main text-xs font-medium transition-colors cursor-pointer"
+                      className="inline-flex flex-1 items-center justify-center gap-1 px-2.5 h-9 rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-text-main text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
                       title={visibleKeys.has(key.id) ? "Hide key" : "Show key"}
                     >
                       <span className="material-symbols-outlined text-[15px]">
@@ -1279,7 +1279,7 @@ export default function APIPageClient({ machineId }) {
                     </button>
                     <button
                       onClick={() => copy(key.key, key.id)}
-                      className="inline-flex flex-1 items-center justify-center gap-1 px-2.5 h-9 rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-text-main text-xs font-medium transition-colors cursor-pointer"
+                      className="inline-flex flex-1 items-center justify-center gap-1 px-2.5 h-9 rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-text-main text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
                       title="Copy key"
                     >
                       <span className="material-symbols-outlined text-[15px]">
