@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { getStatusVariant as getConnectionStatusVariant } from "@/shared/utils/connectionStatus";
 import { Badge, Toggle, Tooltip } from "@/shared/components";
+import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
+import { translate, onLocaleChange } from "@/i18n/runtime";
 import CooldownTimer from "./CooldownTimer";
 
 export default function ConnectionRow({
@@ -39,6 +41,9 @@ export default function ConnectionRow({
   const proxyDropdownRef = useRef(null);
   const proxyBtnRef = useRef(null);
   const [proxyDropdownStyle, setProxyDropdownStyle] = useState(null);
+  const [, setLocaleTick] = useState(0);
+
+  useEffect(() => onLocaleChange(() => setLocaleTick((v) => v + 1)), []);
 
   const proxyPoolMap = new Map((proxyPools || []).map((pool) => [pool.id, pool]));
   const boundProxyPoolId = connection.providerSpecificData?.proxyPoolId || null;
@@ -197,20 +202,57 @@ export default function ConnectionRow({
 
   const getOneByOneLabel = () => {
     if (!oneByOneStatus) return null;
-    if (oneByOneStatus.state === "queued") return "queued";
-    if (oneByOneStatus.state === "testing") return "testing";
-    if (oneByOneStatus.state === "success") return "success";
-    if (oneByOneStatus.state === "failed")
-      return oneByOneStatus.error ? `failed: ${oneByOneStatus.error}` : "failed";
+    if (oneByOneStatus.state === "queued") return translate("queued");
+    if (oneByOneStatus.state === "testing") return translate("testing");
+    if (oneByOneStatus.state === "success") return translate("success");
+    if (oneByOneStatus.state === "failed") return translate("failed");
     return null;
   };
 
+  const connectionResponseResult = (() => {
+    if (oneByOneStatus?.state === "failed") {
+      return {
+        ok: false,
+        status: oneByOneStatus.status || null,
+        latencyMs: oneByOneStatus.latencyMs ?? null,
+        error: oneByOneStatus.error || translate("Test failed"),
+        rawResponse: oneByOneStatus.rawResponse || oneByOneStatus.error || translate("Test failed"),
+        testedAt: oneByOneStatus.testedAt || 1,
+        defaultOpen: true,
+        label: "Connection Error",
+      };
+    }
+    if (oneByOneStatus?.state === "success") {
+      return {
+        ok: true,
+        status: oneByOneStatus.status || 200,
+        latencyMs: oneByOneStatus.latencyMs ?? null,
+        responseText: oneByOneStatus.message || translate("Connection verified"),
+        rawResponse: oneByOneStatus.rawResponse || null,
+        testedAt: oneByOneStatus.testedAt || 1,
+        defaultOpen: false,
+        label: "Connection Test",
+      };
+    }
+    if (connection.lastError && connection.isActive !== false) {
+      return {
+        ok: false,
+        error: connection.lastError,
+        rawResponse: connection.lastError,
+        defaultOpen: false,
+        label: "Connection Error",
+      };
+    }
+    return null;
+  })();
+
   return (
     <div
-      className={`group flex min-w-0 flex-col gap-3 rounded-xl px-3 py-2.5 transition-all md:flex-row md:items-center md:justify-between ${
+      className={`group flex min-w-0 flex-col gap-2 rounded-xl px-3 py-2.5 transition-all ${
         connection.isActive === false ? "opacity-60" : ""
       }`}
     >
+      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-center md:justify-between">
       <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
         <div className="flex shrink-0 flex-col -space-y-1">
           <button
@@ -266,14 +308,6 @@ export default function ConnectionRow({
               </Badge>
             )}
             {isCooldown && connection.isActive !== false && <CooldownTimer until={modelLockUntil} />}
-            {connection.lastError && connection.isActive !== false && (
-              <span
-                className="max-w-full truncate text-[11px] text-red-500 sm:max-w-[280px]"
-                title={connection.lastError}
-              >
-                {connection.lastError}
-              </span>
-            )}
             <span className="text-[10px] text-text-muted font-mono">#{connection.priority}</span>
             {connection.globalPriority && (
               <span className="text-[10px] text-text-muted font-mono">Auto:{connection.globalPriority}</span>
@@ -390,9 +424,18 @@ export default function ConnectionRow({
           size="sm"
           checked={connection.isActive ?? true}
           onChange={onToggleActive}
-          title={connection.isActive ?? true ? "Disable connection" : "Enable connection"}
+          title={connection.isActive ?? true ? translate("Disable connection") : translate("Enable connection")}
         />
       </div>
+      </div>
+
+      {connectionResponseResult && (
+        <ModelTestResponseDropdown
+          result={connectionResponseResult}
+          defaultOpen={connectionResponseResult.defaultOpen}
+          label={connectionResponseResult.label}
+        />
+      )}
     </div>
   );
 }

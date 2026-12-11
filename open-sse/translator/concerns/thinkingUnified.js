@@ -421,6 +421,17 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
       if (level) body.reasoning_effort = level;
       break;
     }
+    case "mlai": {
+      if (none || eff.mode === "auto") break;
+      const rawLevel = toLevel(eff);
+      if (!rawLevel) break;
+      let level = rawLevel === "minimal" ? "low" : rawLevel === "xhigh" ? "high" : rawLevel;
+      if (supportedLevels && !supportedLevels.includes(level)) {
+        level = level === "max" && supportedLevels.includes("high") ? "high" : supportedLevels[supportedLevels.length - 1];
+      }
+      if (level) body.reasoning_effort = level;
+      break;
+    }
     case "kiro":
       // Kiro thinking handled via system-tag injection in openai-to-kiro.js; no body field here.
       break;

@@ -32,6 +32,7 @@ const FORMAT_LEVELS = {
   hunyuan: L.base,
   step: L.base,
   nous: L.base,
+  mlai: ["low", "medium", "high", "max"],
 };
 
 const CODEX_GPT_5_6_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -98,6 +99,7 @@ const PATTERN_THINKING = [
   { provider: "minimax-code", pattern: "MiniMax-M3", levels: ["none", "high"] },
   { provider: "minimax-code-global", pattern: "MiniMax-M3.1*", levels: ["low", "medium", "high", "xhigh", "max"] },
   { provider: "minimax-code-global", pattern: "MiniMax-M3", levels: ["none", "high"] },
+  { provider: "mlai", pattern: "ml-ai-forge", levels: ["low", "medium", "high"] },
 ];
 
 // OpenAI documents reasoning.effort "max" for GPT-5.6 and GPT-6 (#5186). The codex rows

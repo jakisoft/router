@@ -9,6 +9,7 @@ import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { getProviderAlias } from "@/shared/constants/providers";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
+import { translate } from "@/i18n/runtime";
 import { CheckCircle2, XCircle, Bot, FlaskConical, Check, Copy, X, Plus } from "lucide-react";
 
 export function ModelRow({ model, fullModel, copied, onCopy, testStatus, testResult, isCustom, isFree, onDeleteAlias, onTest, isTesting }) {
@@ -32,17 +33,17 @@ export function ModelRow({ model, fullModel, copied, onCopy, testStatus, testRes
       <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-border/40">
         {isFree && <span className="mr-auto text-[10px] font-bold text-emerald-500 bg-emerald-500/10 px-1.5 py-0.5 rounded">FREE</span>}
         {onTest && (
-          <button onClick={onTest} disabled={isTesting} className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50">
+          <button onClick={onTest} disabled={isTesting} title={translate("Test model")} className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50">
             <FlaskConical className={`w-3.5 h-3.5 ${isTesting ? "animate-spin" : ""}`} />
-            <span>{isTesting ? "Testing..." : "Test"}</span>
+            <span>{isTesting ? translate("Testing...") : translate("Test")}</span>
           </button>
         )}
-        <button onClick={() => onCopy(fullModel, `model-${model.id}`)} className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer">
+        <button onClick={() => onCopy(fullModel, `model-${model.id}`)} title={translate("Copy model ID")} className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer">
           {copied === `model-${model.id}` ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-          <span>{copied === `model-${model.id}` ? "Copied" : "Copy"}</span>
+          <span>{copied === `model-${model.id}` ? translate("Copied") : translate("Copy")}</span>
         </button>
         {isCustom && (
-          <button onClick={onDeleteAlias} className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-colors cursor-pointer" title="Remove custom model">
+          <button onClick={onDeleteAlias} className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-colors cursor-pointer" title={translate("Remove custom model")}>
             <X className="w-3.5 h-3.5" />
           </button>
         )}

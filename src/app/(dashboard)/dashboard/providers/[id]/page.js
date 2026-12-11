@@ -11,7 +11,7 @@ import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { useModelCaps } from "@/shared/hooks/useModelCaps";
-import { translate } from "@/i18n/runtime";
+import { translate, onLocaleChange } from "@/i18n/runtime";
 import { fetchSuggestedModels } from "@/shared/utils/providerModelsFetcher";
 import { getProviderCustomModelRows } from "@/shared/utils/providerCustomModels";
 import ModelRow from "./ModelRow";
@@ -75,6 +75,9 @@ export default function ProviderDetailPage() {
   const [providerStrategy, setProviderStrategy] = useState(null);
   const [providerStickyLimit, setProviderStickyLimit] = useState("");
   const [thinkingMode, setThinkingMode] = useState("auto");
+  const [, setLocaleTick] = useState(0);
+
+  useEffect(() => onLocaleChange(() => setLocaleTick((v) => v + 1)), []);
   const [autoPing, setAutoPing] = useState({ enabled: false, connections: {}, schedules: {} });
   const [scheduleConnection, setScheduleConnection] = useState(null);
   const [suggestedModels, setSuggestedModels] = useState([]);
@@ -713,10 +716,12 @@ export default function ProviderDetailPage() {
           [connection.id]: { state: "testing", error: null },
         }));
 
+        const connStart = Date.now();
         try {
           const res = await fetch(`/api/providers/${connection.id}/test`, { method: "POST" });
-          const data = await res.json();
+          const data = await res.json().catch(() => ({ valid: false, error: `HTTP ${res.status}` }));
           const valid = !!data.valid;
+          const latencyMs = Date.now() - connStart;
 
           if (valid) {
             passed += 1;
@@ -728,7 +733,12 @@ export default function ProviderDetailPage() {
             ...prev,
             [connection.id]: {
               state: valid ? "success" : "failed",
+              status: res.status,
+              latencyMs,
+              message: data.message || null,
               error: valid ? null : (data.error || null),
+              rawResponse: JSON.stringify(data, null, 2),
+              testedAt: Date.now(),
             },
           }));
         } catch (error) {
@@ -737,7 +747,11 @@ export default function ProviderDetailPage() {
             ...prev,
             [connection.id]: {
               state: "failed",
+              status: 0,
+              latencyMs: Date.now() - connStart,
               error: error.message || "Test failed",
+              rawResponse: error.message || "Test failed",
+              testedAt: Date.now(),
             },
           }));
         }
@@ -1120,11 +1134,13 @@ export default function ProviderDetailPage() {
     if (testingModelIds.has(modelId)) return;
     setTestingModelIds((prev) => new Set(prev).add(modelId));
     const start = Date.now();
+    const suffix = resolveThinkingSuffix(modelId);
+    const targetModel = suffix ? `${providerStorageAlias}/${modelId}(${suffix})` : `${providerStorageAlias}/${modelId}`;
     try {
       const res = await fetch("/api/models/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: `${providerStorageAlias}/${modelId}` }),
+        body: JSON.stringify({ model: targetModel }),
       });
       const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
       const entry = {
@@ -1794,11 +1810,11 @@ export default function ProviderDetailPage() {
               <select
                 value={thinkingMode}
                 onChange={(e) => handleThinkingModeChange(e.target.value)}
-                title="Appends (level) suffix to copied model names"
+                title={translate("Appends (level) suffix to copied model names")}
                 className="rounded-xl border border-border/70 bg-surface-2/80 px-2.5 py-1 text-xs focus:border-primary focus:outline-none"
               >
                 {providerThinkingLevels.map((opt) => (
-                  <option key={opt} value={opt}>{`Thinking: ${opt.charAt(0).toUpperCase() + opt.slice(1)}`}</option>
+                  <option key={opt} value={opt}>{`${translate("Thinking")}: ${translate(opt.charAt(0).toUpperCase() + opt.slice(1))}`}</option>
                 ))}
               </select>
             )}

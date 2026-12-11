@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import PropTypes from "prop-types";
 import { Modal, Button, Input } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
+import { translate } from "@/i18n/runtime";
 
 const PROXY_OAUTH_PROVIDERS = new Set(["trae", "windsurf", "zed"]);
 
@@ -675,7 +676,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
     : isKimchiProvider
       ? `${placeholderUrl.replace("code=...", "token=...")} or copied token`
       : isMlaiProvider
-        ? "http://127.0.0.1:20128/callback?code=... or mlaid_... token"
+        ? translate("http://127.0.0.1:20128/callback?code=... or mlaid_... token")
         : placeholderUrl;
 
   return (

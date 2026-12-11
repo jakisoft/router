@@ -4,6 +4,7 @@ import { useState } from "react";
 import PropTypes from "prop-types";
 import { Button } from "@/shared/components";
 import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
+import { translate } from "@/i18n/runtime";
 import { getProviderCustomModelRows } from "@/shared/utils/providerCustomModels";
 
 function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias, onTest, testStatus, testResult, isTesting }) {
@@ -36,28 +37,28 @@ function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias,
             onClick={onTest}
             disabled={isTesting}
             className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50"
-            title="Test model"
+            title={translate("Test model")}
           >
             <span className="material-symbols-outlined text-[14px]" style={isTesting ? { animation: "spin 1s linear infinite" } : undefined}>
               {isTesting ? "progress_activity" : "science"}
             </span>
-            <span>{isTesting ? "Testing..." : "Test"}</span>
+            <span>{isTesting ? translate("Testing...") : translate("Test")}</span>
           </button>
         )}
         <button
           onClick={() => onCopy(fullModel, `model-${modelId}`)}
           className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer"
-          title="Copy model ID"
+          title={translate("Copy model ID")}
         >
           <span className="material-symbols-outlined text-[14px]">
             {copied === `model-${modelId}` ? "check" : "content_copy"}
           </span>
-          <span>{copied === `model-${modelId}` ? "Copied" : "Copy"}</span>
+          <span>{copied === `model-${modelId}` ? translate("Copied") : translate("Copy")}</span>
         </button>
         <button
           onClick={onDeleteAlias}
           className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-colors cursor-pointer"
-          title="Remove model"
+          title={translate("Remove model")}
         >
           <span className="material-symbols-outlined text-[14px]">delete</span>
         </button>

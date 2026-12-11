@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import PropTypes from "prop-types";
+import { translate, onLocaleChange } from "@/i18n/runtime";
 
 function formatLatency(latencyMs) {
   const num = Number(latencyMs);
@@ -10,27 +11,31 @@ function formatLatency(latencyMs) {
   return `${Math.round(num)}ms`;
 }
 
-export default function ModelTestResponseDropdown({ result, defaultOpen = true }) {
+export default function ModelTestResponseDropdown({ result, defaultOpen = true, label = null }) {
   const [open, setOpen] = useState(defaultOpen);
   const [showRaw, setShowRaw] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [, setLocaleTick] = useState(0);
 
-  const stamp = result?.testedAt || result?.latencyMs || "";
+  useEffect(() => onLocaleChange(() => setLocaleTick((v) => v + 1)), []);
+
+  const stamp = result?.testedAt || result?.latencyMs || result?.error || "";
 
   useEffect(() => {
     if (result) {
       setOpen(defaultOpen);
       setShowRaw(false);
     }
-  }, [stamp, defaultOpen, result]);
+  }, [stamp, defaultOpen]);
 
   if (!result) return null;
 
   const isOk = result.ok === true;
   const latencyLabel = formatLatency(result.latencyMs);
+  const headerLabel = label || (isOk ? "Response" : "Error");
   const mainText = isOk
-    ? (result.responseText || result.reasoning || result.note || result.rawResponse || "Model responded successfully.")
-    : (result.error || result.rawResponse || "Model test failed.");
+    ? (result.responseText || result.reasoning || result.note || result.rawResponse || translate("Model responded successfully."))
+    : (result.error || result.rawResponse || translate("Request failed."));
 
   const handleCopy = async (e) => {
     e.stopPropagation();
@@ -65,20 +70,20 @@ export default function ModelTestResponseDropdown({ result, defaultOpen = true }
                 : "bg-red-500/15 text-red-600 dark:text-red-400"
             }`}
           >
-            {isOk ? "OK" : "ERROR"}
+            {isOk ? translate("OK") : translate("ERROR")}
           </span>
           {result.status ? (
-            <span className="shrink-0 font-mono text-[10px] text-text-muted">
+            <span className="shrink-0 font-mono text-[10px] text-text-muted" data-i18n-skip="true">
               HTTP {result.status}
             </span>
           ) : null}
           {latencyLabel ? (
-            <span className="shrink-0 font-mono text-[10px] text-text-muted">
+            <span className="shrink-0 font-mono text-[10px] text-text-muted" data-i18n-skip="true">
               {latencyLabel}
             </span>
           ) : null}
-          <span className="truncate text-[11px] text-text-muted">
-            {open ? "Response" : mainText}
+          <span className="truncate text-[11px] text-text-muted" data-i18n-skip={!open ? "true" : undefined}>
+            {open ? translate(headerLabel) : mainText}
           </span>
         </div>
         <span
@@ -95,18 +100,18 @@ export default function ModelTestResponseDropdown({ result, defaultOpen = true }
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
               {result.finishReason && (
-                <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-text-muted">
-                  finish: {result.finishReason}
+                <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-text-muted" data-i18n-skip="true">
+                  {translate("finish")}: {result.finishReason}
                 </span>
               )}
               {result.usage?.total_tokens != null && (
-                <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-text-muted">
-                  tokens: {result.usage.total_tokens}
+                <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-text-muted" data-i18n-skip="true">
+                  {translate("tokens")}: {result.usage.total_tokens}
                 </span>
               )}
               {result.note && (
                 <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-600 dark:text-amber-400">
-                  {result.note}
+                  {translate(result.note)}
                 </span>
               )}
             </div>
@@ -117,19 +122,19 @@ export default function ModelTestResponseDropdown({ result, defaultOpen = true }
                   onClick={() => setShowRaw((prev) => !prev)}
                   className="inline-flex h-6 items-center gap-1 rounded border border-border/60 bg-surface-2/70 px-1.5 text-[10px] font-medium text-text-muted hover:text-primary cursor-pointer"
                 >
-                  <span>{showRaw ? "Text" : "Raw JSON"}</span>
+                  <span>{showRaw ? translate("Text") : translate("Raw JSON")}</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={handleCopy}
                 className="inline-flex h-6 items-center gap-1 rounded border border-border/60 bg-surface-2/70 px-1.5 text-[10px] font-medium text-text-muted hover:text-primary cursor-pointer"
-                title="Copy response"
+                title={translate("Copy response")}
               >
                 <span className="material-symbols-outlined text-[12px]">
                   {copied ? "check" : "content_copy"}
                 </span>
-                <span>{copied ? "Copied" : "Copy"}</span>
+                <span>{copied ? translate("Copied") : translate("Copy")}</span>
               </button>
             </div>
           </div>
@@ -143,7 +148,7 @@ export default function ModelTestResponseDropdown({ result, defaultOpen = true }
               {result.reasoning && result.responseText && (
                 <details className="rounded-md border border-border/50 bg-bg/60">
                   <summary className="cursor-pointer px-2 py-1 text-[10px] font-medium text-text-muted select-none">
-                    Thinking / Reasoning
+                    {translate("Thinking / Reasoning")}
                   </summary>
                   <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words border-t border-border/40 p-2 font-mono text-[10px] leading-relaxed text-text-muted">
                     {result.reasoning}
@@ -182,4 +187,5 @@ ModelTestResponseDropdown.propTypes = {
     testedAt: PropTypes.number,
   }),
   defaultOpen: PropTypes.bool,
+  label: PropTypes.string,
 };

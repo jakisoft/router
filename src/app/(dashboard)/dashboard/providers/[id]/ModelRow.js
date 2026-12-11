@@ -1,6 +1,7 @@
 import PropTypes from "prop-types";
 import { CapacityBadges } from "@/shared/components";
 import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
+import { translate } from "@/i18n/runtime";
 
 export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, testResult, isCustom, isFree, onDeleteAlias, onTest, isTesting, onDisable, caps, thinkingSuffix }) {
   const displayModel = thinkingSuffix ? `${fullModel}(${thinkingSuffix})` : fullModel;
@@ -47,29 +48,29 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
             onClick={onTest}
             disabled={isTesting}
             className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50"
-            title="Test model"
+            title={translate("Test model")}
           >
             <span className="material-symbols-outlined text-[14px]" style={isTesting ? { animation: "spin 1s linear infinite" } : undefined}>
               {isTesting ? "progress_activity" : "science"}
             </span>
-            <span>{isTesting ? "Testing..." : "Test"}</span>
+            <span>{isTesting ? translate("Testing...") : translate("Test")}</span>
           </button>
         )}
         <button
           onClick={() => onCopy(displayModel, `model-${model.id}`)}
           className="inline-flex h-7 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2 text-[11px] font-medium text-text-muted hover:text-primary hover:bg-surface-2 transition-colors cursor-pointer"
-          title="Copy model ID"
+          title={translate("Copy model ID")}
         >
           <span className="material-symbols-outlined text-[14px]">
             {copied === `model-${model.id}` ? "check" : "content_copy"}
           </span>
-          <span>{copied === `model-${model.id}` ? "Copied" : "Copy"}</span>
+          <span>{copied === `model-${model.id}` ? translate("Copied") : translate("Copy")}</span>
         </button>
         {isCustom ? (
           <button
             onClick={onDeleteAlias}
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-colors cursor-pointer"
-            title="Remove custom model"
+            title={translate("Remove custom model")}
           >
             <span className="material-symbols-outlined text-[14px]">close</span>
           </button>
@@ -77,7 +78,7 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
           <button
             onClick={onDisable}
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border/70 bg-surface text-text-muted hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-500 transition-colors cursor-pointer"
-            title="Disable this model"
+            title={translate("Disable this model")}
           >
             <span className="material-symbols-outlined text-[14px]">close</span>
           </button>

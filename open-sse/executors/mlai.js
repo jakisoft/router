@@ -10,6 +10,13 @@ import {
 } from "../services/oauthCredentialManager.js";
 
 const VALID_MODES = new Set(["ask", "plan", "brief", "guided", "auto"]);
+const VALID_EFFORTS = new Set(["low", "medium", "high", "max"]);
+const MODEL_EFFORTS = {
+  "pixis-opus": ["low", "medium", "high", "max"],
+  pixis: ["low", "medium", "high", "max"],
+  "pixis-sol": ["low", "medium", "high", "max"],
+  "ml-ai-forge": ["low", "medium", "high"],
+};
 const ALLOWED_IMAGE_MIME = /^image\/(png|jpeg|webp|gif)$/i;
 const MAX_PROMPT_CHARS = 29000;
 const MAX_IMAGES = 4;
@@ -61,6 +68,39 @@ function resolveDefaultWorkspaceDir() {
   const target = envWork || path.join(os.homedir(), ".9router", "mlai-workspace");
   fs.mkdirSync(target, { recursive: true, mode: 0o700 });
   return target;
+}
+
+function parseModelAndEffort(rawModel, body) {
+  const rawStr = String(rawModel || body?.model || MLAI_DEFAULT_MODEL).trim();
+  const suffixMatch = /\(([^()]+)\)\s*$/.exec(rawStr);
+  const cleanModel = (suffixMatch ? rawStr.slice(0, suffixMatch.index).trim() : rawStr) || MLAI_DEFAULT_MODEL;
+  const suffixEffort = suffixMatch ? suffixMatch[1].trim().toLowerCase() : "";
+  const supported = MODEL_EFFORTS[cleanModel];
+  if (!supported || supported.length === 0) {
+    return { model: cleanModel, effort: null };
+  }
+
+  const raw = String(
+    body?.reasoning_effort ||
+      body?.reasoning?.effort ||
+      suffixEffort ||
+      process.env.CLI_MLAI_EFFORT ||
+      ""
+  )
+    .trim()
+    .toLowerCase();
+
+  if (!raw || raw === "auto" || raw === "none") {
+    return { model: cleanModel, effort: null };
+  }
+  let normalized = raw === "minimal" ? "low" : raw === "xhigh" ? "high" : raw;
+  if (!VALID_EFFORTS.has(normalized)) {
+    return { model: cleanModel, effort: null };
+  }
+  if (!supported.includes(normalized)) {
+    normalized = normalized === "max" && supported.includes("high") ? "high" : supported[supported.length - 1];
+  }
+  return { model: cleanModel, effort: normalized };
 }
 
 function rpcLine(method, params, id) {
@@ -192,27 +232,25 @@ function buildPromptParts(body) {
   const parts = [];
   if (promptText) parts.push({ type: "text", text: promptText });
   for (const img of images) parts.push(img);
-  return parts;
+  return { parts, promptText, images };
 }
 
-function makeChunk(completionId, created, model, delta, finishReason = null) {
-  return (
-    "data: " +
-    JSON.stringify({
-      id: completionId,
-      object: "chat.completion.chunk",
-      created,
-      model,
-      choices: [
-        {
-          index: 0,
-          delta,
-          finish_reason: finishReason,
-        },
-      ],
-    }) +
-    "\n\n"
-  );
+function makeChunk(completionId, created, model, delta, finishReason = null, usage = null) {
+  const payload = {
+    id: completionId,
+    object: "chat.completion.chunk",
+    created,
+    model,
+    choices: [
+      {
+        index: 0,
+        delta,
+        finish_reason: finishReason,
+      },
+    ],
+  };
+  if (usage) payload.usage = usage;
+  return "data: " + JSON.stringify(payload) + "\n\n";
 }
 
 function pickPermissionOption(options, mode) {
@@ -229,7 +267,7 @@ function pickPermissionOption(options, mode) {
   );
 }
 
-function classifyAcpError(message, code = null) {
+function classifyCliError(message, code = null) {
   const msg = String(message || "");
   if (
     code === -32000 ||
@@ -241,6 +279,19 @@ function classifyAcpError(message, code = null) {
     return { status: 429, type: "rate_limit_error" };
   }
   return { status: 502, type: "upstream_error" };
+}
+
+function mapStreamUsage(rawUsage) {
+  if (!rawUsage || typeof rawUsage !== "object") return null;
+  const promptTokens = Number(rawUsage.promptTokens ?? rawUsage.prompt_tokens ?? 0);
+  const completionTokens = Number(rawUsage.completionTokens ?? rawUsage.completion_tokens ?? 0);
+  const totalTokens = Number(rawUsage.totalTokens ?? rawUsage.total_tokens ?? (promptTokens + completionTokens));
+  if (!Number.isFinite(totalTokens) || totalTokens <= 0) return null;
+  return {
+    prompt_tokens: Number.isFinite(promptTokens) ? promptTokens : 0,
+    completion_tokens: Number.isFinite(completionTokens) ? completionTokens : 0,
+    total_tokens: totalTokens,
+  };
 }
 
 export class MlaiExecutor extends BaseExecutor {
@@ -284,15 +335,351 @@ export class MlaiExecutor extends BaseExecutor {
     const bin = resolveMlaiBin();
     const mlaiHome = resolveMlaiHome();
     const serverUrl = credentials?.providerSpecificData?.serverUrl || MLAI_SERVER_URL;
-    const requestedModel = model || MLAI_DEFAULT_MODEL;
+    const { model: requestedModel, effort } = parseModelAndEffort(model, body);
     const envMode = String(process.env.CLI_MLAI_MODE || "ask").trim().toLowerCase();
     const mode = VALID_MODES.has(envMode) ? envMode : "ask";
-    const promptParts = buildPromptParts(body);
+    const { parts: promptParts, promptText, images } = buildPromptParts(body);
     const timeoutMs = Math.max(30000, Number(process.env.CLI_MLAI_TIMEOUT_MS) || 300000);
 
     const defaultWork = resolveDefaultWorkspaceDir();
     const workspaceCwd = resolveWorkspaceCwd(body, defaultWork);
 
+    const childEnv = {
+      ...process.env,
+      MLAI_TOKEN: token,
+      MLAI_SERVER: serverUrl,
+      MLAI_KEYCHAIN: "file",
+      MLAI_HOME: mlaiHome,
+      MLAI_NO_BROWSER: "1",
+    };
+
+    const sharedContext = {
+      bin,
+      mlaiHome,
+      workspaceCwd,
+      childEnv,
+      requestedModel,
+      mode,
+      effort,
+      timeoutMs,
+      signal,
+      log,
+    };
+
+    if (images.length === 0) {
+      return this.executePrintStream({ ...sharedContext, promptText });
+    }
+    return this.executeAcp({ ...sharedContext, promptParts });
+  }
+
+  async executePrintStream({
+    bin,
+    mlaiHome,
+    workspaceCwd,
+    childEnv,
+    requestedModel,
+    mode,
+    effort,
+    promptText,
+    timeoutMs,
+    signal,
+    log,
+  }) {
+    const completionId = `chatcmpl-mlai-${Date.now().toString(36)}`;
+    const created = Math.floor(Date.now() / 1000);
+    const encoder = new TextEncoder();
+    let sessionId = null;
+
+    const cleanupSession = () => {
+      if (sessionId && /^[A-Za-z0-9_-]{1,80}$/.test(sessionId)) {
+        try {
+          fs.rmSync(path.join(mlaiHome, "sessions", sessionId), { recursive: true, force: true });
+        } catch {
+        }
+      }
+    };
+
+    const args = [
+      "-p",
+      "--mode",
+      mode,
+      "--model",
+      requestedModel,
+      "--output-format",
+      "stream-json",
+    ];
+    if (effort) {
+      args.push("--effort", effort);
+    }
+
+    const transformedBody = {
+      model: requestedModel,
+      mode,
+      ...(effort ? { effort } : {}),
+      cwd: workspaceCwd,
+    };
+
+    return await new Promise((resolveExecute) => {
+      let settled = false;
+      let streamStarted = false;
+      let streamController = null;
+      let finished = false;
+      let roleEmitted = false;
+      let contentEmitted = false;
+      let spawnError = null;
+      let stderrText = "";
+      let lastUsage = null;
+      const pendingChunks = [];
+
+      const enqueueRaw = (str) => {
+        const bytes = encoder.encode(str);
+        if (streamController) {
+          streamController.enqueue(bytes);
+        } else {
+          pendingChunks.push(bytes);
+        }
+      };
+
+      const openStreamResponse = () => {
+        if (settled) return;
+        settled = true;
+        streamStarted = true;
+        const sseStream = new ReadableStream({
+          start(controller) {
+            streamController = controller;
+            for (const bytes of pendingChunks) {
+              controller.enqueue(bytes);
+            }
+            pendingChunks.length = 0;
+            if (finished) {
+              controller.close();
+            }
+          },
+        });
+        resolveExecute({
+          response: new Response(sseStream, {
+            status: 200,
+            headers: {
+              "Content-Type": "text/event-stream",
+              "Cache-Control": "no-cache",
+              Connection: "keep-alive",
+            },
+          }),
+          url: "mlai://cli/stream-json",
+          headers: {},
+          transformedBody,
+        });
+      };
+
+      const failBeforeStream = (message) => {
+        if (settled) return;
+        settled = true;
+        const { status, type } = classifyCliError(message);
+        resolveExecute({
+          response: new Response(
+            JSON.stringify({
+              error: {
+                message: String(message || "ML.ai CLI request failed"),
+                type,
+              },
+            }),
+            {
+              status,
+              headers: { "Content-Type": "application/json" },
+            }
+          ),
+          url: "mlai://cli/stream-json",
+          headers: {},
+          transformedBody,
+        });
+      };
+
+      const child = spawn(bin, args, {
+        cwd: workspaceCwd,
+        env: childEnv,
+        stdio: ["pipe", "pipe", "pipe"],
+        shell: process.platform === "win32",
+      });
+
+      const emitDelta = (text) => {
+        if (finished || !text) return;
+        if (!roleEmitted) {
+          roleEmitted = true;
+          enqueueRaw(makeChunk(completionId, created, requestedModel, { role: "assistant", content: "" }));
+        }
+        contentEmitted = true;
+        enqueueRaw(makeChunk(completionId, created, requestedModel, { content: text }));
+        if (!streamStarted) {
+          openStreamResponse();
+        }
+      };
+
+      const terminateChild = () => {
+        const killTimer = setTimeout(() => {
+          if (!child.killed) {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+            }
+          }
+          cleanupSession();
+        }, 1500);
+        killTimer.unref?.();
+      };
+
+      const finish = (errorMessage = null, finishReason = "stop") => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timeoutTimer);
+        signal?.removeEventListener("abort", onAbort);
+
+        if (errorMessage && !streamStarted) {
+          terminateChild();
+          failBeforeStream(errorMessage);
+          return;
+        }
+
+        if (errorMessage) {
+          if (!roleEmitted) {
+            roleEmitted = true;
+            enqueueRaw(makeChunk(completionId, created, requestedModel, { role: "assistant", content: "" }));
+          }
+          enqueueRaw(makeChunk(completionId, created, requestedModel, { content: `Error: ${errorMessage}` }));
+        } else if (!roleEmitted) {
+          roleEmitted = true;
+          enqueueRaw(makeChunk(completionId, created, requestedModel, { role: "assistant", content: "" }));
+        }
+
+        enqueueRaw(makeChunk(completionId, created, requestedModel, {}, finishReason, lastUsage));
+        enqueueRaw("data: [DONE]\n\n");
+
+        if (!streamStarted) {
+          openStreamResponse();
+        } else if (streamController) {
+          streamController.close();
+        }
+
+        terminateChild();
+      };
+
+      const onAbort = () => {
+        try {
+          child.kill("SIGTERM");
+        } catch {
+        }
+        if (!streamStarted) {
+          finish("ML.ai CLI request aborted or timed out", "stop");
+        } else {
+          finish(null, "stop");
+        }
+      };
+
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+      signal?.addEventListener("abort", onAbort, { once: true });
+
+      const timeoutTimer = setTimeout(() => {
+        onAbort();
+      }, timeoutMs);
+      timeoutTimer.unref?.();
+
+      child.on("error", (err) => {
+        spawnError = err;
+        log?.error?.("MLAI", `Failed to spawn mlai binary (${bin}): ${err.message}`);
+        finish(`Failed to start mlai CLI (${bin}): ${err.message}. Install with: npm install -g mlai-code`);
+      });
+
+      let buffer = "";
+      child.stdout.on("data", (chunk) => {
+        buffer += chunk.toString("utf8");
+        let nl;
+        while ((nl = buffer.indexOf("\n")) !== -1) {
+          const line = buffer.slice(0, nl).trim();
+          buffer = buffer.slice(nl + 1);
+          if (!line) continue;
+
+          let evt;
+          try {
+            evt = JSON.parse(line);
+          } catch {
+            continue;
+          }
+
+          if (evt.type === "session" && typeof evt.id === "string") {
+            sessionId = evt.id;
+            continue;
+          }
+
+          if ((evt.type === "assistant" || evt.type === "answer") && typeof evt.content === "string" && evt.content) {
+            emitDelta(contentEmitted ? `\n\n${evt.content}` : evt.content);
+            continue;
+          }
+
+          if (evt.type === "error") {
+            const msg = evt.content || evt.error || evt.message || "ML.ai error";
+            finish(String(msg));
+            return;
+          }
+
+          if (evt.type === "result") {
+            if (typeof evt.sessionId === "string") sessionId = evt.sessionId;
+            if (evt.usage) lastUsage = mapStreamUsage(evt.usage);
+            if (evt.is_error || evt.subtype === "error" || evt.error) {
+              const errMsg = evt.error || evt.text || evt.result || "ML.ai request failed";
+              finish(String(errMsg));
+              return;
+            }
+            const finalText = typeof evt.text === "string" ? evt.text : typeof evt.result === "string" ? evt.result : "";
+            if (!contentEmitted && finalText) {
+              emitDelta(finalText);
+            }
+            finish(null, "stop");
+            return;
+          }
+        }
+      });
+
+      child.stderr.on("data", (chunk) => {
+        const text = chunk.toString("utf8");
+        if (stderrText.length < 2000) stderrText += text;
+        log?.debug?.("MLAI", `stderr: ${text.slice(0, 200)}`);
+      });
+
+      child.on("close", (code) => {
+        if (!finished) {
+          if (code !== 0 && !spawnError) {
+            const detail = stderrText.trim().slice(0, 300);
+            finish(roleEmitted ? null : detail || `ML.ai CLI exited with code ${code}`);
+          } else {
+            finish();
+          }
+        }
+        cleanupSession();
+      });
+
+      try {
+        child.stdin.write(promptText || "Hello");
+        child.stdin.end();
+      } catch {
+      }
+    });
+  }
+
+  async executeAcp({
+    bin,
+    mlaiHome,
+    workspaceCwd,
+    childEnv,
+    requestedModel,
+    mode,
+    effort,
+    promptParts,
+    timeoutMs,
+    signal,
+    log,
+  }) {
     const completionId = `chatcmpl-mlai-${Date.now().toString(36)}`;
     const created = Math.floor(Date.now() / 1000);
     const encoder = new TextEncoder();
@@ -328,6 +715,7 @@ export class MlaiExecutor extends BaseExecutor {
       const transformedBody = {
         model: requestedModel,
         mode,
+        ...(effort ? { effort } : {}),
         cwd: workspaceCwd,
       };
 
@@ -374,7 +762,7 @@ export class MlaiExecutor extends BaseExecutor {
       const failBeforeStream = (message, rpcCode = null) => {
         if (settled) return;
         settled = true;
-        const { status, type } = classifyAcpError(message, rpcCode);
+        const { status, type } = classifyCliError(message, rpcCode);
         resolveExecute({
           response: new Response(
             JSON.stringify({
@@ -392,15 +780,6 @@ export class MlaiExecutor extends BaseExecutor {
           headers: {},
           transformedBody,
         });
-      };
-
-      const childEnv = {
-        ...process.env,
-        MLAI_TOKEN: token,
-        MLAI_SERVER: serverUrl,
-        MLAI_KEYCHAIN: "file",
-        MLAI_HOME: mlaiHome,
-        MLAI_NO_BROWSER: "1",
       };
 
       const child = spawn(bin, ["acp"], {
