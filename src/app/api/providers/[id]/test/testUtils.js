@@ -8,6 +8,7 @@ import { resolveOllamaLocalHost, PROVIDERS } from "open-sse/config/providers.js"
 import { proxyAwareFetch } from "open-sse/utils/proxyFetch.js";
 import { CODEX_CLI_VERSION } from "open-sse/config/appConstants.js";
 import { GROK_CLI_PAGER_USER_AGENT, GROK_CLI_VERSION } from "open-sse/config/grokCli.js";
+import { buildMlaiHeaders, MLAI_SERVER_URL } from "open-sse/config/mlai.js";
 import {
   NOUS_CHAT_COMPLETIONS_URL,
   NOUS_VALIDATION_MODEL,
@@ -156,6 +157,15 @@ const OAUTH_TEST_CONFIG = {
     refreshable: true,
     useApiKey: true,
   },
+  mlai: {
+    url: `${MLAI_SERVER_URL}/api/clients`,
+    method: "POST",
+    authHeader: "Authorization",
+    authPrefix: "Bearer ",
+    extraHeaders: buildMlaiHeaders(),
+    body: JSON.stringify({ action: "identity" }),
+    refreshable: true,
+  },
 };
 
 export function classifyOAuthProbeResult(res, config, bodyText = "") {
@@ -259,7 +269,7 @@ async function refreshOAuthToken(connection) {
       return { accessToken: data.access_token, expiresIn: data.expires_in, refreshToken: data.refresh_token || refreshToken };
     }
 
-    if (provider === "codex" || provider === "grok-cli" || provider === "xai" || provider === "nous") {
+    if (provider === "codex" || provider === "grok-cli" || provider === "xai" || provider === "nous" || provider === "mlai") {
       return await refreshProviderCredentials(provider, connection, console);
     }
 

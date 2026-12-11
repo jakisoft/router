@@ -466,7 +466,8 @@ export async function POST(request, { params }) {
       }
 
       const noPkceExchangeProviders = ["cline", "clinepass", "kimchi"];
-      if (!code || !redirectUri || (!codeVerifier && !noPkceExchangeProviders.includes(provider))) {
+      const isDirectMlaiToken = provider === "mlai" && typeof code === "string" && code.trim().startsWith("mlaid_");
+      if (!code || (!redirectUri && !isDirectMlaiToken) || (!codeVerifier && !noPkceExchangeProviders.includes(provider) && !isDirectMlaiToken)) {
         return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
       }
 

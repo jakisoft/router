@@ -160,6 +160,8 @@ export const NOUS_CONFIG = {
   scope: "inference:invoke inference:mint_agent_key",
 };
 
+export const MLAI_CONFIG = { ...PROVIDER_OAUTH["mlai"] };
+
 export const OAUTH_TIMEOUT = 300000;
 
 export const PROVIDERS = {
@@ -189,4 +191,5 @@ export const PROVIDERS = {
   GLM: "glm",
   ZED: "zed",
   NOUS: "nous",
+  MLAI: "mlai",
 };

@@ -29,6 +29,11 @@ function CallbackContent() {
       window.location.origin,
       "http://localhost:1455",
     ];
+    if (window.location.hostname === "127.0.0.1") {
+      expectedOrigins.push(window.location.origin.replace("127.0.0.1", "localhost"));
+    } else if (window.location.hostname === "localhost") {
+      expectedOrigins.push(window.location.origin.replace("localhost", "127.0.0.1"));
+    }
 
     if (window.opener) {
       for (const origin of expectedOrigins) {

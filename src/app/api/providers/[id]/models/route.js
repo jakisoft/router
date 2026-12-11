@@ -16,6 +16,7 @@ import { resolveClineModels, resolveClinepassModels } from "open-sse/services/cl
 import { NOUS_MODELS_URL, normalizeNousModels } from "open-sse/services/nous.js";
 import { resolveCommandCodeModels } from "open-sse/services/commandcodeModels.js";
 import codexProvider from "open-sse/providers/registry/codex.js";
+import { MLAI_SERVER_URL } from "open-sse/config/mlai.js";
 
 const GEMINI_CLI_MODELS_URL = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
 
@@ -509,6 +510,33 @@ const PROVIDER_MODELS_CONFIG = {
       return {
         models: getStaticProviderModels("grok-cli"),
         warning: result.warning || "Grok CLI returned no live models; using static catalog.",
+      };
+    },
+  },
+  mlai: {
+    customResolver: async () => {
+      try {
+        const res = await fetch(`${MLAI_SERVER_URL}/api/clients`, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const list = Array.isArray(data?.models)
+            ? data.models
+                .filter((m) => m && typeof m.id === "string" && m.available !== false)
+                .map((m) => ({
+                  id: m.id,
+                  name: m.label || m.id,
+                }))
+            : [];
+          if (list.length > 0) return { models: list };
+        }
+      } catch {
+      }
+      return {
+        models: getStaticProviderModels("mlai"),
       };
     },
   },

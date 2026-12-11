@@ -3,6 +3,7 @@ import { OAUTH_ENDPOINTS, GITHUB_COPILOT, buildKimiHeaders } from "../../config/
 import { proxyAwareFetch } from "../../utils/proxyFetch.js";
 import { dedupRefresh } from "./dedup.js";
 import { buildExternalIdpRefreshParams } from "../../../src/lib/oauth/kiroExternalIdp.js";
+import { buildMlaiHeaders, MLAI_SERVER_URL } from "../../config/mlai.js";
 
 let _xaiServiceSingleton = null;
 export async function refreshXaiToken(refreshToken, log) {
@@ -847,6 +848,48 @@ export async function refreshNousToken(refreshToken, log) {
       };
     } catch (error) {
       log?.error?.("TOKEN_REFRESH", `Error refreshing Nous token: ${error.message}`);
+      return null;
+    }
+  }, log);
+}
+
+export async function refreshMlaiToken(currentToken, log) {
+  if (!currentToken) return null;
+  return dedupRefresh("mlai", currentToken, async () => {
+    try {
+      const response = await proxyAwareFetch(`${MLAI_SERVER_URL}/api/clients`, {
+        method: "POST",
+        headers: buildMlaiHeaders(currentToken),
+        body: JSON.stringify({ action: "renew" }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => "");
+        log?.warn?.("TOKEN_REFRESH", `ML.ai token renew failed (${response.status}): ${errorText}`);
+        if (response.status === 401 || response.status === 403) {
+          return { error: "invalid_grant" };
+        }
+        return null;
+      }
+      const data = await response.json();
+      if (typeof data?.token !== "string" || !data.token.startsWith("mlaid_")) {
+        log?.warn?.("TOKEN_REFRESH", "ML.ai token renew returned invalid payload");
+        return null;
+      }
+      const expiresNum = Number(data.expires);
+      const expiresMs = Number.isFinite(expiresNum) && expiresNum > 0
+        ? (expiresNum > 1e12 ? expiresNum : expiresNum * 1000)
+        : null;
+      const expiresIn = expiresMs
+        ? Math.max(60, Math.floor((expiresMs - Date.now()) / 1000))
+        : 30 * 24 * 60 * 60;
+      return {
+        accessToken: data.token,
+        refreshToken: data.token,
+        expiresIn,
+      };
+    } catch (error) {
+      log?.error?.("TOKEN_REFRESH", `Error refreshing ML.ai token: ${error.message}`);
       return null;
     }
   }, log);

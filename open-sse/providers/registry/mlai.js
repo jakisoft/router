@@ -1,0 +1,63 @@
+import {
+  MLAI_CLIENT_SURFACE,
+  MLAI_CLIENT_VERSION,
+  MLAI_PROTOCOL_VERSION,
+  MLAI_SERVER_URL,
+} from "../../config/mlai.js";
+
+export default {
+  id: "mlai",
+  priority: 276,
+  alias: "ml",
+  aliases: ["mlai-cli", "mlai-code", "code.ml.ai"],
+  uiAlias: "ml",
+  display: {
+    name: "ML.ai Code",
+    icon: "code",
+    color: "#10B981",
+    textIcon: "ML",
+    website: "https://code.ml.ai",
+    notice: {
+      text: "Sign in with your ML.ai Code account via OAuth or paste an mlaid_ device token. Requires mlai-code CLI installed on the router host.",
+      signupUrl: "https://code.ml.ai",
+    },
+  },
+  category: "oauth",
+  authType: "oauth",
+  authModes: ["oauth"],
+  hasOAuth: true,
+  transport: {
+    baseUrl: "mlai://acp/stdio",
+    format: "openai",
+    forceStream: true,
+    modelsUrl: `${MLAI_SERVER_URL}/api/clients`,
+    userUrl: `${MLAI_SERVER_URL}/api/laptop`,
+    headers: {
+      "X-MLAI-Client": MLAI_CLIENT_SURFACE,
+      "X-MLAI-Version": MLAI_CLIENT_VERSION,
+      "X-MLAI-Protocol": MLAI_PROTOCOL_VERSION,
+    },
+  },
+  models: [
+    { id: "pixis-opus", name: "Opus 5.5R", contextLength: 200000 },
+    { id: "pixis", name: "Pixis", contextLength: 200000 },
+    { id: "pixis-sol", name: "GPT 6.1R Sol", contextLength: 200000 },
+    { id: "ml-ai-forge", name: "ML.ai Forge", contextLength: 200000 },
+    { id: "gpt-6-astra", name: "GPT 6 Astra", contextLength: 200000 },
+    { id: "grok-4.7", name: "Grok 4.7", contextLength: 200000 },
+    { id: "mlai-coder", name: "ML.ai Coder", contextLength: 200000 },
+    { id: "glm-5.3", name: "GLM 5.3", contextLength: 200000 },
+    { id: "claude-sonnet-5.5", name: "Claude Sonnet 5.5", contextLength: 200000 },
+    { id: "claude-fable-5.2", name: "Claude Fable 5.2", contextLength: 200000 },
+  ],
+  oauth: {
+    authorizeUrl: `${MLAI_SERVER_URL}/clients/auth`,
+    tokenUrl: `${MLAI_SERVER_URL}/api/clients`,
+    refreshUrl: `${MLAI_SERVER_URL}/api/clients`,
+    userInfoUrl: `${MLAI_SERVER_URL}/api/laptop`,
+    surface: MLAI_CLIENT_SURFACE,
+    codeChallengeMethod: "S256",
+    callbackPath: "/callback",
+    refreshLeadMs: 24 * 60 * 60 * 1000,
+  },
+};

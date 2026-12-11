@@ -61,17 +61,18 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
   }, []);
 
   const exchangeTokens = useCallback(async (code, state) => {
-    if (!authData) return;
+    const isDirectMlaiToken = provider === "mlai" && typeof code === "string" && code.trim().startsWith("mlaid_");
+    if (!authData && !isDirectMlaiToken) return;
     try {
       const res = await fetch(`/api/oauth/${provider}/exchange`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           code,
-          redirectUri: authData.redirectUri,
-          codeVerifier: authData.codeVerifier,
+          redirectUri: authData?.redirectUri,
+          codeVerifier: authData?.codeVerifier,
           state,
-          ...(authData.systemId ? { systemId: authData.systemId } : {}),
+          ...(authData?.systemId ? { systemId: authData.systemId } : {}),
           ...(oauthMeta ? { meta: oauthMeta } : {}),
         }),
       });
@@ -309,6 +310,10 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         redirectUri = "http://localhost:1455/auth/callback";
       } else if (provider === "xai") {
         redirectUri = "http://127.0.0.1:56121/callback";
+      } else if (provider === "mlai") {
+        const parsedPort = Number(appPort);
+        const mlaiPort = Number.isInteger(parsedPort) && parsedPort >= 1024 && parsedPort < 65536 ? parsedPort : 20128;
+        redirectUri = `http://127.0.0.1:${mlaiPort}/callback`;
       } else {
         redirectUri = `http://localhost:${appPort}/callback`;
       }
@@ -622,6 +627,11 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         return;
       }
 
+      if (provider === "mlai" && input.startsWith("mlaid_")) {
+        await exchangeTokens(input, null);
+        return;
+      }
+
       const url = new URL(input);
       const code = url.searchParams.get("code");
       const token = url.searchParams.get("token");
@@ -657,13 +667,16 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
   if (!provider || !providerInfo) return null;
   const isXaiProvider = provider === "xai";
   const isKimchiProvider = provider === "kimchi";
+  const isMlaiProvider = provider === "mlai";
   const deviceLoginUrl = deviceData?.verification_uri_complete || deviceData?.verification_uri || "";
   const modalTitle = isXaiProvider ? "Connect Grok Build OAuth" : `Connect ${providerInfo.name}`;
   const manualPlaceholder = isXaiProvider
     ? "http://127.0.0.1:56121/callback?code=... or copied code"
     : isKimchiProvider
       ? `${placeholderUrl.replace("code=...", "token=...")} or copied token`
-      : placeholderUrl;
+      : isMlaiProvider
+        ? "http://127.0.0.1:20128/callback?code=... or mlaid_... token"
+        : placeholderUrl;
 
   return (
     <Modal isOpen={isOpen} title={modalTitle} onClose={handleClose} size="lg">

@@ -438,6 +438,18 @@ export const PROVIDER_CAPABILITIES = {
     "poolside/laguna-xs-2.1:free":      { tools: true, reasoning: true, thinkingFormat: "nous", contextWindow: 262144, maxOutput: 32768 },
     "stealth/missingno":                { tools: true, reasoning: true, thinkingFormat: "nous", contextWindow: 262144, maxOutput: 131072 },
   },
+  "mlai": {
+    "pixis-opus":        { vision: true, contextWindow: 200000, maxOutput: 65536 },
+    "pixis":             { vision: true, contextWindow: 200000, maxOutput: 65536 },
+    "pixis-sol":         { vision: true, contextWindow: 200000, maxOutput: 65536 },
+    "ml-ai-forge":       { vision: false, contextWindow: 200000, maxOutput: 65536 },
+    "gpt-6-astra":       { vision: true, contextWindow: 200000, maxOutput: 65536 },
+    "grok-4.7":          { vision: true, contextWindow: 200000, maxOutput: 65536 },
+    "mlai-coder":        { vision: true, contextWindow: 200000, maxOutput: 65536 },
+    "glm-5.3":           { vision: false, contextWindow: 200000, maxOutput: 65536 },
+    "claude-sonnet-5.5": { vision: true, contextWindow: 200000, maxOutput: 65536 },
+    "claude-fable-5.2":  { vision: true, contextWindow: 200000, maxOutput: 65536 },
+  },
 };
 
 // Qoder model capability table. The model ids are opaque (`dmodel`, `kmodel`,
@@ -477,6 +489,7 @@ PROVIDER_CAPABILITIES["qoder-cn"] = PROVIDER_CAPABILITIES["qoder"];
 PROVIDER_CAPABILITIES.cx = PROVIDER_CAPABILITIES.codex;
 PROVIDER_CAPABILITIES.dv = PROVIDER_CAPABILITIES["devin-cli"];
 PROVIDER_CAPABILITIES.devin = PROVIDER_CAPABILITIES["devin-cli"];
+PROVIDER_CAPABILITIES.ml = PROVIDER_CAPABILITIES["mlai"];
 // The global mcode site serves the same catalog — share the capability table.
 PROVIDER_CAPABILITIES["minimax-code-global"] = PROVIDER_CAPABILITIES["minimax-code"];
 // SenseNova intl: limits from token.sensenova.ai/v1/models (context_length 262144,
