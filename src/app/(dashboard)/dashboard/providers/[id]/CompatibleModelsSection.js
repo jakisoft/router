@@ -3,28 +3,25 @@
 import { useState } from "react";
 import PropTypes from "prop-types";
 import { Button } from "@/shared/components";
+import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
 import { getProviderCustomModelRows } from "@/shared/utils/providerCustomModels";
-function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias, onTest, testStatus, isTesting }) {
-  const borderColor = testStatus === "ok"
-    ? "border-green-500/40"
-    : testStatus === "error"
-    ? "border-red-500/40"
-    : "border-border";
 
-  const iconColor = testStatus === "ok"
+function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias, onTest, testStatus, testResult, isTesting }) {
+  const effectiveStatus = testStatus || (testResult ? (testResult.ok ? "ok" : "error") : undefined);
+  const iconColor = effectiveStatus === "ok"
     ? "#22c55e"
-    : testStatus === "error"
+    : effectiveStatus === "error"
     ? "#ef4444"
     : undefined;
 
   return (
-    <div className={`flex flex-col justify-between gap-2.5 p-3 rounded-xl border ${testStatus === "ok" ? "border-emerald-500/40 bg-emerald-500/[0.04]" : testStatus === "error" ? "border-red-500/40 bg-red-500/[0.04]" : "border-border/70 bg-bg/60 hover:border-border"} transition-colors min-w-0`}>
+    <div className={`flex flex-col justify-between gap-2.5 p-3 rounded-xl border ${effectiveStatus === "ok" ? "border-emerald-500/40 bg-emerald-500/[0.04]" : effectiveStatus === "error" ? "border-red-500/40 bg-red-500/[0.04]" : "border-border/70 bg-bg/60 hover:border-border"} transition-colors min-w-0`}>
       <div className="flex items-start gap-2.5 min-w-0">
         <span
           className="material-symbols-outlined text-[18px] text-text-muted shrink-0 mt-0.5"
           style={iconColor ? { color: iconColor } : undefined}
         >
-          {testStatus === "ok" ? "check_circle" : testStatus === "error" ? "cancel" : "smart_toy"}
+          {effectiveStatus === "ok" ? "check_circle" : effectiveStatus === "error" ? "cancel" : "smart_toy"}
         </span>
         <div className="flex-1 min-w-0">
           <p className="text-xs font-semibold text-text-main truncate">{modelId}</p>
@@ -65,6 +62,7 @@ function CompatibleModelRow({ modelId, fullModel, copied, onCopy, onDeleteAlias,
           <span className="material-symbols-outlined text-[14px]">delete</span>
         </button>
       </div>
+      {testResult && <ModelTestResponseDropdown result={testResult} />}
     </div>
   );
 }
@@ -73,24 +71,47 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
   const [newModel, setNewModel] = useState("");
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [testingModelId, setTestingModelId] = useState(null);
+  const [testingModelIds, setTestingModelIds] = useState(new Set());
   const [modelTestResults, setModelTestResults] = useState({});
 
   const handleTestModel = async (modelId) => {
-    if (testingModelId) return;
-    setTestingModelId(modelId);
+    if (testingModelIds.has(modelId)) return;
+    setTestingModelIds((prev) => new Set(prev).add(modelId));
+    const start = Date.now();
     try {
       const res = await fetch("/api/models/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: `${providerStorageAlias}/${modelId}` }),
       });
-      const data = await res.json();
-      setModelTestResults((prev) => ({ ...prev, [modelId]: data.ok ? "ok" : "error" }));
-    } catch {
-      setModelTestResults((prev) => ({ ...prev, [modelId]: "error" }));
+      const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+      const entry = {
+        ...data,
+        ok: data?.ok === true,
+        status: data?.status || res.status,
+        latencyMs: data?.latencyMs ?? (Date.now() - start),
+        testedAt: Date.now(),
+      };
+      setModelTestResults((prev) => ({ ...prev, [modelId]: entry }));
+    } catch (err) {
+      const message = err?.message || "Network error";
+      setModelTestResults((prev) => ({
+        ...prev,
+        [modelId]: {
+          ok: false,
+          status: 0,
+          latencyMs: Date.now() - start,
+          error: message,
+          rawResponse: message,
+          testedAt: Date.now(),
+        },
+      }));
     } finally {
-      setTestingModelId(null);
+      setTestingModelIds((prev) => {
+        const next = new Set(prev);
+        next.delete(modelId);
+        return next;
+      });
     }
   };
 
@@ -192,7 +213,7 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
       )}
 
       {allModels.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start gap-2.5">
           {allModels.map(({ id, alias, source }) => (
             <CompatibleModelRow
               key={`${source}-${providerStorageAlias}/${id}`}
@@ -202,8 +223,9 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
               onCopy={onCopy}
               onDeleteAlias={() => source === "custom" ? onDeleteCustomModel(id) : onDeleteAlias(alias)}
               onTest={connections.length > 0 ? () => handleTestModel(id) : undefined}
-              testStatus={modelTestResults[id]}
-              isTesting={testingModelId === id}
+              testStatus={modelTestResults[id] ? (modelTestResults[id].ok ? "ok" : "error") : undefined}
+              testResult={modelTestResults[id]}
+              isTesting={testingModelIds.has(id)}
             />
           ))}
         </div>

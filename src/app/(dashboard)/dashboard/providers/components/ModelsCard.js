@@ -8,18 +8,18 @@ import { Card, Button, Modal } from "@/shared/components";
 import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { getProviderAlias } from "@/shared/constants/providers";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
+import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
 import { CheckCircle2, XCircle, Bot, FlaskConical, Check, Copy, X, Plus } from "lucide-react";
 
-export function ModelRow({ model, fullModel, copied, onCopy, testStatus, isCustom, isFree, onDeleteAlias, onTest, isTesting }) {
-  const borderColor = testStatus === "ok" ? "border-green-500/40" : testStatus === "error" ? "border-red-500/40" : "border-border";
-  const iconColor = testStatus === "ok" ? "#22c55e" : testStatus === "error" ? "#ef4444" : undefined;
+export function ModelRow({ model, fullModel, copied, onCopy, testStatus, testResult, isCustom, isFree, onDeleteAlias, onTest, isTesting }) {
+  const effectiveStatus = testStatus || (testResult ? (testResult.ok ? "ok" : "error") : undefined);
 
   return (
-    <div className={`group flex h-full min-w-0 flex-col justify-between gap-2.5 rounded-xl border px-3 py-2.5 transition-colors ${testStatus === "ok" ? "border-emerald-500/40 bg-emerald-500/[0.04]" : testStatus === "error" ? "border-red-500/40 bg-red-500/[0.04]" : "border-border/70 bg-bg/60 hover:border-border"}`}>
+    <div className={`group flex min-w-0 flex-col justify-between gap-2.5 rounded-xl border px-3 py-2.5 transition-colors ${effectiveStatus === "ok" ? "border-emerald-500/40 bg-emerald-500/[0.04]" : effectiveStatus === "error" ? "border-red-500/40 bg-red-500/[0.04]" : "border-border/70 bg-bg/60 hover:border-border"}`}>
       <div className="flex items-start gap-2 min-w-0">
-        {testStatus === "ok" ? (
+        {effectiveStatus === "ok" ? (
           <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-        ) : testStatus === "error" ? (
+        ) : effectiveStatus === "error" ? (
           <XCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
         ) : (
           <Bot className="w-4 h-4 text-text-muted shrink-0 mt-0.5" />
@@ -47,6 +47,7 @@ export function ModelRow({ model, fullModel, copied, onCopy, testStatus, isCusto
           </button>
         )}
       </div>
+      {testResult && <ModelTestResponseDropdown result={testResult} />}
     </div>
   );
 }
@@ -57,6 +58,7 @@ ModelRow.propTypes = {
   copied: PropTypes.string,
   onCopy: PropTypes.func.isRequired,
   testStatus: PropTypes.oneOf(["ok", "error"]),
+  testResult: PropTypes.object,
   isCustom: PropTypes.bool,
   isFree: PropTypes.bool,
   onDeleteAlias: PropTypes.func,
@@ -176,18 +178,37 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
   const handleTestModel = async (modelId) => {
     if (testingModelId) return;
     setTestingModelId(modelId);
+    const start = Date.now();
     try {
       const res = await fetch("/api/models/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: `${providerAlias}/${modelId}`, kind: kindFilter }),
       });
-      const data = await res.json();
-      setModelTestResults((prev) => ({ ...prev, [modelId]: data.ok ? "ok" : "error" }));
-      setTestError(data.ok ? "" : (data.error || "Model not reachable"));
-    } catch {
-      setModelTestResults((prev) => ({ ...prev, [modelId]: "error" }));
-      setTestError("Network error");
+      const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+      const entry = {
+        ...data,
+        ok: data?.ok === true,
+        status: data?.status || res.status,
+        latencyMs: data?.latencyMs ?? (Date.now() - start),
+        testedAt: Date.now(),
+      };
+      setModelTestResults((prev) => ({ ...prev, [modelId]: entry }));
+      setTestError(entry.ok ? "" : (entry.error || "Model not reachable"));
+    } catch (err) {
+      const message = err?.message || "Network error";
+      setModelTestResults((prev) => ({
+        ...prev,
+        [modelId]: {
+          ok: false,
+          status: 0,
+          latencyMs: Date.now() - start,
+          error: message,
+          rawResponse: message,
+          testedAt: Date.now(),
+        },
+      }));
+      setTestError(message);
     } finally { setTestingModelId(null); }
   };
 
@@ -215,7 +236,7 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
         </div>
         {testError && <p className="text-xs text-red-500 mb-3 break-words">{testError}</p>}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start gap-2.5">
           {displayModels.map((model) => {
             const fullModel = `${providerAlias}/${model.id}`;
             const existingAlias = Object.entries(modelAliases).find(([, m]) => m === fullModel)?.[0];
@@ -229,7 +250,8 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
                 onCopy={copy}
                 onSetAlias={(alias) => handleSetAlias(model.id, alias)}
                 onDeleteAlias={() => handleDeleteAlias(existingAlias)}
-                testStatus={modelTestResults[model.id]}
+                testStatus={modelTestResults[model.id] ? (modelTestResults[model.id].ok ? "ok" : "error") : undefined}
+                testResult={modelTestResults[model.id]}
                 onTest={() => handleTestModel(model.id)}
                 isTesting={testingModelId === model.id}
                 isFree={model.isFree}
@@ -246,7 +268,8 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
               onCopy={copy}
               onSetAlias={() => {}}
               onDeleteAlias={() => handleDeleteCustomModel(model.id)}
-              testStatus={modelTestResults[model.id]}
+              testStatus={modelTestResults[model.id] ? (modelTestResults[model.id].ok ? "ok" : "error") : undefined}
+              testResult={modelTestResults[model.id]}
               onTest={() => handleTestModel(model.id)}
               isTesting={testingModelId === model.id}
               isCustom

@@ -5,6 +5,46 @@ import { UPDATER_CONFIG } from "@/shared/constants/config";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
 
 const CLI_TOKEN_SALT = "9r-cli-auth";
+const SLOW_CLI_PROVIDERS = new Set(["mlai", "ml", "devin-cli", "dv", "devin"]);
+const MAX_RESPONSE_TEXT_CHARS = 4000;
+const MAX_RAW_RESPONSE_CHARS = 6000;
+
+function resolvePingTimeoutMs(providerId, kind) {
+  if (SLOW_CLI_PROVIDERS.has(providerId)) return 90000;
+  if (kind && kind !== "llm") return 30000;
+  return 45000;
+}
+
+function truncateText(value, maxChars) {
+  const str = typeof value === "string" ? value : "";
+  if (str.length <= maxChars) return str;
+  return `${str.slice(0, maxChars)}\n... [truncated ${str.length - maxChars} chars]`;
+}
+
+function formatRawResponse(parsed, rawText) {
+  if (parsed && typeof parsed === "object") {
+    try {
+      return truncateText(JSON.stringify(parsed, null, 2), MAX_RAW_RESPONSE_CHARS);
+    } catch {
+    }
+  }
+  return truncateText(String(rawText || ""), MAX_RAW_RESPONSE_CHARS);
+}
+
+function extractMessageText(content) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && typeof part === "object") return part.text || part.content || "";
+        return "";
+      })
+      .filter(Boolean)
+      .join("\n");
+  }
+  return "";
+}
 
 function createSilentWavFile() {
   const sampleRate = 16000;
@@ -56,28 +96,43 @@ async function getInternalHeaders() {
 export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:${process.env.PORT || UPDATER_CONFIG.appPort}`) {
   const headers = await getInternalHeaders();
   const start = Date.now();
+  const rawPrefix = String(model || "").split("/")[0];
+  const providerId = resolveProviderId(rawPrefix) || rawPrefix;
+  const timeoutMs = resolvePingTimeoutMs(providerId, kind || "llm");
 
   if (kind === "embedding") {
     const res = await fetch(`${baseUrl}/api/v1/embeddings`, {
       method: "POST",
       headers,
       body: JSON.stringify({ model, input: "test" }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const latencyMs = Date.now() - start;
     const rawText = await res.text().catch(() => "");
     let parsed = null;
     try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
+    const rawResponse = formatRawResponse(parsed, rawText);
 
     if (!res.ok) {
       const detail = parsed?.error?.message || parsed?.error || rawText;
-      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 240)}` : ""}`, status: res.status };
+      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 500)}` : ""}`, status: res.status, model, kind, rawResponse };
     }
-    const hasEmbedding = Array.isArray(parsed?.data) && parsed.data.length > 0 && Array.isArray(parsed.data[0]?.embedding);
+    const embedding = parsed?.data?.[0]?.embedding;
+    const hasEmbedding = Array.isArray(parsed?.data) && parsed.data.length > 0 && Array.isArray(embedding);
     if (!hasEmbedding) {
-      return { ok: false, latencyMs, status: res.status, error: "Provider returned no embedding data" };
+      return { ok: false, latencyMs, status: res.status, error: "Provider returned no embedding data", model, kind, rawResponse };
     }
-    return { ok: true, latencyMs, error: null, status: res.status };
+    return {
+      ok: true,
+      latencyMs,
+      error: null,
+      status: res.status,
+      model,
+      kind,
+      responseText: `Embedding vector (${embedding.length} dims)`,
+      usage: parsed?.usage || null,
+      rawResponse,
+    };
   }
 
   if (kind === "image") {
@@ -85,23 +140,26 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
       method: "POST",
       headers,
       body: JSON.stringify({ model, prompt: "test" }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const latencyMs = Date.now() - start;
     const rawText = await res.text().catch(() => "");
     let parsed = null;
     try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
+    const rawResponse = formatRawResponse(parsed, rawText);
 
     if (!res.ok) {
       const detail = parsed?.error?.message || parsed?.msg || parsed?.message || parsed?.error || rawText;
-      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 240)}` : ""}`, status: res.status };
+      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 500)}` : ""}`, status: res.status, model, kind, rawResponse };
     }
 
     const hasImages = Array.isArray(parsed?.data) && parsed.data.length > 0;
     if (!hasImages) {
-      return { ok: false, latencyMs, status: res.status, error: "Provider returned no image data for this model" };
+      return { ok: false, latencyMs, status: res.status, error: "Provider returned no image data for this model", model, kind, rawResponse };
     }
-    return { ok: true, latencyMs, error: null, status: res.status };
+    const firstImg = parsed.data[0] || {};
+    const summary = firstImg.url || (firstImg.b64_json ? `Generated ${parsed.data.length} image(s) (base64)` : `Generated ${parsed.data.length} image(s)`);
+    return { ok: true, latencyMs, error: null, status: res.status, model, kind, responseText: summary, rawResponse };
   }
 
   if (kind === "stt") {
@@ -114,23 +172,24 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
       method: "POST",
       headers: Object.fromEntries(Object.entries(headers).filter(([key]) => key.toLowerCase() !== "content-type")),
       body: form,
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const latencyMs = Date.now() - start;
     const rawText = await res.text().catch(() => "");
     let parsed = null;
     try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
+    const rawResponse = formatRawResponse(parsed, rawText);
 
     if (!res.ok) {
       const detail = parsed?.error?.message || parsed?.msg || parsed?.message || parsed?.error || rawText;
-      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 240)}` : ""}`, status: res.status };
+      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 500)}` : ""}`, status: res.status, model, kind, rawResponse };
     }
 
     const text = typeof parsed?.text === "string" ? parsed.text : "";
     if (!text.trim()) {
-      return { ok: false, latencyMs, status: res.status, error: "Provider returned no transcription text for this model" };
+      return { ok: false, latencyMs, status: res.status, error: "Provider returned no transcription text for this model", model, kind, rawResponse };
     }
-    return { ok: true, latencyMs, error: null, status: res.status };
+    return { ok: true, latencyMs, error: null, status: res.status, model, kind, responseText: truncateText(text.trim(), MAX_RESPONSE_TEXT_CHARS), rawResponse };
   }
 
   if (kind === "systemone") {
@@ -144,23 +203,33 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
           probe: { type: "noul", instructions: "Is the customer reporting a billing problem?" },
         },
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const latencyMs = Date.now() - start;
     const rawText = await res.text().catch(() => "");
     let parsed = null;
     try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
+    const rawResponse = formatRawResponse(parsed, rawText);
 
     if (!res.ok) {
       const detail = parsed?.error?.message || parsed?.msg || parsed?.message || parsed?.error || rawText;
-      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 240)}` : ""}`, status: res.status };
+      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 500)}` : ""}`, status: res.status, model, kind, rawResponse };
     }
 
     const hasAnswers = parsed?.answers && typeof parsed.answers === "object" && Object.keys(parsed.answers).length > 0;
     if (!hasAnswers) {
-      return { ok: false, latencyMs, status: res.status, error: "Provider returned no answers for this model" };
+      return { ok: false, latencyMs, status: res.status, error: "Provider returned no answers for this model", model, kind, rawResponse };
     }
-    return { ok: true, latencyMs, error: null, status: res.status };
+    return {
+      ok: true,
+      latencyMs,
+      error: null,
+      status: res.status,
+      model,
+      kind,
+      responseText: truncateText(JSON.stringify(parsed.answers, null, 2), MAX_RESPONSE_TEXT_CHARS),
+      rawResponse,
+    };
   }
 
   const res = await fetch(`${baseUrl}/api/v1/chat/completions`, {
@@ -172,7 +241,7 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
       stream: false,
       messages: [{ role: "user", content: "hi" }],
     }),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const latencyMs = Date.now() - start;
 
@@ -180,12 +249,20 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
   let parsed = null;
   try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
 
-  const providerId = resolveProviderId(String(model).split("/")[0]);
   parsed = unwrapClineEnvelope(parsed, providerId);
+  const rawResponse = formatRawResponse(parsed, rawText);
 
   if (!res.ok) {
     const detail = parsed?.error?.message || parsed?.msg || parsed?.message || parsed?.error || rawText;
-    return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 500)}` : ""}`, status: res.status };
+    return {
+      ok: false,
+      latencyMs,
+      error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 500)}` : ""}`,
+      status: res.status,
+      model,
+      kind: kind || "llm",
+      rawResponse,
+    };
   }
 
   const providerStatus = parsed?.status;
@@ -199,7 +276,10 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
       ok: false,
       latencyMs,
       status: res.status,
-      error: `Provider status ${providerStatus}: ${String(providerMsg).slice(0, 240)}`,
+      error: `Provider status ${providerStatus}: ${String(providerMsg).slice(0, 500)}`,
+      model,
+      kind: kind || "llm",
+      rawResponse,
     };
   }
 
@@ -209,21 +289,39 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
       ok: false,
       latencyMs,
       status: res.status,
-      error: String(providerError).slice(0, 240),
+      error: String(providerError).slice(0, 500),
+      model,
+      kind: kind || "llm",
+      rawResponse,
     };
   }
 
   const hasChoices = Array.isArray(parsed?.choices) && parsed.choices.length > 0;
-
   const firstChoice = parsed?.choices?.[0] || {};
-  const hasReasoning =
+  const contentText = extractMessageText(firstChoice.message?.content ?? firstChoice.text ?? "").trim();
+  const reasoningRaw =
     firstChoice.message?.reasoning ||
     firstChoice.message?.reasoning_content ||
     firstChoice.message?.thinking ||
-    firstChoice.message?.thinking_content;
-  const contentEmpty = !String(firstChoice.message?.content || "").trim();
-  if (hasChoices && firstChoice.finish_reason === "length" && contentEmpty && hasReasoning) {
-    return { ok: true, latencyMs, error: null, status: res.status, note: "reasoning-only response (length-limited)" };
+    firstChoice.message?.thinking_content ||
+    "";
+  const reasoningText = typeof reasoningRaw === "string" ? reasoningRaw.trim() : "";
+
+  if (hasChoices && firstChoice.finish_reason === "length" && !contentText && reasoningText) {
+    return {
+      ok: true,
+      latencyMs,
+      error: null,
+      status: res.status,
+      model,
+      kind: kind || "llm",
+      note: "reasoning-only response (length-limited)",
+      responseText: "",
+      reasoning: truncateText(reasoningText, MAX_RESPONSE_TEXT_CHARS),
+      finishReason: firstChoice.finish_reason || null,
+      usage: parsed?.usage || null,
+      rawResponse,
+    };
   }
 
   if (!hasChoices) {
@@ -232,8 +330,23 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
       latencyMs,
       status: res.status,
       error: "Provider returned no completion choices for this model",
+      model,
+      kind: kind || "llm",
+      rawResponse,
     };
   }
 
-  return { ok: true, latencyMs, error: null, status: res.status };
+  return {
+    ok: true,
+    latencyMs,
+    error: null,
+    status: res.status,
+    model,
+    kind: kind || "llm",
+    responseText: truncateText(contentText, MAX_RESPONSE_TEXT_CHARS),
+    ...(reasoningText ? { reasoning: truncateText(reasoningText, MAX_RESPONSE_TEXT_CHARS) } : {}),
+    finishReason: firstChoice.finish_reason || null,
+    usage: parsed?.usage || null,
+    rawResponse,
+  };
 }

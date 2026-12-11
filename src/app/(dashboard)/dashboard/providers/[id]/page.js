@@ -1119,18 +1119,37 @@ export default function ProviderDetailPage() {
   const handleTestModel = async (modelId) => {
     if (testingModelIds.has(modelId)) return;
     setTestingModelIds((prev) => new Set(prev).add(modelId));
+    const start = Date.now();
     try {
       const res = await fetch("/api/models/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: `${providerStorageAlias}/${modelId}` }),
       });
-      const data = await res.json();
-      setModelTestResults((prev) => ({ ...prev, [modelId]: data.ok ? "ok" : "error" }));
-      setModelsTestError(data.ok ? "" : (data.error || "Model not reachable"));
-    } catch {
-      setModelTestResults((prev) => ({ ...prev, [modelId]: "error" }));
-      setModelsTestError("Network error");
+      const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+      const entry = {
+        ...data,
+        ok: data?.ok === true,
+        status: data?.status || res.status,
+        latencyMs: data?.latencyMs ?? (Date.now() - start),
+        testedAt: Date.now(),
+      };
+      setModelTestResults((prev) => ({ ...prev, [modelId]: entry }));
+      setModelsTestError(entry.ok ? "" : (entry.error || "Model not reachable"));
+    } catch (err) {
+      const message = err?.message || "Network error";
+      setModelTestResults((prev) => ({
+        ...prev,
+        [modelId]: {
+          ok: false,
+          status: 0,
+          latencyMs: Date.now() - start,
+          error: message,
+          rawResponse: message,
+          testedAt: Date.now(),
+        },
+      }));
+      setModelsTestError(message);
     } finally {
       setTestingModelIds((prev) => { const n = new Set(prev); n.delete(modelId); return n; });
     }
@@ -1172,7 +1191,7 @@ export default function ProviderDetailPage() {
 
     return (
       <div className="flex flex-col gap-5">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start gap-2.5">
         {customModelRows.map((model) => (
           <ModelRow
             key={`${model.source}-${model.fullModel}`}
@@ -1189,7 +1208,8 @@ export default function ProviderDetailPage() {
                 handleDeleteAlias(model.alias);
               }
             }}
-            testStatus={modelTestResults[model.id]}
+            testStatus={modelTestResults[model.id] ? (modelTestResults[model.id].ok ? "ok" : "error") : undefined}
+            testResult={modelTestResults[model.id]}
             onTest={connections.length > 0 || isFreeNoAuth ? () => handleTestModel(model.id) : undefined}
             isTesting={testingModelIds.has(model.id)}
             isCustom
@@ -1215,7 +1235,8 @@ export default function ProviderDetailPage() {
               onCopy={copy}
               onSetAlias={(alias) => handleSetAlias(model.id, alias, providerStorageAlias)}
               onDeleteAlias={() => handleDeleteAlias(existingAlias)}
-              testStatus={modelTestResults[model.id]}
+              testStatus={modelTestResults[model.id] ? (modelTestResults[model.id].ok ? "ok" : "error") : undefined}
+              testResult={modelTestResults[model.id]}
               onTest={connections.length > 0 || isFreeNoAuth ? () => handleTestModel(model.id) : undefined}
               isTesting={testingModelIds.has(model.id)}
               isFree={model.isFree}

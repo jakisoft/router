@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import PropTypes from "prop-types";
 import { Button, Modal, Select, Toggle } from "@/shared/components";
+import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
 import { CAPACITY_META, STT_TRANSPORT_META, STT_TRANSPORTS } from "@/shared/constants/models";
 
 const defaultCaps = () => Object.fromEntries(Object.keys(CAPACITY_META).map((key) => [key, false]));
@@ -12,12 +13,12 @@ export default function AddCustomModelModal({ isOpen, providerAlias, providerDis
   const [caps, setCaps] = useState(defaultCaps);
   const [modelType, setModelType] = useState("llm");
   const [testStatus, setTestStatus] = useState(null);
-  const [testError, setTestError] = useState("");
+  const [testResult, setTestResult] = useState(null);
   const [saving, setSaving] = useState(false);
   const [transport, setTransport] = useState("");
 
   useEffect(() => {
-    if (isOpen) { setModelId(""); setCaps(defaultCaps()); setModelType("llm"); setTransport(""); setTestStatus(null); setTestError(""); }
+    if (isOpen) { setModelId(""); setCaps(defaultCaps()); setModelType("llm"); setTransport(""); setTestStatus(null); setTestResult(null); }
   }, [isOpen]);
 
   const stripAlias = (id) => {
@@ -29,19 +30,35 @@ export default function AddCustomModelModal({ isOpen, providerAlias, providerDis
     const cleanId = stripAlias(modelId.trim());
     if (!cleanId) return;
     setTestStatus("testing");
-    setTestError("");
+    setTestResult(null);
+    const start = Date.now();
     try {
       const res = await fetch("/api/models/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: `${providerAlias}/${cleanId}`, kind: modelType }),
       });
-      const data = await res.json();
-      setTestStatus(data.ok ? "ok" : "error");
-      setTestError(data.error || "");
+      const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+      const entry = {
+        ...data,
+        ok: data?.ok === true,
+        status: data?.status || res.status,
+        latencyMs: data?.latencyMs ?? (Date.now() - start),
+        testedAt: Date.now(),
+      };
+      setTestStatus(entry.ok ? "ok" : "error");
+      setTestResult(entry);
     } catch (err) {
+      const message = err?.message || "Network error";
       setTestStatus("error");
-      setTestError(err.message);
+      setTestResult({
+        ok: false,
+        status: 0,
+        latencyMs: Date.now() - start,
+        error: message,
+        rawResponse: message,
+        testedAt: Date.now(),
+      });
     }
   };
 
@@ -75,7 +92,7 @@ export default function AddCustomModelModal({ isOpen, providerAlias, providerDis
             setCaps(defaultCaps());
             setTransport("");
             setTestStatus(null);
-            setTestError("");
+            setTestResult(null);
           }}
           disabled={saving || testStatus === "testing"}
           hint={modelType === "llm"
@@ -88,7 +105,7 @@ export default function AddCustomModelModal({ isOpen, providerAlias, providerDis
             <input
               type="text"
               value={modelId}
-              onChange={(e) => { setModelId(e.target.value); setTestStatus(null); setTestError(""); }}
+              onChange={(e) => { setModelId(e.target.value); setTestStatus(null); setTestResult(null); }}
               onKeyDown={handleKeyDown}
               placeholder="e.g. claude-opus-4-5"
               className="flex-1 px-3 py-2 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
@@ -138,18 +155,7 @@ export default function AddCustomModelModal({ isOpen, providerAlias, providerDis
           />
         )}
 
-        {testStatus === "ok" && (
-          <div className="flex items-center gap-2 text-sm text-green-600">
-            <span className="material-symbols-outlined text-base">check_circle</span>
-            Model is reachable
-          </div>
-        )}
-        {testStatus === "error" && (
-          <div className="flex items-start gap-2 text-sm text-red-500">
-            <span className="material-symbols-outlined text-base shrink-0">cancel</span>
-            <span>{testError || "Model not reachable"}</span>
-          </div>
-        )}
+        {testResult && <ModelTestResponseDropdown result={testResult} />}
 
         <div className="flex gap-2 pt-1">
           <Button onClick={onClose} variant="ghost" fullWidth size="sm">Cancel</Button>

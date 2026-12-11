@@ -56,6 +56,13 @@ function resolveMlaiHome() {
   return target;
 }
 
+function resolveDefaultWorkspaceDir() {
+  const envWork = process.env.CLI_MLAI_WORKDIR?.trim();
+  const target = envWork || path.join(os.homedir(), ".9router", "mlai-workspace");
+  fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+  return target;
+}
+
 function rpcLine(method, params, id) {
   const payload = { jsonrpc: "2.0", method, params };
   if (id !== undefined) payload.id = id;
@@ -283,8 +290,8 @@ export class MlaiExecutor extends BaseExecutor {
     const promptParts = buildPromptParts(body);
     const timeoutMs = Math.max(30000, Number(process.env.CLI_MLAI_TIMEOUT_MS) || 300000);
 
-    const tempWork = fs.mkdtempSync(path.join(os.tmpdir(), "jakyrouter-mlai-work-"));
-    const workspaceCwd = resolveWorkspaceCwd(body, tempWork);
+    const defaultWork = resolveDefaultWorkspaceDir();
+    const workspaceCwd = resolveWorkspaceCwd(body, defaultWork);
 
     const completionId = `chatcmpl-mlai-${Date.now().toString(36)}`;
     const created = Math.floor(Date.now() / 1000);
@@ -293,10 +300,6 @@ export class MlaiExecutor extends BaseExecutor {
     let sessionId = null;
 
     const cleanupArtifacts = () => {
-      try {
-        fs.rmSync(tempWork, { recursive: true, force: true });
-      } catch {
-      }
       if (sessionId && /^[A-Za-z0-9_-]{1,80}$/.test(sessionId)) {
         try {
           fs.rmSync(path.join(mlaiHome, "sessions", sessionId), { recursive: true, force: true });

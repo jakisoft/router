@@ -1,29 +1,31 @@
 import PropTypes from "prop-types";
 import { CapacityBadges } from "@/shared/components";
+import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
 
-export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, isCustom, isFree, onDeleteAlias, onTest, isTesting, onDisable, caps, thinkingSuffix }) {
+export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, testResult, isCustom, isFree, onDeleteAlias, onTest, isTesting, onDisable, caps, thinkingSuffix }) {
   const displayModel = thinkingSuffix ? `${fullModel}(${thinkingSuffix})` : fullModel;
-  const borderColor = testStatus === "ok"
+  const effectiveStatus = testStatus || (testResult ? (testResult.ok ? "ok" : "error") : undefined);
+  const borderColor = effectiveStatus === "ok"
     ? "border-emerald-500/40 bg-emerald-500/[0.04]"
-    : testStatus === "error"
+    : effectiveStatus === "error"
     ? "border-red-500/40 bg-red-500/[0.04]"
     : "border-border/70 bg-bg/60 hover:border-border";
 
-  const iconColor = testStatus === "ok"
+  const iconColor = effectiveStatus === "ok"
     ? "#10b981"
-    : testStatus === "error"
+    : effectiveStatus === "error"
     ? "#ef4444"
     : undefined;
 
   return (
-    <div className={`group flex h-full min-w-0 flex-col justify-between gap-2.5 rounded-xl border p-3 transition-colors ${borderColor}`}>
+    <div className={`group flex min-w-0 flex-col justify-between gap-2.5 rounded-xl border p-3 transition-colors ${borderColor}`}>
       <div className="flex min-w-0 items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-start gap-2">
           <span
             className="material-symbols-outlined shrink-0 text-[18px] mt-0.5 text-text-muted"
             style={iconColor ? { color: iconColor } : undefined}
           >
-            {testStatus === "ok" ? "check_circle" : testStatus === "error" ? "cancel" : "smart_toy"}
+            {effectiveStatus === "ok" ? "check_circle" : effectiveStatus === "error" ? "cancel" : "smart_toy"}
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <code className="w-full truncate rounded-lg bg-surface-2/80 border border-border/50 px-2 py-1 font-mono text-xs text-text-main" title={displayModel}>
@@ -81,6 +83,8 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
           </button>
         ) : null}
       </div>
+
+      {testResult && <ModelTestResponseDropdown result={testResult} />}
     </div>
   );
 }
@@ -94,6 +98,7 @@ ModelRow.propTypes = {
   copied: PropTypes.string,
   onCopy: PropTypes.func.isRequired,
   testStatus: PropTypes.oneOf(["ok", "error"]),
+  testResult: PropTypes.object,
   isCustom: PropTypes.bool,
   isFree: PropTypes.bool,
   onDeleteAlias: PropTypes.func,
