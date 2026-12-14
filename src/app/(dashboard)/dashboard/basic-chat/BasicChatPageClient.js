@@ -287,7 +287,7 @@ function ThinkingDisclosure({ block, isStreaming }) {
   );
 }
 
-function ToolActivityThread({ steps = [] }) {
+function ToolActivityThread({ steps = [], onOpenWorkspaceTarget, liveFilePaths }) {
   const [groupOpen, setGroupOpen] = useState(false);
   const [expandedIds, setExpandedIds] = useState({});
   if (!steps.length) return null;
@@ -298,6 +298,35 @@ function ToolActivityThread({ steps = [] }) {
   const totalMs = steps.reduce((acc, s) => acc + (typeof s.durationMs === "number" ? s.durationMs : 0), 0);
   const activeStep = runningStep || steps[steps.length - 1];
 
+  const workspaceChanges = [];
+  const seenTargets = new Map();
+  for (const s of steps) {
+    if (!["write_file", "patch_file", "preview_web"].includes(s.name)) continue;
+    const livePort = s.name === "preview_web" && s.arguments?.port ? Number.parseInt(String(s.arguments.port), 10) : null;
+    const rawPath = s.output?.file?.path || s.arguments?.path || "";
+    const key = livePort ? `port:${livePort}` : rawPath;
+    if (!key) continue;
+    const item = {
+      key,
+      toolName: s.name,
+      path: rawPath,
+      name: s.output?.file?.name || (rawPath ? rawPath.split("/").pop() : `localhost:${livePort}`),
+      title: s.arguments?.title || "",
+      ext: s.output?.file?.ext || getFileExtension(rawPath),
+      size: s.output?.file?.size || 0,
+      livePort,
+      urlPath: s.arguments?.urlPath || "/",
+      fileObj: s.output?.file || null,
+      status: s.status,
+    };
+    if (seenTargets.has(key)) {
+      workspaceChanges[seenTargets.get(key)] = item;
+    } else {
+      seenTargets.set(key, workspaceChanges.length);
+      workspaceChanges.push(item);
+    }
+  }
+
   const summaryLabel = runningStep
     ? formatNaturalToolStep(runningStep)
     : steps.length === 1
@@ -305,7 +334,7 @@ function ToolActivityThread({ steps = [] }) {
       : `${steps.length} steps · ${formatNaturalToolStep(activeStep)}`;
 
   return (
-    <div className="my-2">
+    <div className="my-2.5 space-y-2">
       <button
         type="button"
         onClick={() => setGroupOpen((v) => !v)}
@@ -326,6 +355,116 @@ function ToolActivityThread({ steps = [] }) {
         )}
         <ChevronRight className={`size-3.5 text-text-muted/70 shrink-0 transition-transform ${groupOpen ? "rotate-90" : ""}`} />
       </button>
+
+      {workspaceChanges.length === 1 && (() => {
+        const ch = workspaceChanges[0];
+        const isLive = Boolean(ch.livePort || !liveFilePaths || !ch.path || liveFilePaths.has(ch.path) || ch.status === "running");
+        const isPreview = ch.toolName === "preview_web";
+        const isEdit = ch.toolName === "patch_file";
+        const BadgeIcon = isPreview ? MonitorPlay : getDocumentIcon(ch.ext);
+        const badgeStyle = isPreview
+          ? "bg-primary/14 text-primary"
+          : isEdit
+          ? "bg-amber-500/14 text-amber-500"
+          : "bg-emerald-500/14 text-emerald-500";
+        const tagText = ch.status === "running"
+          ? (isPreview ? "Starting..." : isEdit ? "Editing..." : "Writing...")
+          : !isLive
+          ? "Deleted"
+          : isPreview
+          ? (ch.livePort ? `Live :${ch.livePort}` : "Preview")
+          : isEdit
+          ? "Edited"
+          : "Created";
+        return (
+          <button
+            type="button"
+            disabled={!isLive || ch.status === "running"}
+            onClick={() => onOpenWorkspaceTarget?.(ch)}
+            className={`group/wf w-full sm:w-auto sm:min-w-[300px] sm:max-w-[440px] flex items-center gap-3 rounded-2xl glass-subcard px-3.5 py-2.5 text-left transition-all ${
+              isLive && ch.status !== "running"
+                ? "border-primary/25 hover:border-primary/55 hover:shadow-md cursor-pointer"
+                : "opacity-60 cursor-default"
+            }`}
+          >
+            <div className={`size-9 rounded-xl flex items-center justify-center shrink-0 ${badgeStyle}`}>
+              {ch.status === "running" ? <Loader2 className="size-4 animate-spin" /> : <BadgeIcon className="size-4" />}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <p className="text-xs font-semibold font-mono text-text-main truncate group-hover/wf:text-primary transition-colors">
+                  {ch.title || ch.name}
+                </p>
+                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${badgeStyle}`}>
+                  {tagText}
+                </span>
+              </div>
+              {ch.path && (
+                <p className="text-[11px] font-mono text-text-muted truncate mt-0.5">
+                  {ch.path}{ch.size ? ` · ${formatFileSize(ch.size)}` : ""}
+                </p>
+              )}
+            </div>
+            {isLive && ch.status !== "running" && (
+              <span className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-primary/12 text-primary group-hover/wf:bg-primary group-hover/wf:text-white text-[11px] font-semibold transition-colors shrink-0">
+                <PanelRightOpen className="size-3" />
+                <span>{isPreview ? "Preview" : "Code"}</span>
+              </span>
+            )}
+          </button>
+        );
+      })()}
+
+      {workspaceChanges.length > 1 && (
+        <div className="w-full max-w-md rounded-2xl glass-subcard border border-primary/20 overflow-hidden">
+          <div className="px-3.5 py-2 border-b border-border/45 flex items-center justify-between gap-2 bg-black/[0.02] dark:bg-white/[0.02]">
+            <div className="flex items-center gap-2">
+              <FolderOpen className="size-3.5 text-primary shrink-0" />
+              <span className="text-xs font-semibold text-text-main">Workspace Files</span>
+            </div>
+            <span className="text-[10.5px] font-mono text-text-muted">{workspaceChanges.length} updated</span>
+          </div>
+          <div className="divide-y divide-border/35">
+            {workspaceChanges.map((ch) => {
+              const isLive = Boolean(ch.livePort || !liveFilePaths || !ch.path || liveFilePaths.has(ch.path) || ch.status === "running");
+              const isPreview = ch.toolName === "preview_web";
+              const isEdit = ch.toolName === "patch_file";
+              const RowIcon = isPreview ? MonitorPlay : getDocumentIcon(ch.ext);
+              const tagColor = isPreview ? "text-primary" : isEdit ? "text-amber-500" : "text-emerald-500";
+              return (
+                <button
+                  key={ch.key}
+                  type="button"
+                  disabled={!isLive || ch.status === "running"}
+                  onClick={() => onOpenWorkspaceTarget?.(ch)}
+                  className={`group/row w-full flex items-center justify-between gap-2.5 px-3.5 py-2 text-left transition-colors ${
+                    isLive && ch.status !== "running" ? "hover:bg-black/[0.03] dark:hover:bg-white/[0.04] cursor-pointer" : "opacity-55 cursor-default"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    {ch.status === "running" ? (
+                      <Loader2 className="size-3.5 text-primary animate-spin shrink-0" />
+                    ) : (
+                      <RowIcon className={`size-3.5 shrink-0 ${tagColor}`} />
+                    )}
+                    <span className="text-xs font-mono text-text-main truncate group-hover/row:text-primary transition-colors">
+                      {ch.path || ch.title || ch.name}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`text-[10.5px] font-semibold ${!isLive ? "text-text-muted" : tagColor}`}>
+                      {ch.status === "running" ? "Writing" : !isLive ? "Deleted" : isPreview ? (ch.livePort ? `:${ch.livePort}` : "Preview") : isEdit ? "Edited" : "Created"}
+                    </span>
+                    {isLive && ch.status !== "running" && (
+                      <ChevronRight className="size-3.5 text-text-muted group-hover/row:text-primary transition-colors" />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {groupOpen && (
         <div className="mt-1 ml-1.5 pl-3.5 border-l-2 border-border/55 space-y-1.5 max-h-80 overflow-y-auto custom-scrollbar">
@@ -625,6 +764,40 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     setShowScrollDown(false);
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, []);
+
+  const liveWorkspacePathSet = useMemo(() => new Set(workspaceFiles.map((f) => f.path)), [workspaceFiles]);
+
+  const openWorkspaceStepTarget = useCallback((target) => {
+    if (!target) return;
+    if (target.livePort) {
+      setActiveArtifact({
+        id: `live_port_${target.livePort}`,
+        name: `localhost:${target.livePort}`,
+        title: target.title || `localhost:${target.livePort}`,
+        ext: "html",
+        kind: "preview",
+        livePreview: true,
+        livePort: target.livePort,
+        urlPath: target.urlPath || "/",
+        url: `/api/dashboard/chat/preview-proxy/${target.livePort}${target.urlPath || "/"}`,
+        _openMode: "preview",
+      });
+      setWorkspaceTab("artifact");
+      setWorkspaceOpen(true);
+      return;
+    }
+    const found = workspaceFiles.find((f) => f.path === target.path) || target.fileObj;
+    if (!found) {
+      refreshWorkspace(sessionId);
+      setWorkspaceTab("files");
+      setWorkspaceOpen(true);
+      return;
+    }
+    const isPreviewTarget = target.toolName === "preview_web";
+    setActiveArtifact({ ...found, _openMode: isPreviewTarget ? "preview" : "code" });
+    setWorkspaceTab(isPreviewTarget ? "artifact" : "files");
+    setWorkspaceOpen(true);
+  }, [workspaceFiles, refreshWorkspace, sessionId]);
 
   const openInWorkspaceArtifact = useCallback((item) => {
     if (!item) return;
@@ -2561,7 +2734,14 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                                 return <ThinkingDisclosure key={blk.id || bIdx} block={blk} isStreaming={isStreaming && isLastBlk} />;
                               }
                               if (blk.type === "tools") {
-                                return <ToolActivityThread key={blk.id || bIdx} steps={blk.steps || []} />;
+                                return (
+                                  <ToolActivityThread
+                                    key={blk.id || bIdx}
+                                    steps={blk.steps || []}
+                                    onOpenWorkspaceTarget={openWorkspaceStepTarget}
+                                    liveFilePaths={liveWorkspacePathSet}
+                                  />
+                                );
                               }
                               if (blk.type === "steer" && blk.content) {
                                 return (
@@ -2596,7 +2776,13 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                           </div>
                         ) : (
                           <>
-                            {Array.isArray(message.steps) && message.steps.length > 0 && <ToolActivityThread steps={message.steps} />}
+                            {Array.isArray(message.steps) && message.steps.length > 0 && (
+                              <ToolActivityThread
+                                steps={message.steps}
+                                onOpenWorkspaceTarget={openWorkspaceStepTarget}
+                                liveFilePaths={liveWorkspacePathSet}
+                              />
+                            )}
                             {content ? (
                               <div className="min-w-0">
                                 <MarkdownContent

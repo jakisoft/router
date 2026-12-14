@@ -432,6 +432,12 @@ export default function WorkspacePanel({
     }
     if (!isLiveOrInline(artifact)) return;
     setSelectedItem(artifact);
+    if (artifact._openMode === "code") {
+      setCanvasMode("code");
+    } else if (artifact._openMode === "preview") {
+      setLiveServer(null);
+      setCanvasMode("preview");
+    }
     loadItemContent(artifact, false);
   }, [artifact, isLiveOrInline, loadItemContent]);
 
