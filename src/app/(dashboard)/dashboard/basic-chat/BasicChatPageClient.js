@@ -57,6 +57,8 @@ import {
   Clock,
   WifiOff,
   Archive,
+  ListChecks,
+  MessageCircleQuestion,
 } from "lucide-react";
 import { Badge, Skeleton } from "@/shared/components";
 import { useTheme } from "@/shared/hooks/useTheme";
@@ -506,6 +508,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const activeLocalSessionRef = useRef("");
   const messagesRef = useRef([]);
   const sendDirectRef = useRef(null);
+  const btwAbortRef = useRef(null);
+  const [btwCard, setBtwCard] = useState(null);
+  const [btwCopied, setBtwCopied] = useState(false);
 
   useEffect(() => {
     sessionIdRef.current = sessionId;
@@ -1246,6 +1251,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const slashQuickActions = useMemo(() => {
     const q = slashMatch || "";
     const builtins = [
+      { slug: "btw", name: "Side Question", icon: MessageCircleQuestion, isAction: true },
+      { slug: "task", name: "Task", icon: ListChecks, isAction: true },
       { slug: "files", name: "Files", icon: FolderOpen, isAction: true },
       { slug: "terminal", name: "Terminal", icon: Terminal, isAction: true },
       { slug: "skills", name: "Skills", icon: Wand2, isAction: true },
@@ -1342,6 +1349,16 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const handleSelectSlashItem = (item) => {
     setSlashMenuForceOpen(false);
     if (item.isAction) {
+      if (item.slug === "btw") {
+        setDraft("/btw ");
+        setTimeout(() => textareaRef.current?.focus(), 20);
+        return;
+      }
+      if (item.slug === "task") {
+        setDraft("/task ");
+        setTimeout(() => textareaRef.current?.focus(), 20);
+        return;
+      }
       setDraft("");
       if (item.slug === "files") { setWorkspaceTab("files"); setWorkspaceOpen(true); refreshWorkspace(sessionId); }
       else if (item.slug === "terminal") { setWorkspaceTab("terminal"); setWorkspaceOpen(true); }
@@ -1648,24 +1665,132 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     sendDirectRef.current = sendDirectMessage;
   }, [sendDirectMessage]);
 
+  const runBtwQuestion = useCallback(async (question) => {
+    const cleanQ = String(question || "").trim();
+    if (!cleanQ || !activeModel) return;
+    if (btwAbortRef.current) {
+      try { btwAbortRef.current.abort(); } catch {}
+    }
+    const controller = new AbortController();
+    btwAbortRef.current = controller;
+    setBtwCopied(false);
+    setBtwCard({ question: cleanQ, answer: "", loading: true, error: "" });
+
+    const recentContext = (messagesRef.current || [])
+      .slice(-8)
+      .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${textValue(m.content).slice(0, 700)}`)
+      .join("\n\n");
+    const wsNames = workspaceFiles.slice(0, 20).map((f) => f.path).join(", ");
+    const sysPrompt = [
+      "You are answering an ephemeral /btw side-question without modifying the main conversation or running tools.",
+      "Be concise, direct, and helpful. Match the user's language.",
+      wsNames ? `Current workspace files: ${wsNames}` : "",
+      recentContext ? `Recent conversation context:\n${recentContext}` : "",
+    ].filter(Boolean).join("\n\n");
+
+    try {
+      const res = await fetch("/api/dashboard/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: activeModel.requestModel,
+          stream: true,
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: cleanQ },
+          ],
+        }),
+      });
+
+      if (!res.ok || !res.body) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error?.message || errData?.error || `Request failed (${res.status})`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let acc = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() || "";
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+          try {
+            const parsed = JSON.parse(payload);
+            const delta = parsed?.choices?.[0]?.delta?.content ?? parsed?.delta?.text ?? "";
+            if (typeof delta === "string" && delta) {
+              acc += delta;
+              setBtwCard((cur) => (cur ? { ...cur, answer: acc, loading: true } : cur));
+            }
+          } catch {}
+        }
+      }
+
+      setBtwCard((cur) => (cur ? { ...cur, answer: acc || "No response received.", loading: false } : cur));
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+      setBtwCard((cur) => (cur ? { ...cur, loading: false, error: textValue(err?.message || err) } : cur));
+    }
+  }, [activeModel, workspaceFiles]);
+
   const sendMessage = async () => {
     if (!activeModel) return;
     const userText = draft.trim();
     if (!userText && attachments.length === 0) return;
+
+    const btwMatch = /^\/btw(?:\s+([\s\S]+))?$/i.exec(userText);
+    if (btwMatch && attachments.length === 0) {
+      const q = (btwMatch[1] || "").trim();
+      if (!q) {
+        setDraft("/btw ");
+        textareaRef.current?.focus();
+        return;
+      }
+      setDraft("");
+      setSlashMenuForceOpen(false);
+      runBtwQuestion(q);
+      return;
+    }
+
+    if (/^\/task\s*$/i.test(userText) && attachments.length === 0) {
+      setDraft("");
+      setSlashMenuForceOpen(false);
+      setWorkspaceTab("tasks");
+      setWorkspaceOpen(true);
+      return;
+    }
+
+    const taskMatch = /^\/task\s+([\s\S]+)$/i.exec(userText);
+    const normalizedText = taskMatch
+      ? `Execute this as a tracked multi-step task: first break the work down with update_plan, mark each step in_progress/done as you go, verify every deliverable, and summarize what is complete.\n\nTask: ${taskMatch[1].trim()}`
+      : userText;
+
+    if (taskMatch && mode !== "agent") {
+      setMode("agent");
+    }
 
     if (isSending) {
       if (activeRunId && attachments.length === 0) {
         const res = await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/steer`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: userText }),
+          body: JSON.stringify({ text: normalizedText }),
         }).catch(() => null);
         if (res?.ok) {
           setDraft("");
           return;
         }
       }
-      setQueuedPrompt({ text: userText, attachments: [...attachments] });
+      setQueuedPrompt({ text: normalizedText, attachments: [...attachments] });
       setDraft("");
       setAttachments([]);
       return;
@@ -1674,7 +1799,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     const currentAttachments = [...attachments];
     setDraft("");
     setAttachments([]);
-    await sendDirectMessage(userText, currentAttachments);
+    await sendDirectMessage(normalizedText, currentAttachments);
   };
 
   const handleQueueCurrentDraft = () => {
@@ -2444,20 +2569,22 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                             {artifacts.map((art) => {
                               if (art.livePreview) {
                                 return (
-                                  <div key={art.path} className="w-full rounded-2xl overflow-hidden border border-border/60 bg-white dark:bg-zinc-950 shadow-sm">
-                                    <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border/50 bg-black/[0.03] dark:bg-white/[0.04]">
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <MonitorPlay className="size-4 text-primary shrink-0" />
-                                        <span className="text-xs font-semibold text-text-main truncate">{art.title || art.name}</span>
+                                  <div key={art.path} className="w-full sm:w-auto sm:min-w-[290px] sm:max-w-[360px] flex items-center gap-3 rounded-2xl bg-black/[0.035] dark:bg-white/[0.05] border border-border/55 hover:border-primary/45 px-3.5 py-3 transition-all">
+                                    <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer">
+                                      <div className="size-10 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+                                        <MonitorPlay className="size-4.5" />
                                       </div>
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg glass-pill text-[11px] text-primary hover:border-primary/40 cursor-pointer">
-                                          <PanelRightOpen className="size-3" /><span>Open</span>
-                                        </button>
-                                        <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1.5 rounded-lg text-text-muted hover:text-primary"><Download className="size-3.5" /></a>
+                                      <div className="min-w-0 flex-1">
+                                        <p className="text-xs font-semibold text-text-main truncate">{art.title || art.name}</p>
+                                        <p className="text-[11px] text-text-muted mt-0.5 truncate">Interactive preview · Click to open</p>
                                       </div>
+                                    </button>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="inline-flex items-center gap-1 h-7.5 px-2.5 rounded-lg bg-primary/14 text-primary hover:bg-primary/22 text-[11px] font-semibold cursor-pointer">
+                                        <span>Open</span>
+                                      </button>
+                                      <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="size-7.5 rounded-lg text-text-muted hover:text-primary inline-flex items-center justify-center" title="Download"><Download className="size-3.5" /></a>
                                     </div>
-                                    <iframe title={art.title || art.name} sandbox="allow-scripts" srcDoc={art.previewText || ""} src={!art.previewText ? art.url : undefined} className="w-full h-80 border-0 bg-white" />
                                   </div>
                                 );
                               }
@@ -2592,6 +2719,70 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
             onClear={handleClearSessionPlan}
           />
 
+          {btwCard && (
+            <div className="mx-auto mb-2.5 w-full max-w-3xl scale-in">
+              <div className="rounded-2xl glass-menu border border-primary/35 p-3.5 sm:p-4 space-y-2.5 shadow-xl">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <div className="size-7 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0 mt-0.5">
+                      <MessageCircleQuestion className="size-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[11px] font-mono font-bold text-primary">/btw</span>
+                        <span className="text-[10.5px] text-text-muted">Side answer · not added to chat history</span>
+                      </div>
+                      <p className="text-xs font-semibold text-text-main mt-0.5 break-words">{btwCard.question}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {btwCard.answer && !btwCard.loading && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(btwCard.answer);
+                            setBtwCopied(true);
+                            setTimeout(() => setBtwCopied(false), 1500);
+                          } catch {}
+                        }}
+                        className="size-7 rounded-lg glass-pill text-text-muted hover:text-text-main inline-flex items-center justify-center cursor-pointer"
+                        title="Copy answer"
+                      >
+                        {btwCopied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (btwAbortRef.current) {
+                          try { btwAbortRef.current.abort(); } catch {}
+                        }
+                        setBtwCard(null);
+                      }}
+                      className="size-7 rounded-lg glass-pill text-text-muted hover:text-rose-500 inline-flex items-center justify-center cursor-pointer"
+                      title="Dismiss"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="max-h-56 overflow-y-auto custom-scrollbar pl-9.5 pr-1 text-xs sm:text-[13px] leading-relaxed text-text-main">
+                  {btwCard.error ? (
+                    <p className="text-rose-500">{btwCard.error}</p>
+                  ) : btwCard.answer ? (
+                    <MarkdownContent content={btwCard.answer} />
+                  ) : (
+                    <div className="inline-flex items-center gap-2 text-text-muted py-1">
+                      <Loader2 className="size-3.5 animate-spin text-primary" /><span>Thinking...</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {queuedPrompt && (
             <div className="mx-auto mb-2 w-full max-w-3xl">
               <div className="rounded-2xl bg-primary/10 border border-primary/30 px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
@@ -2642,8 +2833,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           <div className="mx-auto w-full max-w-3xl" ref={composerControlsRef}>
             <div className="relative rounded-3xl glass-modal p-3 sm:p-3.5 transition-all focus-within:border-primary/45 focus-within:shadow-[var(--shadow-warm)]">
               {showSlashMenu && (slashSkillItems.length > 0 || slashQuickActions.length > 0) && (
-                <div className="absolute left-0 right-0 bottom-[calc(100%+10px)] z-40 rounded-2xl glass-menu p-2.5 scale-in space-y-2">
-                  <div className="flex items-center justify-between gap-2 px-1 pb-1.5 border-b border-border/50">
+                <div className="absolute left-0 right-0 bottom-[calc(100%+12px)] z-40 rounded-2xl glass-menu p-3 scale-in space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 px-1 pb-2 border-b border-border/50">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                       <Wand2 className="size-3.5 text-primary" /><span>Skills &amp; Commands</span>
                     </div>
@@ -2651,7 +2842,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                   </div>
 
                   {slashQuickActions.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       {slashQuickActions.map((act) => {
                         const ActIcon = act.icon;
                         return (
@@ -2659,9 +2850,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                             key={act.slug}
                             type="button"
                             onClick={() => handleSelectSlashItem(act)}
-                            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-xl glass-pill text-[11px] font-medium text-text-main hover:border-primary/40 hover:text-primary transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl glass-pill text-xs font-medium text-text-main hover:border-primary/40 hover:text-primary transition-colors cursor-pointer"
                           >
-                            <ActIcon className="size-3 text-primary" />
+                            <ActIcon className="size-3.5 text-primary" />
                             <span>/{act.slug}</span>
                           </button>
                         );
@@ -2670,7 +2861,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                   )}
 
                   {slashSkillItems.length > 0 && (
-                    <div className="max-h-52 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 custom-scrollbar pt-0.5">
+                    <div className="max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 custom-scrollbar pt-0.5">
                       {slashSkillItems.map((item) => {
                         const agentOnly = Array.isArray(item.modes) && !item.modes.includes("chat");
                         return (
@@ -2678,16 +2869,16 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                             key={item.slug}
                             type="button"
                             onClick={() => handleSelectSlashItem({ ...item, isAction: false })}
-                            className="flex items-start justify-between gap-2 px-2.5 py-2 rounded-xl border border-transparent bg-black/[0.03] dark:bg-white/[0.04] hover:border-primary/30 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] text-left transition-colors cursor-pointer"
+                            className="flex items-start justify-between gap-2.5 px-3 py-2.5 rounded-xl border border-transparent bg-black/[0.03] dark:bg-white/[0.04] hover:border-primary/30 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] text-left transition-colors cursor-pointer"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
-                                <code className="text-[11px] font-mono font-bold text-primary truncate">/{item.slug}</code>
+                                <code className="text-xs font-mono font-bold text-primary truncate">/{item.slug}</code>
                                 {agentOnly && (
-                                  <span className="px-1.5 py-0.2 rounded bg-primary/12 text-primary text-[9px] font-semibold uppercase shrink-0">Agent</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-primary/12 text-primary text-[9.5px] font-semibold uppercase shrink-0">Agent</span>
                                 )}
                               </div>
-                              <p className="text-[10.5px] text-text-muted truncate mt-0.5">{item.description || item.name}</p>
+                              <p className="text-[11px] text-text-muted truncate mt-1">{item.description || item.name}</p>
                             </div>
                           </button>
                         );
@@ -2802,9 +2993,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                 }}
                 placeholder={
                   isSending
-                    ? "Steer live or queue a follow-up..."
+                    ? "Steer live, queue follow-up, or ask /btw..."
                     : activeModel
-                      ? (mode === "agent" ? `Ask ${activeModel.name} agent or type / for skills...` : `Message ${activeModel.name}...`)
+                      ? (mode === "agent" ? `Ask ${activeModel.name} agent or type / for skills & /task...` : `Message ${activeModel.name}...`)
                       : "Select a model to start..."
                 }
                 rows={1}
@@ -2878,7 +3069,17 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                 <div className="flex items-center gap-1.5 shrink-0">
                   {isSending ? (
                     <>
-                      {canSend && (
+                      {canSend && (/^\/btw\s+/i.test(draft.trim()) && attachments.length === 0 ? (
+                        <button
+                          type="button"
+                          onClick={sendMessage}
+                          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-primary text-white hover:brightness-105 text-xs font-semibold cursor-pointer"
+                          title="Ask side question without interrupting current run"
+                        >
+                          <MessageCircleQuestion className="size-3.5" />
+                          <span>Ask /btw</span>
+                        </button>
+                      ) : (
                         <>
                           {attachments.length === 0 && (
                             <button
@@ -2901,7 +3102,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                             <span className="hidden sm:inline">Queue</span>
                           </button>
                         </>
-                      )}
+                      ))}
                       <button type="button" onClick={handleStop} aria-label="Stop" title="Stop" className="size-9 rounded-xl border border-rose-500/35 bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 inline-flex items-center justify-center cursor-pointer">
                         <Square className="size-3.5 fill-current" />
                       </button>

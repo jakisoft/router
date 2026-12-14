@@ -6,18 +6,15 @@ import {
   X,
   FolderOpen,
   Folder,
-  FolderTree,
   ChevronRight,
   ChevronDown,
   Terminal,
-  TerminalSquare,
   Wand2,
   Upload,
   FilePlus2,
   RefreshCw,
   Eye,
   Code2,
-  Columns2,
   Download,
   Trash2,
   FileText,
@@ -50,15 +47,19 @@ import {
   WrapText,
   MoreHorizontal,
   ExternalLink,
-  CheckSquare,
   RotateCw,
+  Monitor,
+  Tablet,
+  Smartphone,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useTheme } from "@/shared/hooks/useTheme";
 import MarkdownContent from "./MarkdownContent";
-import CodeEditorSurface, { getMonacoLanguage } from "./CodeEditorSurface";
+import CodeEditorSurface from "./CodeEditorSurface";
 
 const CODE_EXTS = new Set(["js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "go", "rs", "java", "c", "cpp", "h", "sh", "bash", "zsh", "sql", "json", "xml", "yaml", "yml", "html", "htm", "css", "scss", "toml", "ini", "env", "svg"]);
 const TEXT_EDITABLE_EXTS = new Set(["md", "markdown", "txt", "csv", "tsv", "json", "html", "htm", "css", "scss", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "go", "rs", "java", "c", "cpp", "h", "sh", "bash", "zsh", "sql", "yaml", "yml", "xml", "log", "ini", "toml", "env", "svg", "mermaid", "mmd"]);
+const PREVIEWABLE_EXTS = new Set(["html", "htm", "md", "markdown", "svg", "mermaid", "mmd", "csv", "tsv", "pdf", "png", "jpg", "jpeg", "webp", "gif", "avif", "mp4", "webm", "mp3", "wav"]);
 
 function formatBytes(bytes = 0) {
   const n = Number(bytes || 0);
@@ -70,34 +71,34 @@ function formatBytes(bytes = 0) {
 
 function getFileVisual(file) {
   const ext = String(file?.ext || "").toLowerCase();
-  if (file?.kind === "image" || ["png", "jpg", "jpeg", "webp", "gif", "avif"].includes(ext)) {
-    return { Icon: ImageIcon, color: "text-pink-400" };
-  }
-  if (file?.kind === "audio" || ["mp3", "wav", "ogg", "m4a"].includes(ext)) {
-    return { Icon: Music, color: "text-violet-400" };
-  }
-  if (file?.kind === "video" || ["mp4", "webm", "mov"].includes(ext)) {
-    return { Icon: Film, color: "text-fuchsia-400" };
-  }
-  if (ext === "zip") return { Icon: Archive, color: "text-amber-400" };
-  if (["csv", "tsv", "xlsx"].includes(ext)) return { Icon: FileSpreadsheet, color: "text-emerald-400" };
-  if (["js", "mjs", "cjs"].includes(ext)) return { Icon: FileCode, color: "text-yellow-400" };
-  if (["ts", "tsx"].includes(ext)) return { Icon: FileCode, color: "text-sky-400" };
-  if (ext === "jsx") return { Icon: FileCode, color: "text-cyan-400" };
-  if (ext === "py") return { Icon: FileCode, color: "text-emerald-400" };
-  if (["html", "htm"].includes(ext)) return { Icon: FileCode, color: "text-orange-400" };
-  if (["css", "scss"].includes(ext)) return { Icon: FileCode, color: "text-blue-400" };
-  if (["json", "yaml", "yml", "toml"].includes(ext)) return { Icon: FileCode, color: "text-amber-300" };
-  if (["sh", "bash", "zsh"].includes(ext)) return { Icon: Terminal, color: "text-lime-400" };
+  if (file?.kind === "image" || ["png", "jpg", "jpeg", "webp", "gif", "avif"].includes(ext)) return { Icon: ImageIcon, color: "text-pink-500" };
+  if (file?.kind === "audio" || ["mp3", "wav", "ogg", "m4a"].includes(ext)) return { Icon: Music, color: "text-violet-500" };
+  if (file?.kind === "video" || ["mp4", "webm", "mov"].includes(ext)) return { Icon: Film, color: "text-fuchsia-500" };
+  if (ext === "zip") return { Icon: Archive, color: "text-amber-500" };
+  if (["csv", "tsv", "xlsx"].includes(ext)) return { Icon: FileSpreadsheet, color: "text-emerald-500" };
+  if (["js", "mjs", "cjs"].includes(ext)) return { Icon: FileCode, color: "text-amber-400" };
+  if (["ts", "tsx"].includes(ext)) return { Icon: FileCode, color: "text-sky-500" };
+  if (ext === "jsx") return { Icon: FileCode, color: "text-cyan-500" };
+  if (ext === "py") return { Icon: FileCode, color: "text-emerald-500" };
+  if (["html", "htm"].includes(ext)) return { Icon: FileCode, color: "text-orange-500" };
+  if (["css", "scss"].includes(ext)) return { Icon: FileCode, color: "text-blue-500" };
+  if (["json", "yaml", "yml", "toml"].includes(ext)) return { Icon: FileCode, color: "text-yellow-500" };
+  if (["sh", "bash", "zsh"].includes(ext)) return { Icon: Terminal, color: "text-lime-500" };
   if (["md", "markdown"].includes(ext)) return { Icon: FileText, color: "text-indigo-400" };
-  if (ext === "svg") return { Icon: ImageIcon, color: "text-orange-300" };
-  if (CODE_EXTS.has(ext)) return { Icon: FileCode, color: "text-sky-300" };
+  if (ext === "svg") return { Icon: ImageIcon, color: "text-orange-400" };
+  if (CODE_EXTS.has(ext)) return { Icon: FileCode, color: "text-sky-400" };
   return { Icon: FileText, color: "text-zinc-400" };
 }
 
-function getArtifactKey(item) {
+function getItemKey(item) {
   if (!item) return "";
   return String(item.path || item.id || item.name || "");
+}
+
+function isPreviewableItem(item) {
+  if (!item) return false;
+  const ext = String(item.ext || "").toLowerCase();
+  return PREVIEWABLE_EXTS.has(ext) || ["image", "audio", "video"].includes(item.kind);
 }
 
 function parseCsvRows(text) {
@@ -167,36 +168,28 @@ export default function WorkspacePanel({
   const [mounted, setMounted] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [expandedFull, setExpandedFull] = useState(false);
-  const [panelWidthPct, setPanelWidthPct] = useState(54);
+  const [panelWidthPct, setPanelWidthPct] = useState(52);
   const [resizing, setResizing] = useState(false);
 
-  const [activityView, setActivityView] = useState("explorer");
-  const [explorerOpen, setExplorerOpen] = useState(true);
-  const [mobileExplorerDrawer, setMobileExplorerDrawer] = useState(false);
-  const [mobileSection, setMobileSection] = useState("editor");
-  const [mobileMoreSub, setMobileMoreSub] = useState("skills");
-  const [terminalOpen, setTerminalOpen] = useState(false);
-  const [terminalTab, setTerminalTab] = useState("shell");
-  const [terminalHeight, setTerminalHeight] = useState(230);
+  const [canvasMode, setCanvasMode] = useState("preview");
+  const [viewport, setViewport] = useState("desktop");
+  const [treeOpen, setTreeOpen] = useState(true);
+  const [mobileFilesSheet, setMobileFilesSheet] = useState(false);
+  const [studioMenuOpen, setStudioMenuOpen] = useState(false);
+  const [consoleSub, setConsoleSub] = useState("shell");
 
-  const [openTabs, setOpenTabs] = useState([]);
-  const [activeKey, setActiveKey] = useState("");
+  const [selectedItem, setSelectedItem] = useState(null);
   const [fileContents, setFileContents] = useState({});
   const [draftContents, setDraftContents] = useState({});
   const [loadingKeys, setLoadingKeys] = useState({});
   const [savingKey, setSavingKey] = useState("");
   const [savedBadgeKey, setSavedBadgeKey] = useState("");
-  const [editorMode, setEditorMode] = useState("code");
   const [wordWrap, setWordWrap] = useState(true);
-  const [cursorPos, setCursorPos] = useState({ line: 1, col: 1 });
   const [previewNonce, setPreviewNonce] = useState(0);
   const [copiedKey, setCopiedKey] = useState("");
 
   const [search, setSearch] = useState("");
-  const [fileTypeFilter, setFileTypeFilter] = useState("all");
   const [collapsedDirs, setCollapsedDirs] = useState({});
-  const [selectMode, setSelectMode] = useState(false);
-  const [selectedPaths, setSelectedPaths] = useState({});
   const [mobileActionPath, setMobileActionPath] = useState("");
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [creatingFile, setCreatingFile] = useState(false);
@@ -207,6 +200,7 @@ export default function WorkspacePanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const uploadInputRef = useRef(null);
+  const studioMenuRef = useRef(null);
 
   const [termCmd, setTermCmd] = useState("");
   const [termCwd, setTermCwd] = useState("workspace");
@@ -242,35 +236,17 @@ export default function WorkspacePanel({
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
-    if (activeTab === "terminal") {
-      setTerminalOpen(true);
-      setMobileSection("terminal");
-    } else if (activeTab === "tasks") {
-      setActivityView("tasks");
-      setMobileSection("tasks");
-    } else if (activeTab === "skills") {
-      setActivityView("skills");
-      setMobileSection("more");
-      setMobileMoreSub("skills");
-    } else if (activeTab === "memory") {
-      setActivityView("memory");
-      setMobileSection("more");
-      setMobileMoreSub("memory");
-    } else if (activeTab === "artifact") {
-      setActivityView("explorer");
-      setMobileSection("editor");
-    } else {
-      setActivityView("explorer");
-      setExplorerOpen(true);
-      if (openTabs.length === 0 && !artifact) {
-        setMobileSection("files");
+    const onDown = (e) => {
+      if (studioMenuRef.current && !studioMenuRef.current.contains(e.target)) {
+        setStudioMenuOpen(false);
       }
-    }
-  }, [isOpen, activeTab, artifact, openTabs.length]);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, []);
 
   const loadItemContent = useCallback(async (item, forceReload = false) => {
-    const key = getArtifactKey(item);
+    const key = getItemKey(item);
     if (!key) return;
     const ext = String(item.ext || "").toLowerCase();
     const isBin =
@@ -308,57 +284,56 @@ export default function WorkspacePanel({
     }
   }, []);
 
-  const openItemInEditor = useCallback(
-    (item, opts = {}) => {
-      if (!item) return;
-      const key = getArtifactKey(item);
-      if (!key) return;
-      setOpenTabs((prev) => {
-        const exists = prev.some((t) => getArtifactKey(t) === key);
-        if (exists) {
-          return prev.map((t) => (getArtifactKey(t) === key ? { ...t, ...item } : t));
-        }
-        return [...prev.slice(-11), item];
-      });
-      setActiveKey(key);
-      setActivityView("explorer");
-      setMobileSection("editor");
-      setMobileExplorerDrawer(false);
-      onSelectArtifact?.(item);
-      const ext = String(item.ext || "").toLowerCase();
-      const previewPreferred =
-        opts.preferPreview ||
-        ["html", "htm", "svg", "mermaid", "mmd", "pdf", "png", "jpg", "jpeg", "webp", "gif", "mp4", "webm", "mp3", "wav"].includes(ext) ||
-        ["image", "audio", "video"].includes(item.kind);
-      setEditorMode(previewPreferred ? "preview" : "code");
-      loadItemContent(item, Boolean(opts.forceReload));
-    },
-    [loadItemContent, onSelectArtifact]
-  );
+  const previewCandidate = useMemo(() => {
+    if (selectedItem && isPreviewableItem(selectedItem)) return selectedItem;
+    if (artifact && isPreviewableItem(artifact)) return artifact;
+    const indexHtml = files.find((f) => /(^|\/)index\.html?$/i.test(f.path || f.name || ""));
+    if (indexHtml) return indexHtml;
+    const anyHtml = files.find((f) => ["html", "htm"].includes(String(f.ext || "").toLowerCase()));
+    if (anyHtml) return anyHtml;
+    const anyArt = [...allArtifacts].reverse().find((a) => isPreviewableItem(a));
+    if (anyArt) return anyArt;
+    const anyFile = files.find((f) => isPreviewableItem(f));
+    return anyFile || null;
+  }, [selectedItem, artifact, files, allArtifacts]);
+
+  const codeCandidate = useMemo(() => {
+    if (selectedItem) return selectedItem;
+    if (artifact) return artifact;
+    return files[0] || allArtifacts[allArtifacts.length - 1] || null;
+  }, [selectedItem, artifact, files, allArtifacts]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (activeTab === "terminal") setCanvasMode("console");
+    else if (activeTab === "tasks") setCanvasMode("tasks");
+    else if (activeTab === "skills") setCanvasMode("skills");
+    else if (activeTab === "memory") setCanvasMode("memory");
+    else if (activeTab === "files") setCanvasMode("code");
+    else if (activeTab === "artifact") {
+      setCanvasMode(isPreviewableItem(artifact) || previewCandidate ? "preview" : "code");
+    }
+  }, [isOpen, activeTab, artifact, previewCandidate]);
 
   useEffect(() => {
     if (!artifact) return;
-    const key = getArtifactKey(artifact);
-    if (!key) return;
-    setOpenTabs((prev) => {
-      const exists = prev.some((t) => getArtifactKey(t) === key);
-      if (exists) return prev.map((t) => (getArtifactKey(t) === key ? { ...t, ...artifact } : t));
-      return [...prev.slice(-11), artifact];
-    });
-    setActiveKey(key);
-    const ext = String(artifact.ext || "").toLowerCase();
-    const isVisualPreview =
-      ["html", "htm", "svg", "mermaid", "mmd", "pdf", "png", "jpg", "jpeg", "webp", "gif"].includes(ext) ||
-      ["image", "audio", "video"].includes(artifact.kind);
-    setEditorMode(isVisualPreview ? "preview" : "code");
+    setSelectedItem(artifact);
     loadItemContent(artifact, false);
   }, [artifact, loadItemContent]);
+
+  useEffect(() => {
+    if (canvasMode === "preview" && previewCandidate) {
+      loadItemContent(previewCandidate, false);
+    } else if (canvasMode === "code" && codeCandidate) {
+      loadItemContent(codeCandidate, false);
+    }
+  }, [canvasMode, previewCandidate, codeCandidate, loadItemContent]);
 
   useEffect(() => {
     if (!resizing) return;
     const onMove = (e) => {
       const vw = window.innerWidth || 1280;
-      const nextPct = Math.min(76, Math.max(36, Math.round(((vw - e.clientX) / vw) * 100)));
+      const nextPct = Math.min(74, Math.max(38, Math.round(((vw - e.clientX) / vw) * 100)));
       setPanelWidthPct(nextPct);
     };
     const onUp = () => setResizing(false);
@@ -382,57 +357,62 @@ export default function WorkspacePanel({
   }, [sessionId]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    if (!terminalOpen && mobileSection !== "terminal") return;
+    if (!isOpen || canvasMode !== "console") return;
     fetchBgProcesses();
     const timer = setInterval(fetchBgProcesses, 4000);
     return () => clearInterval(timer);
-  }, [isOpen, terminalOpen, mobileSection, fetchBgProcesses]);
+  }, [isOpen, canvasMode, fetchBgProcesses]);
 
   useEffect(() => {
     termEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [termLogs.length]);
 
-  const activeItem = useMemo(() => {
-    const found = openTabs.find((t) => getArtifactKey(t) === activeKey);
-    if (found) return found;
-    if (openTabs.length > 0) return openTabs[openTabs.length - 1];
-    return artifact || allArtifacts[allArtifacts.length - 1] || null;
-  }, [openTabs, activeKey, artifact, allArtifacts]);
+  const openFile = useCallback(
+    (item, targetMode = "code") => {
+      if (!item) return;
+      setSelectedItem(item);
+      onSelectArtifact?.(item);
+      setCanvasMode(targetMode);
+      setMobileFilesSheet(false);
+      loadItemContent(item, false);
+    },
+    [loadItemContent, onSelectArtifact]
+  );
 
-  const activeItemKey = getArtifactKey(activeItem);
-  const activeExt = String(activeItem?.ext || "").toLowerCase();
-  const isImage = activeItem?.kind === "image" || ["png", "jpg", "jpeg", "webp", "gif", "avif"].includes(activeExt);
-  const isAudio = activeItem?.kind === "audio" || ["mp3", "wav", "ogg", "m4a", "aac", "flac", "opus"].includes(activeExt);
-  const isVideo = activeItem?.kind === "video" || ["mp4", "webm", "mov", "mkv"].includes(activeExt);
-  const isSvg = activeExt === "svg";
-  const isMarkdown = activeExt === "md" || activeExt === "markdown";
-  const isHtml = activeExt === "html" || activeExt === "htm";
-  const isMermaid = activeExt === "mermaid" || activeExt === "mmd";
-  const isCsv = activeExt === "csv" || activeExt === "tsv";
-  const isPdf = activeExt === "pdf";
-  const isBinaryMedia = isImage || isAudio || isVideo || isPdf;
-  const canEditActive = Boolean(activeItem?.path && sessionId && !isBinaryMedia && (TEXT_EDITABLE_EXTS.has(activeExt) || !activeExt));
-  const canPreviewActive = isHtml || isMarkdown || isSvg || isMermaid || isCsv || isBinaryMedia;
+  const activeCodeItem = codeCandidate;
+  const activeCodeKey = getItemKey(activeCodeItem);
+  const activeCodeExt = String(activeCodeItem?.ext || "").toLowerCase();
+  const codeIsBinary =
+    activeCodeItem?.kind === "image" ||
+    activeCodeItem?.kind === "audio" ||
+    activeCodeItem?.kind === "video" ||
+    ["png", "jpg", "jpeg", "webp", "gif", "avif", "mp3", "wav", "ogg", "mp4", "webm", "mov", "pdf"].includes(activeCodeExt);
+  const canEditCode = Boolean(activeCodeItem?.path && sessionId && !codeIsBinary && (TEXT_EDITABLE_EXTS.has(activeCodeExt) || !activeCodeExt));
+  const activeCodeText = draftContents[activeCodeKey] ?? fileContents[activeCodeKey] ?? activeCodeItem?.previewText ?? "";
+  const activeCodeOrig = fileContents[activeCodeKey] ?? activeCodeItem?.previewText ?? "";
+  const activeCodeDirty = Boolean(canEditCode && activeCodeKey && activeCodeText !== activeCodeOrig);
 
-  const activeText = draftContents[activeItemKey] ?? fileContents[activeItemKey] ?? activeItem?.previewText ?? "";
-  const activeOriginal = fileContents[activeItemKey] ?? activeItem?.previewText ?? "";
-  const activeIsDirty = Boolean(canEditActive && activeItemKey && activeText !== activeOriginal);
-  const activeLoading = Boolean(loadingKeys[activeItemKey]);
-  const activeLineCount = useMemo(() => (activeText ? String(activeText).split("\n").length : 0), [activeText]);
-  const csvRows = useMemo(() => (isCsv && activeText ? parseCsvRows(activeText) : []), [isCsv, activeText]);
+  const activePrevItem = previewCandidate;
+  const activePrevKey = getItemKey(activePrevItem);
+  const activePrevExt = String(activePrevItem?.ext || "").toLowerCase();
+  const activePrevText = draftContents[activePrevKey] ?? fileContents[activePrevKey] ?? activePrevItem?.previewText ?? "";
+  const prevMediaSrc = activePrevItem?.dataUrl || activePrevItem?.url || "";
+  const prevIsImage = activePrevItem?.kind === "image" || ["png", "jpg", "jpeg", "webp", "gif", "avif"].includes(activePrevExt);
+  const prevIsAudio = activePrevItem?.kind === "audio" || ["mp3", "wav", "ogg", "m4a"].includes(activePrevExt);
+  const prevIsVideo = activePrevItem?.kind === "video" || ["mp4", "webm", "mov"].includes(activePrevExt);
+  const prevIsHtml = activePrevExt === "html" || activePrevExt === "htm";
+  const prevIsSvg = activePrevExt === "svg";
+  const prevIsMermaid = activePrevExt === "mermaid" || activePrevExt === "mmd";
+  const prevIsMarkdown = activePrevExt === "md" || activePrevExt === "markdown";
+  const prevIsCsv = activePrevExt === "csv" || activePrevExt === "tsv";
+  const prevIsPdf = activePrevExt === "pdf";
+  const prevCsvRows = useMemo(() => (prevIsCsv && activePrevText ? parseCsvRows(activePrevText) : []), [prevIsCsv, activePrevText]);
 
   const filteredFiles = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return files.filter((f) => {
-      const ext = String(f.ext || "").toLowerCase();
-      if (fileTypeFilter === "code" && !CODE_EXTS.has(ext)) return false;
-      if (fileTypeFilter === "media" && !["image", "audio", "video"].includes(f.kind)) return false;
-      if (fileTypeFilter === "docs" && (CODE_EXTS.has(ext) || ["image", "audio", "video"].includes(f.kind))) return false;
-      if (!q) return true;
-      return f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q);
-    });
-  }, [files, search, fileTypeFilter]);
+    if (!q) return files;
+    return files.filter((f) => f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q));
+  }, [files, search]);
 
   const fileTree = useMemo(() => buildNestedTree(filteredFiles), [filteredFiles]);
 
@@ -453,14 +433,12 @@ export default function WorkspacePanel({
     return memories.filter((m) => (m.key || "").toLowerCase().includes(q) || (m.content || "").toLowerCase().includes(q) || (m.tags || []).join(" ").toLowerCase().includes(q));
   }, [memories, search]);
 
-  const selectedPathList = useMemo(() => Object.keys(selectedPaths).filter((k) => selectedPaths[k]), [selectedPaths]);
-  const totalSize = useMemo(() => files.reduce((sum, f) => sum + Number(f.size || 0), 0), [files]);
   const runningBgCount = useMemo(() => bgProcesses.filter((p) => p.status === "running").length, [bgProcesses]);
   const doneTaskCount = useMemo(() => plan.filter((p) => p.status === "done").length, [plan]);
 
-  const handleSaveActiveFile = useCallback(async () => {
-    if (!activeItem?.path || !sessionId || !canEditActive || savingKey) return;
-    const key = getArtifactKey(activeItem);
+  const handleSaveCode = useCallback(async () => {
+    if (!activeCodeItem?.path || !sessionId || !canEditCode || savingKey) return;
+    const key = getItemKey(activeCodeItem);
     const content = draftContents[key] ?? fileContents[key] ?? "";
     setSavingKey(key);
     setError("");
@@ -468,7 +446,7 @@ export default function WorkspacePanel({
       const res = await fetch("/api/dashboard/chat/workspace", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, path: activeItem.path, content }),
+        body: JSON.stringify({ sessionId, path: activeCodeItem.path, content }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to save file");
@@ -476,57 +454,42 @@ export default function WorkspacePanel({
       setDraftContents((prev) => ({ ...prev, [key]: content }));
       setSavedBadgeKey(key);
       setTimeout(() => setSavedBadgeKey((cur) => (cur === key ? "" : cur)), 1800);
-      if (data.file) {
-        setOpenTabs((prev) => prev.map((t) => (getArtifactKey(t) === key ? { ...t, ...data.file, previewText: content } : t)));
-      }
+      if (data.file) setSelectedItem((cur) => (cur && getItemKey(cur) === key ? { ...cur, ...data.file, previewText: content } : cur));
       onRefreshFiles?.();
     } catch (err) {
       setError(err?.message || "Save failed");
     } finally {
       setSavingKey("");
     }
-  }, [activeItem, sessionId, canEditActive, savingKey, draftContents, fileContents, onRefreshFiles]);
+  }, [activeCodeItem, sessionId, canEditCode, savingKey, draftContents, fileContents, onRefreshFiles]);
 
-  const handleCloseTab = (key, e) => {
-    e?.stopPropagation();
-    setOpenTabs((prev) => {
-      const idx = prev.findIndex((t) => getArtifactKey(t) === key);
-      const next = prev.filter((t) => getArtifactKey(t) !== key);
-      if (activeKey === key) {
-        const fallback = next[Math.min(idx, next.length - 1)] || null;
-        setActiveKey(fallback ? getArtifactKey(fallback) : "");
-      }
-      return next;
-    });
-  };
-
-  const handleCopyActive = async () => {
-    if (!activeText) return;
+  const handleCopyCode = async () => {
+    if (!activeCodeText) return;
     try {
-      await navigator.clipboard.writeText(activeText);
-      setCopiedKey(activeItemKey);
+      await navigator.clipboard.writeText(activeCodeText);
+      setCopiedKey(activeCodeKey);
       setTimeout(() => setCopiedKey(""), 1500);
     } catch {}
   };
 
-  const handleDownloadActive = () => {
-    if (!activeItem) return;
-    if (activeItem.downloadUrl && !activeIsDirty) {
-      window.open(activeItem.downloadUrl, "_blank", "noopener,noreferrer");
+  const handleDownloadItem = (item, textOverride = null) => {
+    if (!item) return;
+    if (item.downloadUrl && textOverride === null) {
+      window.open(item.downloadUrl, "_blank", "noopener,noreferrer");
       return;
     }
-    if (activeItem.dataUrl) {
+    if (item.dataUrl) {
       const a = document.createElement("a");
-      a.href = activeItem.dataUrl;
-      a.download = activeItem.name || "artifact";
+      a.href = item.dataUrl;
+      a.download = item.name || "file";
       a.click();
       return;
     }
-    const blob = new Blob([activeText || ""], { type: "text/plain;charset=utf-8" });
+    const blob = new Blob([textOverride ?? ""], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = activeItem.name || `file.${activeExt || "txt"}`;
+    a.download = item.name || "file.txt";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
@@ -548,7 +511,7 @@ export default function WorkspacePanel({
         if (d.file) lastFile = d.file;
       }
       onRefreshFiles?.();
-      if (lastFile) openItemInEditor(lastFile, { forceReload: true });
+      if (lastFile) openFile(lastFile, isPreviewableItem(lastFile) ? "preview" : "code");
     } catch (err) {
       setError(err?.message || "Upload failed");
     } finally {
@@ -575,7 +538,7 @@ export default function WorkspacePanel({
       setNewContent("");
       setCreatingFile(false);
       onRefreshFiles?.();
-      openItemInEditor({ ...created, previewText: newContent }, { forceReload: false });
+      openFile({ ...created, previewText: newContent }, "code");
     } catch (err) {
       setError(err?.message || "Create failed");
     } finally {
@@ -602,10 +565,7 @@ export default function WorkspacePanel({
       setRenamingPath("");
       setRenameTarget("");
       setMobileActionPath("");
-      setOpenTabs((prev) =>
-        prev.map((t) => (t.path === fromPath && data.file ? { ...t, ...data.file } : t))
-      );
-      if (activeKey === fromPath && data.file?.path) setActiveKey(data.file.path);
+      if (selectedItem?.path === fromPath && data.file) setSelectedItem(data.file);
       onRefreshFiles?.();
     } catch (err) {
       setError(err?.message || "Rename failed");
@@ -626,37 +586,11 @@ export default function WorkspacePanel({
         const d = await res.json().catch(() => ({}));
         throw new Error(d.error || "Failed to delete");
       }
-      setSelectedPaths((prev) => {
-        const next = { ...prev };
-        delete next[file.path];
-        return next;
-      });
+      if (selectedItem?.path === file.path) setSelectedItem(null);
       setMobileActionPath("");
-      handleCloseTab(file.path);
       onRefreshFiles?.();
     } catch (err) {
       setError(err?.message || "Delete failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleBulkDelete = async () => {
-    if (!selectedPathList.length) return;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await fetch(
-        `/api/dashboard/chat/workspace?sessionId=${encodeURIComponent(sessionId || "default")}&paths=${encodeURIComponent(selectedPathList.join(","))}`,
-        { method: "DELETE" }
-      );
-      if (!res.ok) throw new Error("Bulk delete failed");
-      setOpenTabs((prev) => prev.filter((t) => !selectedPathList.includes(t.path)));
-      setSelectedPaths({});
-      setSelectMode(false);
-      onRefreshFiles?.();
-    } catch (err) {
-      setError(err?.message || "Bulk delete failed");
     } finally {
       setBusy(false);
     }
@@ -773,14 +707,17 @@ export default function WorkspacePanel({
       const res = await fetch(`/api/dashboard/chat/skills?slug=${encodeURIComponent(skill.slug)}`, { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (data.skill) {
-        openItemInEditor({
-          id: `skill_${data.skill.slug}`,
-          name: `${data.skill.slug}.md`,
-          title: `${data.skill.slug}/SKILL.md`,
-          ext: "md",
-          kind: "document",
-          previewText: data.skill.content || "",
-        });
+        openFile(
+          {
+            id: `skill_${data.skill.slug}`,
+            name: `${data.skill.slug}.md`,
+            title: `${data.skill.slug}/SKILL.md`,
+            ext: "md",
+            kind: "document",
+            previewText: data.skill.content || "",
+          },
+          "preview"
+        );
       }
     } catch {}
   };
@@ -848,121 +785,101 @@ export default function WorkspacePanel({
 
   if (!isOpen) return null;
 
-  const ideBg = isDark ? "bg-[#1e1e1e] text-[#cccccc]" : "bg-[#ffffff] text-[#24292e]";
-  const chromeBg = isDark ? "bg-[#18181b]" : "bg-[#f3f4f6]";
-  const sidebarBg = isDark ? "bg-[#18181b]" : "bg-[#f8f9fa]";
-  const tabBarBg = isDark ? "bg-[#1b1b1f]" : "bg-[#eceef1]";
-  const borderCol = isDark ? "border-[#2c2c32]" : "border-[#e2e5ea]";
-  const hoverRow = isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.05]";
-  const mutedTxt = isDark ? "text-[#8e9299]" : "text-[#636c76]";
-  const strongTxt = isDark ? "text-[#f0f1f4]" : "text-[#1f2328]";
-  const inputBg = isDark
-    ? "bg-[#111114] border border-[#32323a] text-[#e6e7eb] placeholder:text-[#6e727a]"
-    : "bg-white border border-[#d0d7de] text-[#1f2328] placeholder:text-[#8c959f]";
+  const surface = isDark ? "bg-[#0c0c0e] text-[#ededef]" : "bg-[#ffffff] text-[#111113]";
+  const barBg = isDark ? "bg-[#111114]" : "bg-[#fafafa]";
+  const sideBg = isDark ? "bg-[#0f0f12]" : "bg-[#f9f9fb]";
+  const stageBg = isDark ? "bg-[#08080a]" : "bg-[#f1f2f5]";
+  const borderCol = isDark ? "border-[#232329]" : "border-[#e5e7eb]";
+  const pillTrack = isDark ? "bg-[#19191f] border border-[#27272f]" : "bg-[#f0f1f4] border border-[#e2e4e9]";
+  const pillActive = isDark ? "bg-[#272730] text-white shadow-xs" : "bg-white text-[#111113] shadow-xs";
+  const mutedTxt = isDark ? "text-[#8a8b94]" : "text-[#6b7280]";
+  const strongTxt = isDark ? "text-[#f4f4f6]" : "text-[#111113]";
+  const hoverItem = isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.05]";
+  const inputStyle = isDark
+    ? "bg-[#141419] border border-[#2a2a33] text-[#f0f0f3] placeholder:text-[#666772]"
+    : "bg-white border border-[#d4d6dc] text-[#111113] placeholder:text-[#9ca3af]";
 
-  const mediaSrc = activeItem?.dataUrl || activeItem?.url || "";
-
-  const renderTreeNodes = (nodes, depth = 0, touchFriendly = false) => {
+  const renderTreeNodes = (nodes, depth = 0, touch = false) => {
     return nodes.map((node) => {
       if (node.type === "folder") {
-        const isCollapsed = Boolean(collapsedDirs[node.path]);
+        const collapsed = Boolean(collapsedDirs[node.path]);
         return (
           <div key={`dir:${node.path}`}>
             <button
               type="button"
               onClick={() => setCollapsedDirs((p) => ({ ...p, [node.path]: !p[node.path] }))}
               style={{ paddingLeft: `${depth * 14 + 10}px` }}
-              className={`w-full flex items-center gap-1.5 pr-2.5 ${touchFriendly ? "h-10 text-[13px]" : "h-7.5 text-[12px]"} font-medium ${strongTxt} ${hoverRow} transition-colors cursor-pointer`}
+              className={`w-full flex items-center gap-1.5 pr-2.5 rounded-lg ${touch ? "h-10 text-[13px]" : "h-8 text-[12.5px]"} font-medium ${strongTxt} ${hoverItem} transition-colors cursor-pointer`}
             >
-              {isCollapsed ? <ChevronRight className="size-3.5 shrink-0 opacity-70" /> : <ChevronDown className="size-3.5 shrink-0 opacity-70" />}
-              {isCollapsed ? <Folder className="size-3.5 text-amber-400 shrink-0" /> : <FolderOpen className="size-3.5 text-amber-400 shrink-0" />}
-              <span className="truncate font-mono">{node.name}</span>
+              {collapsed ? <ChevronRight className={`size-3.5 shrink-0 ${mutedTxt}`} /> : <ChevronDown className={`size-3.5 shrink-0 ${mutedTxt}`} />}
+              {collapsed ? <Folder className="size-3.5 text-amber-400 shrink-0" /> : <FolderOpen className="size-3.5 text-amber-400 shrink-0" />}
+              <span className="truncate">{node.name}</span>
             </button>
-            {!isCollapsed && renderTreeNodes(node.children, depth + 1, touchFriendly)}
+            {!collapsed && renderTreeNodes(node.children, depth + 1, touch)}
           </div>
         );
       }
 
       const file = node.file;
       const { Icon, color } = getFileVisual(file);
-      const isSelected = activeItemKey === file.path;
-      const checked = Boolean(selectedPaths[file.path]);
+      const isSelected = activeCodeKey === file.path;
       const isRenaming = renamingPath === file.path;
       const isDirty = Boolean(draftContents[file.path] !== undefined && fileContents[file.path] !== undefined && draftContents[file.path] !== fileContents[file.path]);
-      const actionsOpen = touchFriendly && mobileActionPath === file.path;
+      const actionsOpen = touch && mobileActionPath === file.path;
 
       return (
         <div key={`file:${file.path}`}>
           <div
-            style={{ paddingLeft: `${depth * 14 + (selectMode ? 8 : 14)}px` }}
-            className={`group flex items-center gap-2 pr-2 ${touchFriendly ? "h-11" : "h-7.5"} transition-colors ${
+            style={{ paddingLeft: `${depth * 14 + 16}px` }}
+            className={`group flex items-center gap-2 pr-2 rounded-lg ${touch ? "h-11" : "h-8"} transition-colors ${
               isSelected
                 ? isDark
-                  ? "bg-primary/18 text-white border-l-2 border-primary"
-                  : "bg-primary/12 text-primary border-l-2 border-primary"
-                : `${hoverRow} border-l-2 border-transparent`
+                  ? "bg-white/[0.09] text-white font-medium"
+                  : "bg-black/[0.07] text-[#111113] font-medium"
+                : `${hoverItem} ${isDark ? "text-[#c8c9d0]" : "text-[#374151]"}`
             }`}
           >
-            {selectMode && (
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={() => setSelectedPaths((p) => ({ ...p, [file.path]: !p[file.path] }))}
-                className="size-3.5 accent-primary shrink-0 cursor-pointer"
-              />
-            )}
-
             {isRenaming ? (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   handleRenameFile(file.path);
                 }}
-                className="flex-1 flex items-center gap-1 min-w-0 py-0.5"
+                className="flex-1 flex items-center gap-1 min-w-0"
               >
                 <input
                   type="text"
                   value={renameTarget}
                   onChange={(e) => setRenameTarget(e.target.value)}
-                  className={`flex-1 h-7 px-2 rounded text-xs font-mono focus:outline-none min-w-0 ${inputBg}`}
+                  className={`flex-1 h-7 px-2 rounded-md text-xs font-mono focus:outline-none min-w-0 ${inputStyle}`}
                   autoFocus
                 />
-                <button type="submit" className="size-7 rounded bg-primary text-white inline-flex items-center justify-center shrink-0 cursor-pointer">
-                  <Check className="size-3.5" />
-                </button>
-                <button type="button" onClick={() => setRenamingPath("")} className={`size-7 rounded inline-flex items-center justify-center shrink-0 cursor-pointer ${hoverRow}`}>
-                  <X className="size-3.5" />
-                </button>
+                <button type="submit" className="size-7 rounded-md bg-primary text-white inline-flex items-center justify-center shrink-0 cursor-pointer"><Check className="size-3.5" /></button>
+                <button type="button" onClick={() => setRenamingPath("")} className={`size-7 rounded-md inline-flex items-center justify-center shrink-0 cursor-pointer ${hoverItem}`}><X className="size-3.5" /></button>
               </form>
             ) : (
               <>
                 <button
                   type="button"
-                  onClick={() => openItemInEditor(file)}
+                  onClick={() => openFile(file, "code")}
                   className="flex-1 flex items-center gap-2 min-w-0 h-full text-left cursor-pointer"
                 >
                   <Icon className={`size-3.5 shrink-0 ${color}`} />
-                  <span className={`truncate font-mono ${touchFriendly ? "text-[13px]" : "text-[12px]"} ${isSelected ? "font-semibold" : ""}`}>
-                    {node.name}
-                  </span>
+                  <span className={`truncate ${touch ? "text-[13.5px]" : "text-[12.5px]"}`}>{node.name}</span>
                   {isDirty && <span className="size-1.5 rounded-full bg-amber-400 shrink-0" />}
                 </button>
 
-                {touchFriendly ? (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className={`text-[10px] font-mono ${mutedTxt}`}>{formatBytes(file.size)}</span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setMobileActionPath((cur) => (cur === file.path ? "" : file.path));
-                      }}
-                      className={`size-8 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverRow} cursor-pointer`}
-                      aria-label="File actions"
-                    >
-                      <MoreHorizontal className="size-4" />
-                    </button>
-                  </div>
+                {touch ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMobileActionPath((cur) => (cur === file.path ? "" : file.path));
+                    }}
+                    className={`size-8 rounded-lg inline-flex items-center justify-center shrink-0 ${mutedTxt} ${hoverItem} cursor-pointer`}
+                  >
+                    <MoreHorizontal className="size-4" />
+                  </button>
                 ) : (
                   <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
                     <button
@@ -972,30 +889,17 @@ export default function WorkspacePanel({
                         setRenamingPath(file.path);
                         setRenameTarget(file.path);
                       }}
-                      className={`size-6 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
-                      title="Rename / Move"
+                      className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
+                      title="Rename"
                     >
                       <Pencil className="size-3" />
                     </button>
-                    {onAttachToChat && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onAttachToChat(file);
-                        }}
-                        className={`size-6 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
-                        title="Reference in chat"
-                      >
-                        <Paperclip className="size-3" />
-                      </button>
-                    )}
                     <a
                       href={file.downloadUrl}
                       target="_blank"
                       rel="noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className={`size-6 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary`}
+                      className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary`}
                       title="Download"
                     >
                       <Download className="size-3" />
@@ -1006,7 +910,7 @@ export default function WorkspacePanel({
                         e.stopPropagation();
                         handleDeleteFile(file);
                       }}
-                      className="size-6 rounded inline-flex items-center justify-center text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                      className="size-6 rounded-md inline-flex items-center justify-center text-rose-400 hover:bg-rose-500/15 cursor-pointer"
                       title="Delete"
                     >
                       <Trash2 className="size-3" />
@@ -1018,51 +922,23 @@ export default function WorkspacePanel({
           </div>
 
           {actionsOpen && !isRenaming && (
-            <div className={`mx-3 mb-2 mt-1 p-1.5 rounded-xl border ${borderCol} ${isDark ? "bg-[#24242a]" : "bg-[#f1f3f5]"} grid grid-cols-4 gap-1.5`}>
-              <button
-                type="button"
-                onClick={() => {
-                  setRenamingPath(file.path);
-                  setRenameTarget(file.path);
-                }}
-                className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverRow} cursor-pointer`}
-              >
+            <div className={`mx-2 mb-2 mt-1 p-1.5 rounded-xl border ${borderCol} ${barBg} grid grid-cols-4 gap-1.5`}>
+              <button type="button" onClick={() => { setRenamingPath(file.path); setRenameTarget(file.path); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
                 <Pencil className="size-3" /><span>Rename</span>
               </button>
               {onAttachToChat ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onAttachToChat(file);
-                    setMobileActionPath("");
-                    onClose?.();
-                  }}
-                  className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverRow} cursor-pointer`}
-                >
+                <button type="button" onClick={() => { onAttachToChat(file); setMobileActionPath(""); onClose?.(); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
                   <Paperclip className="size-3" /><span>Chat</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => openItemInEditor(file)}
-                  className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverRow} cursor-pointer`}
-                >
+                <button type="button" onClick={() => openFile(file, isPreviewableItem(file) ? "preview" : "code")} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
                   <Eye className="size-3" /><span>Open</span>
                 </button>
               )}
-              <a
-                href={file.downloadUrl}
-                target="_blank"
-                rel="noreferrer"
-                className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverRow}`}
-              >
+              <a href={file.downloadUrl} target="_blank" rel="noreferrer" className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem}`}>
                 <Download className="size-3" /><span>Save</span>
               </a>
-              <button
-                type="button"
-                onClick={() => handleDeleteFile(file)}
-                className="h-8 rounded-lg text-[11px] font-medium text-rose-400 bg-rose-500/10 inline-flex items-center justify-center gap-1 cursor-pointer"
-              >
+              <button type="button" onClick={() => handleDeleteFile(file)} className="h-8 rounded-lg text-[11px] font-medium text-rose-400 bg-rose-500/10 inline-flex items-center justify-center gap-1 cursor-pointer">
                 <Trash2 className="size-3" /><span>Delete</span>
               </button>
             </div>
@@ -1072,93 +948,39 @@ export default function WorkspacePanel({
     });
   };
 
-  const renderExplorerContent = (touchFriendly = false) => (
+  const renderFileTreePane = (touch = false) => (
     <div
-      className={`flex-1 flex flex-col min-h-0 relative ${sidebarBg}`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDraggingFiles(true);
-      }}
-      onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setDraggingFiles(false);
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDraggingFiles(false);
-        if (e.dataTransfer?.files?.length) uploadFilesList(e.dataTransfer.files);
-      }}
+      className={`flex-1 flex flex-col min-h-0 relative ${sideBg}`}
+      onDragOver={(e) => { e.preventDefault(); setDraggingFiles(true); }}
+      onDragLeave={(e) => { if (e.currentTarget === e.target) setDraggingFiles(false); }}
+      onDrop={(e) => { e.preventDefault(); setDraggingFiles(false); if (e.dataTransfer?.files?.length) uploadFilesList(e.dataTransfer.files); }}
     >
       {draggingFiles && (
-        <div className="pointer-events-none absolute inset-2 z-20 rounded-xl border-2 border-dashed border-primary bg-primary/15 flex items-center justify-center">
-          <div className="text-center px-4">
-            <Upload className="size-6 text-primary mx-auto mb-1" />
-            <p className={`text-xs font-semibold ${strongTxt}`}>Drop files to upload</p>
+        <div className="pointer-events-none absolute inset-2 z-20 rounded-xl border-2 border-dashed border-primary bg-primary/10 flex items-center justify-center">
+          <div className="text-center">
+            <Upload className="size-5 text-primary mx-auto mb-1" />
+            <p className={`text-xs font-medium ${strongTxt}`}>Drop files here</p>
           </div>
         </div>
       )}
 
       <div className={`px-3 py-2.5 border-b ${borderCol} space-y-2.5 shrink-0`}>
         <div className="flex items-center justify-between gap-2">
-          <span className={`text-[11px] font-bold tracking-wider uppercase ${mutedTxt}`}>
-            Explorer ({files.length})
-          </span>
+          <span className={`text-xs font-semibold ${strongTxt}`}>Files</span>
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setCreatingFile((v) => !v)}
-              className={`size-7 rounded-md inline-flex items-center justify-center cursor-pointer ${creatingFile ? "bg-primary text-white" : `${mutedTxt} ${hoverRow}`}`}
-              title="New File"
-            >
+            <button type="button" onClick={() => setCreatingFile((v) => !v)} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${creatingFile ? "bg-primary text-white" : `${mutedTxt} ${hoverItem}`}`} title="New File">
               <FilePlus2 className="size-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => uploadInputRef.current?.click()}
-              disabled={busy}
-              className={`size-7 rounded-md inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverRow}`}
-              title="Upload Files"
-            >
+            <button type="button" onClick={() => uploadInputRef.current?.click()} disabled={busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Upload Files">
               <Upload className="size-3.5" />
             </button>
-            <input
-              ref={uploadInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                uploadFilesList(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => {
-                setSelectMode((v) => !v);
-                setSelectedPaths({});
-              }}
-              className={`size-7 rounded-md inline-flex items-center justify-center cursor-pointer ${selectMode ? "bg-primary/20 text-primary" : `${mutedTxt} ${hoverRow}`}`}
-              title="Multi-select"
-            >
-              <CheckSquare className="size-3.5" />
-            </button>
+            <input ref={uploadInputRef} type="file" multiple className="hidden" onChange={(e) => { uploadFilesList(e.target.files); e.target.value = ""; }} />
             {files.length > 0 && (
-              <a
-                href={`/api/dashboard/chat/workspace/archive?sessionId=${encodeURIComponent(sessionId || "default")}${selectedPathList.length ? `&paths=${encodeURIComponent(selectedPathList.join(","))}` : ""}`}
-                target="_blank"
-                rel="noreferrer"
-                className={`size-7 rounded-md inline-flex items-center justify-center ${mutedTxt} ${hoverRow}`}
-                title={selectedPathList.length ? `Download ${selectedPathList.length} selected as ZIP` : "Download workspace ZIP"}
-              >
+              <a href={`/api/dashboard/chat/workspace/archive?sessionId=${encodeURIComponent(sessionId || "default")}`} target="_blank" rel="noreferrer" className={`size-7 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverItem}`} title="Download ZIP">
                 <Archive className="size-3.5" />
               </a>
             )}
-            <button
-              type="button"
-              onClick={onRefreshFiles}
-              disabled={loadingFiles || busy}
-              className={`size-7 rounded-md inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverRow}`}
-              title="Refresh Explorer"
-            >
+            <button type="button" onClick={onRefreshFiles} disabled={loadingFiles || busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Refresh">
               <RefreshCw className={`size-3.5 ${loadingFiles ? "animate-spin" : ""}`} />
             </button>
           </div>
@@ -1166,69 +988,16 @@ export default function WorkspacePanel({
 
         <div className="relative">
           <Search className={`size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedTxt}`} />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter files..."
-            className={`w-full h-8 pl-8 pr-3 rounded-lg text-xs focus:outline-none focus:border-primary/60 ${inputBg}`}
-          />
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search files..." className={`w-full h-8 pl-8 pr-2.5 rounded-lg text-xs focus:outline-none focus:border-primary/50 ${inputStyle}`} />
         </div>
-
-        <div className="flex items-center gap-1 overflow-x-auto custom-scrollbar">
-          {["all", "code", "docs", "media"].map((ft) => (
-            <button
-              key={ft}
-              type="button"
-              onClick={() => setFileTypeFilter(ft)}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium capitalize cursor-pointer shrink-0 ${
-                fileTypeFilter === ft ? "bg-primary text-white" : `${mutedTxt} ${hoverRow}`
-              }`}
-            >
-              {ft}
-            </button>
-          ))}
-        </div>
-
-        {selectMode && selectedPathList.length > 0 && (
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <span className="text-[11px] font-mono text-primary">{selectedPathList.length} selected</span>
-            <button
-              type="button"
-              onClick={handleBulkDelete}
-              disabled={busy}
-              className="inline-flex items-center gap-1 px-2.5 h-7 rounded-md bg-rose-500/15 text-rose-400 text-[11px] font-semibold cursor-pointer"
-            >
-              <Trash2 className="size-3" /><span>Delete</span>
-            </button>
-          </div>
-        )}
 
         {creatingFile && (
-          <form onSubmit={handleCreateFile} className={`p-2.5 rounded-xl border ${borderCol} ${isDark ? "bg-[#141418]" : "bg-white"} space-y-2`}>
-            <input
-              type="text"
-              value={newPath}
-              onChange={(e) => setNewPath(e.target.value)}
-              placeholder="src/index.js or notes.md"
-              className={`w-full h-8 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputBg}`}
-              autoFocus
-              required
-            />
-            <textarea
-              value={newContent}
-              onChange={(e) => setNewContent(e.target.value)}
-              placeholder="Initial content (optional)..."
-              rows={3}
-              className={`w-full p-2 rounded-lg text-xs font-mono resize-none focus:outline-none ${inputBg}`}
-            />
-            <div className="flex items-center justify-end gap-1.5">
-              <button type="button" onClick={() => setCreatingFile(false)} className={`h-7 px-2.5 rounded-md text-xs ${mutedTxt} ${hoverRow} cursor-pointer`}>
-                Cancel
-              </button>
-              <button type="submit" disabled={busy || !newPath.trim()} className="h-7 px-3 rounded-md bg-primary text-white text-xs font-semibold cursor-pointer disabled:opacity-50">
-                Create
-              </button>
+          <form onSubmit={handleCreateFile} className={`p-2.5 rounded-xl border ${borderCol} ${barBg} space-y-2`}>
+            <input type="text" value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="src/App.jsx or index.html" className={`w-full h-8 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} autoFocus required />
+            <textarea value={newContent} onChange={(e) => setNewContent(e.target.value)} placeholder="File contents (optional)..." rows={3} className={`w-full p-2 rounded-lg text-xs font-mono resize-none focus:outline-none ${inputStyle}`} />
+            <div className="flex justify-end gap-1.5">
+              <button type="button" onClick={() => setCreatingFile(false)} className={`h-7 px-2.5 rounded-lg text-xs ${mutedTxt} ${hoverItem} cursor-pointer`}>Cancel</button>
+              <button type="submit" disabled={busy || !newPath.trim()} className="h-7 px-3 rounded-lg bg-primary text-white text-xs font-semibold cursor-pointer disabled:opacity-50">Create</button>
             </div>
           </form>
         )}
@@ -1236,554 +1005,404 @@ export default function WorkspacePanel({
         {error && <p className="text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-2.5 py-1.5">{error}</p>}
       </div>
 
-      <div className="flex-1 overflow-y-auto py-1.5 custom-scrollbar">
+      <div className="flex-1 overflow-y-auto p-2 space-y-0.5 custom-scrollbar">
         {fileTree.length === 0 ? (
-          <div className="px-4 py-10 text-center space-y-2">
-            <FolderOpen className={`size-8 mx-auto opacity-35 ${mutedTxt}`} />
-            <p className={`text-xs font-semibold ${strongTxt}`}>No files in workspace</p>
-            <p className={`text-[11px] leading-relaxed ${mutedTxt}`}>
-              Create a file, drag &amp; drop uploads, or ask the AI to build code.
-            </p>
+          <div className="px-4 py-12 text-center space-y-2">
+            <FolderOpen className={`size-7 mx-auto opacity-35 ${mutedTxt}`} />
+            <p className={`text-xs font-medium ${strongTxt}`}>No files yet</p>
+            <p className={`text-[11px] leading-relaxed ${mutedTxt}`}>Files generated by the agent or uploaded will appear here.</p>
           </div>
         ) : (
-          renderTreeNodes(fileTree, 0, touchFriendly)
+          renderTreeNodes(fileTree, 0, touch)
         )}
       </div>
     </div>
   );
 
-  const renderPreviewSurface = () => {
-    if (!activeItem) return null;
-    if (isVideo && mediaSrc) {
+  const renderPreviewCanvas = () => {
+    if (!activePrevItem) {
       return (
-        <div className="h-full overflow-auto p-4 flex flex-col items-center justify-center gap-3">
-          <video src={mediaSrc} controls playsInline className="max-h-full max-w-full rounded-xl bg-black shadow-lg" />
-          {activeItem.caption && <p className={`text-xs ${mutedTxt}`}>{activeItem.caption}</p>}
-        </div>
-      );
-    }
-    if (isAudio && mediaSrc) {
-      return (
-        <div className="h-full p-6 flex flex-col items-center justify-center gap-4">
-          <div className="size-16 rounded-2xl bg-primary/15 text-primary flex items-center justify-center">
-            <Music className="size-8" />
-          </div>
-          <p className={`text-sm font-semibold ${strongTxt}`}>{activeItem.name}</p>
-          <audio src={mediaSrc} controls className="w-full max-w-md" />
-        </div>
-      );
-    }
-    if (isImage && mediaSrc) {
-      return (
-        <div className="h-full overflow-auto p-4 flex flex-col items-center justify-center gap-3">
-          <img src={mediaSrc} alt={activeItem.name} className="max-h-full max-w-full rounded-xl object-contain shadow-lg" />
-          {activeItem.caption && <p className={`text-xs ${mutedTxt}`}>{activeItem.caption}</p>}
-        </div>
-      );
-    }
-    if (isPdf && mediaSrc) {
-      return <iframe key={previewNonce} src={mediaSrc} title={activeItem.name} className="w-full h-full border-0 bg-white" />;
-    }
-    if (isHtml) {
-      return (
-        <div className="h-full flex flex-col bg-white">
-          <div className={`h-8 px-3 border-b ${borderCol} ${chromeBg} flex items-center justify-between gap-2 shrink-0`}>
-            <span className={`text-[11px] font-mono truncate ${mutedTxt}`}>Live Preview · {activeItem.name}</span>
-            <div className="flex items-center gap-1.5">
-              <button type="button" onClick={() => setPreviewNonce((n) => n + 1)} className={`size-6 rounded inline-flex items-center justify-center ${mutedTxt} ${hoverRow} cursor-pointer`} title="Reload Preview">
-                <RotateCw className="size-3" />
+        <div className={`flex-1 flex flex-col items-center justify-center p-8 text-center ${stageBg}`}>
+          <div className={`max-w-xs space-y-3 p-6 rounded-2xl border ${borderCol} ${surface}`}>
+            <Eye className={`size-7 mx-auto opacity-45 ${mutedTxt}`} />
+            <p className={`text-sm font-semibold ${strongTxt}`}>No live preview yet</p>
+            <p className={`text-xs leading-relaxed ${mutedTxt}`}>
+              Generate an HTML app, Markdown report, SVG, diagram, or image to preview it live here.
+            </p>
+            {files.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setCanvasMode("code")}
+                className="inline-flex items-center gap-1.5 h-8.5 px-3.5 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer"
+              >
+                <Code2 className="size-3.5" /><span>Browse {files.length} Files</span>
               </button>
-              {activeItem.url && (
-                <a href={activeItem.url} target="_blank" rel="noreferrer" className={`size-6 rounded inline-flex items-center justify-center ${mutedTxt} ${hoverRow}`} title="Open in new tab">
-                  <ExternalLink className="size-3" />
-                </a>
-              )}
-            </div>
+            )}
           </div>
+        </div>
+      );
+    }
+
+    const frameClass =
+      isMobile || viewport === "desktop"
+        ? "w-full h-full"
+        : viewport === "tablet"
+        ? `w-[768px] max-w-[96%] h-[94%] rounded-2xl border ${borderCol} shadow-2xl overflow-hidden`
+        : "w-[390px] max-w-[94%] h-[94%] rounded-[28px] border-[6px] border-zinc-800 dark:border-zinc-700 shadow-2xl overflow-hidden";
+
+    const renderInner = () => {
+      if (loadingKeys[activePrevKey]) {
+        return (
+          <div className="h-full flex items-center justify-center gap-2 text-xs opacity-70">
+            <Loader2 className="size-4 animate-spin text-primary" /><span>Loading preview...</span>
+          </div>
+        );
+      }
+      if (prevIsHtml) {
+        return (
           <iframe
             key={previewNonce}
-            title={activeItem.title || activeItem.name}
+            title={activePrevItem.title || activePrevItem.name}
             sandbox="allow-scripts allow-forms allow-modals"
-            srcDoc={activeText || ""}
-            src={!activeText && activeItem.url ? activeItem.url : undefined}
-            className="flex-1 w-full border-0 bg-white"
+            srcDoc={activePrevText || ""}
+            src={!activePrevText && activePrevItem.url ? activePrevItem.url : undefined}
+            className="w-full h-full border-0 bg-white"
           />
-        </div>
-      );
-    }
-    if (isSvg) {
-      return (
-        <div className="h-full overflow-auto p-6 flex items-center justify-center bg-white dark:bg-[#141418]">
-          {activeText ? (
-            <iframe
-              key={previewNonce}
-              title={activeItem.name}
-              sandbox="allow-scripts"
-              srcDoc={`<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:transparent">${activeText}</body></html>`}
-              className="w-full h-full border-0"
-            />
-          ) : mediaSrc ? (
-            <img src={mediaSrc} alt={activeItem.name} className="max-h-full max-w-full object-contain" />
-          ) : null}
-        </div>
-      );
-    }
-    if (isMermaid) {
-      return (
-        <iframe
-          key={previewNonce}
-          title={activeItem.name}
-          sandbox="allow-scripts"
-          srcDoc={`<!doctype html><html><head><script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script><style>body{margin:0;padding:24px;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#ffffff;font-family:system-ui,sans-serif}</style></head><body><div class="mermaid">${String(activeText || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div><script>mermaid.initialize({startOnLoad:true,theme:'default',securityLevel:'strict'});</script></body></html>`}
-          className="w-full h-full border-0 bg-white"
-        />
-      );
-    }
-    if (isMarkdown) {
-      return (
-        <div className="h-full overflow-y-auto p-5 sm:p-6 custom-scrollbar">
-          <MarkdownContent content={activeText || ""} />
-        </div>
-      );
-    }
-    if (isCsv && csvRows.length > 0) {
-      return (
-        <div className="h-full overflow-auto p-4 custom-scrollbar">
-          <div className={`rounded-xl border ${borderCol} overflow-x-auto`}>
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className={`${chromeBg} border-b ${borderCol}`}>
-                <tr>
-                  {csvRows[0].map((col, idx) => (
-                    <th key={idx} className={`px-3 py-2 font-semibold whitespace-nowrap ${strongTxt}`}>{col}</th>
+        );
+      }
+      if (prevIsSvg) {
+        return (
+          <div className="h-full w-full flex items-center justify-center p-6 bg-white dark:bg-[#111114] overflow-auto">
+            {activePrevText ? (
+              <iframe
+                key={previewNonce}
+                title={activePrevItem.name}
+                sandbox="allow-scripts"
+                srcDoc={`<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh">${activePrevText}</body></html>`}
+                className="w-full h-full border-0"
+              />
+            ) : prevMediaSrc ? (
+              <img src={prevMediaSrc} alt={activePrevItem.name} className="max-h-full max-w-full object-contain" />
+            ) : null}
+          </div>
+        );
+      }
+      if (prevIsMermaid) {
+        return (
+          <iframe
+            key={previewNonce}
+            title={activePrevItem.name}
+            sandbox="allow-scripts"
+            srcDoc={`<!doctype html><html><head><script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script><style>body{margin:0;padding:24px;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#fff;font-family:system-ui,sans-serif}</style></head><body><div class="mermaid">${String(activePrevText || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div><script>mermaid.initialize({startOnLoad:true,theme:'default',securityLevel:'strict'});</script></body></html>`}
+            className="w-full h-full border-0 bg-white"
+          />
+        );
+      }
+      if (prevIsMarkdown) {
+        return (
+          <div className={`h-full overflow-y-auto p-6 sm:p-8 custom-scrollbar ${surface}`}>
+            <div className="max-w-2xl mx-auto">
+              <MarkdownContent content={activePrevText || ""} />
+            </div>
+          </div>
+        );
+      }
+      if (prevIsCsv && prevCsvRows.length > 0) {
+        return (
+          <div className={`h-full overflow-auto p-5 custom-scrollbar ${surface}`}>
+            <div className={`rounded-xl border ${borderCol} overflow-x-auto`}>
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className={`${barBg} border-b ${borderCol}`}>
+                  <tr>{prevCsvRows[0].map((col, idx) => <th key={idx} className={`px-3.5 py-2.5 font-semibold whitespace-nowrap ${strongTxt}`}>{col}</th>)}</tr>
+                </thead>
+                <tbody className={`divide-y ${borderCol}`}>
+                  {prevCsvRows.slice(1).map((row, rIdx) => (
+                    <tr key={rIdx} className={hoverItem}>{row.map((val, cIdx) => <td key={cIdx} className="px-3.5 py-2 whitespace-nowrap">{val}</td>)}</tr>
                   ))}
-                </tr>
-              </thead>
-              <tbody className={`divide-y ${borderCol}`}>
-                {csvRows.slice(1).map((row, rIdx) => (
-                  <tr key={rIdx} className={hoverRow}>
-                    {row.map((val, cIdx) => (
-                      <td key={cIdx} className="px-3 py-2 whitespace-nowrap">{val}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      }
+      if (prevIsImage && prevMediaSrc) {
+        return (
+          <div className="h-full overflow-auto p-6 flex items-center justify-center">
+            <img src={prevMediaSrc} alt={activePrevItem.name} className="max-h-full max-w-full rounded-xl object-contain shadow-lg" />
+          </div>
+        );
+      }
+      if (prevIsVideo && prevMediaSrc) {
+        return (
+          <div className="h-full p-6 flex items-center justify-center bg-black">
+            <video src={prevMediaSrc} controls playsInline className="max-h-full max-w-full rounded-xl" />
+          </div>
+        );
+      }
+      if (prevIsAudio && prevMediaSrc) {
+        return (
+          <div className={`h-full p-6 flex flex-col items-center justify-center gap-4 ${surface}`}>
+            <div className="size-16 rounded-2xl bg-primary/14 text-primary flex items-center justify-center"><Music className="size-8" /></div>
+            <p className={`text-sm font-semibold ${strongTxt}`}>{activePrevItem.name}</p>
+            <audio src={prevMediaSrc} controls className="w-full max-w-md" />
+          </div>
+        );
+      }
+      if (prevIsPdf && prevMediaSrc) {
+        return <iframe key={previewNonce} src={prevMediaSrc} title={activePrevItem.name} className="w-full h-full border-0 bg-white" />;
+      }
+      return null;
+    };
+
+    return (
+      <div className={`flex-1 flex flex-col min-h-0 overflow-hidden ${stageBg}`}>
+        {isMobile && (
+          <div className={`h-10 px-3.5 border-b ${borderCol} ${barBg} flex items-center justify-between gap-2 shrink-0`}>
+            <span className={`text-xs font-mono truncate ${mutedTxt}`}>/{activePrevItem.path || activePrevItem.name}</span>
+            <div className="flex items-center gap-1 shrink-0">
+              <button type="button" onClick={() => setPreviewNonce((n) => n + 1)} className={`size-7.5 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`} title="Reload">
+                <RotateCw className="size-3.5" />
+              </button>
+              {activePrevItem.url && (
+                <a href={activePrevItem.url} target="_blank" rel="noreferrer" className={`size-7.5 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverItem}`} title="Open in new tab">
+                  <ExternalLink className="size-3.5" />
+                </a>
+              )}
+              <button type="button" onClick={() => handleDownloadItem(activePrevItem, prevIsHtml || prevIsMarkdown || prevIsSvg ? activePrevText : null)} className={`size-7.5 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`} title="Download">
+                <Download className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+        <div className={`flex-1 flex items-center justify-center min-h-0 overflow-hidden relative ${!isMobile && viewport !== "desktop" ? "p-4" : ""}`}>
+          {resizing && <div className="absolute inset-0 z-30" />}
+          <div className={`transition-all duration-200 ${frameClass}`}>
+            {renderInner()}
           </div>
         </div>
-      );
-    }
-    return (
-      <div className="h-full flex items-center justify-center p-6 text-xs opacity-60">
-        No live preview for this file type. Switch to Code view.
       </div>
     );
   };
 
-  const renderEditorMain = (mobileMode = false) => {
-    if (!activeItem) {
-      return (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-10 text-center overflow-y-auto custom-scrollbar">
-          <div className="max-w-sm w-full space-y-5">
-            <div className="space-y-2">
-              <div className="size-12 rounded-2xl bg-primary/14 text-primary flex items-center justify-center mx-auto">
-                <Code2 className="size-6" />
-              </div>
-              <h3 className={`text-sm font-semibold ${strongTxt}`}>Workspace Editor</h3>
-              <p className={`text-xs leading-relaxed ${mutedTxt}`}>
-                Select any file from the Explorer to inspect, edit with syntax highlighting, or live preview.
-              </p>
-            </div>
-            <div className="flex items-center justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setCreatingFile(true);
-                  if (mobileMode) setMobileSection("files");
-                  else setExplorerOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer"
-              >
-                <FilePlus2 className="size-3.5" /><span>New File</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => uploadInputRef.current?.click()}
-                className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border ${borderCol} text-xs font-semibold ${strongTxt} ${hoverRow} cursor-pointer`}
-              >
-                <Upload className="size-3.5" /><span>Upload</span>
-              </button>
-            </div>
-            {files.length > 0 && (
-              <div className="pt-2 space-y-1.5 text-left">
-                <p className={`text-[10.5px] font-bold uppercase tracking-wider ${mutedTxt}`}>Recent Workspace Files</p>
-                {files.slice(0, 6).map((f) => {
-                  const { Icon, color } = getFileVisual(f);
-                  return (
-                    <button
-                      key={f.path}
-                      type="button"
-                      onClick={() => openItemInEditor(f)}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${borderCol} ${hoverRow} text-left cursor-pointer`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <Icon className={`size-3.5 shrink-0 ${color}`} />
-                        <span className={`text-xs font-mono truncate ${strongTxt}`}>{f.path}</span>
-                      </span>
-                      <span className={`text-[10px] font-mono shrink-0 ${mutedTxt}`}>{formatBytes(f.size)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      );
-    }
-
-    const breadcrumbParts = String(activeItem.path || activeItem.title || activeItem.name || "").split("/").filter(Boolean);
+  const renderCodeCanvas = () => {
+    const pathParts = String(activeCodeItem?.path || activeCodeItem?.title || activeCodeItem?.name || "").split("/").filter(Boolean);
+    const activeVisual = getFileVisual(activeCodeItem);
+    const ActiveIcon = activeVisual.Icon;
 
     return (
-      <div className="flex-1 flex flex-col min-h-0 min-w-0">
-        {openTabs.length > 0 && (
-          <div className={`flex items-center justify-between border-b ${borderCol} ${tabBarBg} shrink-0 min-w-0`}>
-            <div className="flex items-center overflow-x-auto custom-scrollbar min-w-0 flex-1">
-              {openTabs.map((tab) => {
-                const key = getArtifactKey(tab);
-                const isCur = key === activeItemKey;
-                const { Icon, color } = getFileVisual(tab);
-                const dirty = Boolean(draftContents[key] !== undefined && fileContents[key] !== undefined && draftContents[key] !== fileContents[key]);
-                return (
-                  <div
-                    key={key}
-                    onClick={() => openItemInEditor(tab)}
-                    className={`group flex items-center gap-1.5 ${mobileMode ? "h-9 px-3" : "h-9.5 px-3"} border-r ${borderCol} text-xs font-mono whitespace-nowrap cursor-pointer shrink-0 select-none ${
-                      isCur
-                        ? `${ideBg} ${strongTxt} border-t-2 border-t-primary`
-                        : `${mutedTxt} ${hoverRow} border-t-2 border-t-transparent`
-                    }`}
-                  >
-                    <Icon className={`size-3.5 shrink-0 ${color}`} />
-                    <span className="max-w-[130px] truncate">{tab.name || tab.title}</span>
-                    {dirty && <span className="size-1.5 rounded-full bg-amber-400 shrink-0" />}
-                    <button
-                      type="button"
-                      onClick={(e) => handleCloseTab(key, e)}
-                      className={`size-4 rounded inline-flex items-center justify-center opacity-70 hover:opacity-100 ${hoverRow} cursor-pointer ml-0.5`}
-                      aria-label="Close tab"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {!mobileMode && (
-              <div className="flex items-center gap-1.5 px-2.5 shrink-0">
-                {canPreviewActive && !isBinaryMedia && (
-                  <div className={`inline-flex items-center rounded-lg border ${borderCol} p-0.5 ${chromeBg}`}>
-                    <button
-                      type="button"
-                      onClick={() => setEditorMode("code")}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium cursor-pointer ${editorMode === "code" ? "bg-primary text-white" : mutedTxt}`}
-                      title="Code View"
-                    >
-                      <Code2 className="size-3" /><span>Code</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditorMode("split")}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium cursor-pointer ${editorMode === "split" ? "bg-primary text-white" : mutedTxt}`}
-                      title="Split Code + Live Preview"
-                    >
-                      <Columns2 className="size-3" /><span>Split</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditorMode("preview")}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium cursor-pointer ${editorMode === "preview" ? "bg-primary text-white" : mutedTxt}`}
-                      title="Live Preview"
-                    >
-                      <Eye className="size-3" /><span>Preview</span>
-                    </button>
-                  </div>
-                )}
-
-                {canEditActive && (
-                  <button
-                    type="button"
-                    onClick={handleSaveActiveFile}
-                    disabled={!activeIsDirty || savingKey === activeItemKey}
-                    className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-all ${
-                      activeIsDirty
-                        ? "bg-primary text-white cursor-pointer"
-                        : savedBadgeKey === activeItemKey
-                        ? "bg-emerald-500/15 text-emerald-400"
-                        : `${mutedTxt} opacity-50 cursor-default`
-                    }`}
-                    title="Save File (Ctrl+S)"
-                  >
-                    {savingKey === activeItemKey ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : savedBadgeKey === activeItemKey ? (
-                      <Check className="size-3" />
-                    ) : (
-                      <Save className="size-3" />
-                    )}
-                    <span>{savedBadgeKey === activeItemKey ? "Saved" : "Save"}</span>
-                  </button>
-                )}
-
-                {!isBinaryMedia && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setWordWrap((v) => !v)}
-                      className={`size-7 rounded-md inline-flex items-center justify-center cursor-pointer ${wordWrap ? "text-primary bg-primary/12" : `${mutedTxt} ${hoverRow}`}`}
-                      title="Toggle Word Wrap"
-                    >
-                      <WrapText className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCopyActive}
-                      className={`size-7 rounded-md inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverRow}`}
-                      title="Copy file content"
-                    >
-                      {copiedKey === activeItemKey ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
-                    </button>
-                  </>
-                )}
-
-                {activeItem.path && onAttachToChat && (
-                  <button
-                    type="button"
-                    onClick={() => onAttachToChat(activeItem)}
-                    className={`size-7 rounded-md inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverRow}`}
-                    title="Reference in chat"
-                  >
-                    <Paperclip className="size-3.5" />
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleDownloadActive}
-                  className={`size-7 rounded-md inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverRow}`}
-                  title="Download"
-                >
-                  <Download className="size-3.5" />
-                </button>
-              </div>
-            )}
+      <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
+        {!isMobile && treeOpen && (
+          <div className={`w-56 border-r ${borderCol} flex flex-col min-h-0 shrink-0`}>
+            {renderFileTreePane(false)}
           </div>
         )}
 
-        <div className={`h-7.5 px-3 border-b ${borderCol} flex items-center justify-between gap-2 shrink-0 text-[11px] font-mono ${mutedTxt}`}>
-          <div className="flex items-center gap-1 min-w-0 truncate">
-            <span className="opacity-70">workspace</span>
-            {breadcrumbParts.map((part, idx) => (
-              <span key={idx} className="inline-flex items-center gap-1 min-w-0">
-                <ChevronRight className="size-3 opacity-50 shrink-0" />
-                <span className={idx === breadcrumbParts.length - 1 ? `${strongTxt} font-semibold truncate` : "truncate"}>{part}</span>
-              </span>
-            ))}
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {activeIsDirty && <span className="text-amber-400 font-semibold">Modified</span>}
-            {activeItem.size ? <span>{formatBytes(activeItem.size)}</span> : null}
-          </div>
-        </div>
+        <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+          {isMobile ? (
+            <div className={`h-11 px-3 border-b ${borderCol} ${barBg} flex items-center justify-between gap-2 shrink-0`}>
+              <button
+                type="button"
+                onClick={() => setMobileFilesSheet(true)}
+                className={`flex items-center gap-2 min-w-0 flex-1 h-8.5 px-2.5 rounded-xl border ${borderCol} ${surface} text-left cursor-pointer`}
+              >
+                <ActiveIcon className={`size-3.5 shrink-0 ${activeVisual.color}`} />
+                <span className={`text-xs font-mono truncate flex-1 ${strongTxt}`}>
+                  {activeCodeItem ? (activeCodeItem.path || activeCodeItem.name) : `Select file (${files.length})`}
+                </span>
+                {activeCodeDirty && <span className="size-1.5 rounded-full bg-amber-400 shrink-0" />}
+                <ChevronDown className={`size-3.5 shrink-0 ${mutedTxt}`} />
+              </button>
 
-        <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden relative">
-          {resizing && <div className="absolute inset-0 z-30" />}
-          {activeLoading ? (
-            <div className="flex-1 flex items-center justify-center gap-2 text-xs font-mono opacity-75">
-              <Loader2 className="size-4 animate-spin text-primary" /><span>Loading file...</span>
-            </div>
-          ) : isBinaryMedia || editorMode === "preview" ? (
-            <div className="flex-1 min-w-0 min-h-0">{renderPreviewSurface()}</div>
-          ) : editorMode === "split" && !mobileMode && canPreviewActive ? (
-            <div className="flex-1 grid grid-cols-2 min-w-0 min-h-0 divide-x divide-[#2c2c32]">
-              <div className="min-w-0 min-h-0 flex flex-col">
-                <CodeEditorSurface
-                  value={activeText}
-                  ext={activeExt}
-                  path={activeItem.path || activeItem.name}
-                  isDark={isDark}
-                  readOnly={!canEditActive}
-                  wordWrap={wordWrap}
-                  isMobile={false}
-                  onChange={(next) => setDraftContents((prev) => ({ ...prev, [activeItemKey]: next }))}
-                  onSave={handleSaveActiveFile}
-                  onCursorChange={setCursorPos}
-                />
+              <div className="flex items-center gap-1 shrink-0">
+                {activeCodeDirty && canEditCode && (
+                  <button
+                    type="button"
+                    onClick={handleSaveCode}
+                    disabled={savingKey === activeCodeKey}
+                    className="inline-flex items-center gap-1 h-8.5 px-3 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {savingKey === activeCodeKey ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+                    <span>Save</span>
+                  </button>
+                )}
+                {activeCodeItem && !codeIsBinary && (
+                  <button type="button" onClick={handleCopyCode} className={`size-8.5 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer`} title="Copy">
+                    {copiedKey === activeCodeKey ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                  </button>
+                )}
+                {activeCodeItem && (
+                  <button type="button" onClick={() => handleDownloadItem(activeCodeItem, activeCodeDirty ? activeCodeText : null)} className={`size-8.5 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer`} title="Download">
+                    <Download className="size-3.5" />
+                  </button>
+                )}
               </div>
-              <div className="min-w-0 min-h-0 flex flex-col">{renderPreviewSurface()}</div>
             </div>
           ) : (
-            <CodeEditorSurface
-              value={activeText}
-              ext={activeExt}
-              path={activeItem.path || activeItem.name}
-              isDark={isDark}
-              readOnly={!canEditActive}
-              wordWrap={wordWrap}
-              isMobile={mobileMode}
-              onChange={(next) => setDraftContents((prev) => ({ ...prev, [activeItemKey]: next }))}
-              onSave={handleSaveActiveFile}
-              onCursorChange={setCursorPos}
-            />
-          )}
-        </div>
-
-        {mobileMode && !isBinaryMedia && (
-          <div className={`h-10 px-3 border-t ${borderCol} ${chromeBg} flex items-center justify-between gap-2 shrink-0`}>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setWordWrap((v) => !v)}
-                className={`h-7.5 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer ${wordWrap ? "bg-primary/15 text-primary" : mutedTxt}`}
-              >
-                <WrapText className="size-3.5" /><span>Wrap</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyActive}
-                className={`h-7.5 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 ${mutedTxt} cursor-pointer`}
-              >
-                {copiedKey === activeItemKey ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
-                <span>Copy</span>
-              </button>
-              {activeItem.path && onAttachToChat && (
+            <div className={`h-10 px-3.5 border-b ${borderCol} ${barBg} flex items-center justify-between gap-3 shrink-0`}>
+              <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
-                  onClick={() => {
-                    onAttachToChat(activeItem);
-                    onClose?.();
-                  }}
-                  className={`h-7.5 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 ${mutedTxt} cursor-pointer`}
+                  onClick={() => setTreeOpen((v) => !v)}
+                  className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${treeOpen ? `${strongTxt} bg-black/[0.06] dark:bg-white/[0.08]` : `${mutedTxt} ${hoverItem}`}`}
+                  title="Toggle File Tree"
                 >
-                  <Paperclip className="size-3.5" /><span>Chat</span>
+                  <PanelLeft className="size-3.5" />
                 </button>
+                {activeCodeItem ? (
+                  <div className="flex items-center gap-1 text-xs font-mono min-w-0 truncate">
+                    {pathParts.map((part, idx) => (
+                      <span key={idx} className="inline-flex items-center gap-1 min-w-0">
+                        {idx > 0 && <ChevronRight className={`size-3 shrink-0 opacity-45 ${mutedTxt}`} />}
+                        <span className={idx === pathParts.length - 1 ? `${strongTxt} font-semibold truncate` : `${mutedTxt} truncate`}>{part}</span>
+                      </span>
+                    ))}
+                    {activeCodeDirty && <span className="ml-1.5 size-1.5 rounded-full bg-amber-400 shrink-0" />}
+                  </div>
+                ) : (
+                  <span className={`text-xs ${mutedTxt}`}>Select a file</span>
+                )}
+              </div>
+
+              {activeCodeItem && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {canEditCode && (
+                    <button
+                      type="button"
+                      onClick={handleSaveCode}
+                      disabled={!activeCodeDirty || savingKey === activeCodeKey}
+                      className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                        activeCodeDirty
+                          ? "bg-primary text-white cursor-pointer"
+                          : savedBadgeKey === activeCodeKey
+                          ? "bg-emerald-500/15 text-emerald-500"
+                          : `${mutedTxt} opacity-45 cursor-default`
+                      }`}
+                      title="Save (Ctrl+S)"
+                    >
+                      {savingKey === activeCodeKey ? <Loader2 className="size-3 animate-spin" /> : savedBadgeKey === activeCodeKey ? <Check className="size-3" /> : <Save className="size-3" />}
+                      <span>{savedBadgeKey === activeCodeKey ? "Saved" : "Save"}</span>
+                    </button>
+                  )}
+                  {!codeIsBinary && (
+                    <>
+                      <button type="button" onClick={() => setWordWrap((v) => !v)} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${wordWrap ? "text-primary bg-primary/12" : `${mutedTxt} ${hoverItem}`}`} title="Toggle Word Wrap">
+                        <WrapText className="size-3.5" />
+                      </button>
+                      <button type="button" onClick={handleCopyCode} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Copy code">
+                        {copiedKey === activeCodeKey ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                      </button>
+                    </>
+                  )}
+                  {activeCodeItem.path && onAttachToChat && (
+                    <button type="button" onClick={() => onAttachToChat(activeCodeItem)} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Reference in chat">
+                      <Paperclip className="size-3.5" />
+                    </button>
+                  )}
+                  <button type="button" onClick={() => handleDownloadItem(activeCodeItem, activeCodeDirty ? activeCodeText : null)} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Download">
+                    <Download className="size-3.5" />
+                  </button>
+                </div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={handleDownloadActive}
-              className={`h-7.5 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 ${mutedTxt} cursor-pointer`}
-            >
-              <Download className="size-3.5" /><span>Download</span>
-            </button>
+          )}
+
+          <div className="flex-1 flex flex-col min-h-0 min-w-0 relative">
+            {resizing && <div className="absolute inset-0 z-30" />}
+            {!activeCodeItem ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
+                <Code2 className={`size-8 opacity-35 ${mutedTxt}`} />
+                <p className={`text-sm font-semibold ${strongTxt}`}>No file selected</p>
+                <p className={`text-xs max-w-xs ${mutedTxt}`}>Choose a file from the tree or create a new one to start editing.</p>
+                <div className="flex items-center gap-2 pt-1">
+                  <button type="button" onClick={() => { setCreatingFile(true); if (isMobile) setMobileFilesSheet(true); else setTreeOpen(true); }} className="inline-flex items-center gap-1.5 h-8.5 px-3.5 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer">
+                    <FilePlus2 className="size-3.5" /><span>New File</span>
+                  </button>
+                  <button type="button" onClick={() => uploadInputRef.current?.click()} className={`inline-flex items-center gap-1.5 h-8.5 px-3.5 rounded-xl border ${borderCol} text-xs font-semibold ${strongTxt} ${hoverItem} cursor-pointer`}>
+                    <Upload className="size-3.5" /><span>Upload</span>
+                  </button>
+                </div>
+              </div>
+            ) : loadingKeys[activeCodeKey] ? (
+              <div className="flex-1 flex items-center justify-center gap-2 text-xs font-mono opacity-70">
+                <Loader2 className="size-4 animate-spin text-primary" /><span>Loading file...</span>
+              </div>
+            ) : codeIsBinary ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
+                <ActiveIcon className={`size-10 ${activeVisual.color}`} />
+                <p className={`text-sm font-semibold ${strongTxt}`}>{activeCodeItem.name}</p>
+                <p className={`text-xs font-mono ${mutedTxt}`}>{formatBytes(activeCodeItem.size)}</p>
+                <button type="button" onClick={() => setCanvasMode("preview")} className="inline-flex items-center gap-1.5 h-8.5 px-3.5 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer">
+                  <Eye className="size-3.5" /><span>Open in Preview</span>
+                </button>
+              </div>
+            ) : (
+              <CodeEditorSurface
+                value={activeCodeText}
+                ext={activeCodeExt}
+                path={activeCodeItem.path || activeCodeItem.name}
+                isDark={isDark}
+                readOnly={!canEditCode}
+                wordWrap={wordWrap}
+                isMobile={isMobile}
+                onChange={(next) => setDraftContents((prev) => ({ ...prev, [activeCodeKey]: next }))}
+                onSave={handleSaveCode}
+              />
+            )}
           </div>
-        )}
+        </div>
       </div>
     );
   };
 
-  const renderTerminalBody = (fullHeight = false) => (
-    <div className={`flex flex-col min-h-0 ${fullHeight ? "flex-1" : ""} bg-[#121318] text-zinc-200`} style={fullHeight ? undefined : { height: `${terminalHeight}px` }}>
-      <div className={`h-9 px-3 border-b border-white/10 bg-[#181920] flex items-center justify-between gap-2 shrink-0`}>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setTerminalTab("shell")}
-            className={`px-2.5 h-7 rounded-md text-[11px] font-semibold cursor-pointer ${terminalTab === "shell" ? "bg-primary/20 text-primary" : "text-zinc-400 hover:text-zinc-200"}`}
-          >
-            Terminal
+  const renderConsoleCanvas = () => (
+    <div className="flex-1 flex flex-col min-h-0 bg-[#0b0b0e] text-zinc-200">
+      <div className="px-3.5 py-2.5 border-b border-white/10 bg-[#111116] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="inline-flex items-center rounded-xl bg-white/[0.06] p-0.5">
+          <button type="button" onClick={() => setConsoleSub("shell")} className={`px-3 h-7 rounded-lg text-xs font-medium cursor-pointer ${consoleSub === "shell" ? "bg-white/15 text-white" : "text-zinc-400 hover:text-zinc-200"}`}>
+            Shell
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTerminalTab("jobs");
-              fetchBgProcesses();
-            }}
-            className={`inline-flex items-center gap-1.5 px-2.5 h-7 rounded-md text-[11px] font-semibold cursor-pointer ${terminalTab === "jobs" ? "bg-primary/20 text-primary" : "text-zinc-400 hover:text-zinc-200"}`}
-          >
-            <span>Jobs</span>
+          <button type="button" onClick={() => { setConsoleSub("jobs"); fetchBgProcesses(); }} className={`inline-flex items-center gap-1.5 px-3 h-7 rounded-lg text-xs font-medium cursor-pointer ${consoleSub === "jobs" ? "bg-white/15 text-white" : "text-zinc-400 hover:text-zinc-200"}`}>
+            <span>Background Jobs</span>
             {bgProcesses.length > 0 && (
-              <span className={`px-1.5 rounded text-[10px] font-mono ${runningBgCount > 0 ? "bg-emerald-500/20 text-emerald-400" : "bg-white/10 text-zinc-400"}`}>
+              <span className={`px-1.5 rounded-full text-[10px] font-mono ${runningBgCount > 0 ? "bg-emerald-500/20 text-emerald-400" : "bg-white/10 text-zinc-400"}`}>
                 {runningBgCount || bgProcesses.length}
               </span>
             )}
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {terminalTab === "shell" && termLogs.length > 0 && (
-            <button type="button" onClick={() => setTermLogs([])} className="text-[11px] text-zinc-400 hover:text-rose-400 px-1.5 cursor-pointer">
-              Clear
-            </button>
-          )}
-          {!fullHeight && (
-            <>
-              <button
-                type="button"
-                onClick={() => setTerminalHeight((h) => (h > 300 ? 220 : 380))}
-                className="size-6 rounded text-zinc-400 hover:text-white inline-flex items-center justify-center cursor-pointer"
-                title="Toggle Terminal Height"
-              >
-                {terminalHeight > 300 ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setTerminalOpen(false)}
-                className="size-6 rounded text-zinc-400 hover:text-white inline-flex items-center justify-center cursor-pointer"
-                title="Hide Terminal"
-              >
-                <X className="size-3.5" />
-              </button>
-            </>
-          )}
-        </div>
+        {consoleSub === "shell" && termLogs.length > 0 && (
+          <button type="button" onClick={() => setTermLogs([])} className="text-xs text-zinc-400 hover:text-rose-400 px-2 py-1 cursor-pointer">Clear</button>
+        )}
       </div>
 
-      {terminalTab === "jobs" ? (
-        <div className="flex-1 overflow-y-auto p-3 space-y-2 custom-scrollbar">
-          <div className="flex items-center justify-between text-[11px] text-zinc-400">
-            <span className="inline-flex items-center gap-1.5">
-              <ActivitySquare className="size-3.5 text-primary" />
-              Background processes ({runningBgCount} running)
-            </span>
-            <button type="button" onClick={fetchBgProcesses} className="text-primary hover:underline cursor-pointer">
-              Refresh
-            </button>
+      {consoleSub === "jobs" ? (
+        <div className="flex-1 overflow-y-auto p-4 space-y-2.5 custom-scrollbar">
+          <div className="flex items-center justify-between text-xs text-zinc-400">
+            <span className="inline-flex items-center gap-1.5"><ActivitySquare className="size-3.5 text-primary" />{runningBgCount} running / {bgProcesses.length} total</span>
+            <button type="button" onClick={fetchBgProcesses} className="text-primary hover:underline cursor-pointer">Refresh</button>
           </div>
           {bgProcesses.length === 0 ? (
-            <div className="py-10 text-center text-xs text-zinc-500">No background processes in this session.</div>
+            <div className="py-12 text-center text-xs text-zinc-500">No background processes in this session.</div>
           ) : (
             bgProcesses.map((proc) => (
-              <div key={proc.processId} className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 space-y-1.5">
+              <div key={proc.processId} className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setOpenProcLogId((cur) => (cur === proc.processId ? "" : proc.processId))}
-                    className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
-                  >
-                    {proc.status === "running" ? (
-                      <Loader2 className="size-3.5 text-emerald-400 animate-spin shrink-0" />
-                    ) : proc.exitCode === 0 ? (
-                      <CheckCircle2 className="size-3.5 text-emerald-400 shrink-0" />
-                    ) : (
-                      <XCircle className="size-3.5 text-rose-400 shrink-0" />
-                    )}
+                  <button type="button" onClick={() => setOpenProcLogId((cur) => (cur === proc.processId ? "" : proc.processId))} className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer">
+                    {proc.status === "running" ? <Loader2 className="size-3.5 text-emerald-400 animate-spin shrink-0" /> : proc.exitCode === 0 ? <CheckCircle2 className="size-3.5 text-emerald-400 shrink-0" /> : <XCircle className="size-3.5 text-rose-400 shrink-0" />}
                     <span className="font-mono text-zinc-100 truncate">{proc.command}</span>
                   </button>
-                  <div className="flex items-center gap-2 shrink-0 font-mono text-[10.5px] text-zinc-400">
+                  <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] text-zinc-400">
                     <span>{proc.elapsedSec}s</span>
                     {proc.status === "running" && (
-                      <button
-                        type="button"
-                        onClick={() => handleStopBgProcess(proc.processId)}
-                        className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 hover:bg-rose-500/30 inline-flex items-center gap-1 cursor-pointer"
-                      >
+                      <button type="button" onClick={() => handleStopBgProcess(proc.processId)} className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-400 hover:bg-rose-500/30 inline-flex items-center gap-1 cursor-pointer">
                         <OctagonX className="size-3" /><span>Stop</span>
                       </button>
                     )}
                   </div>
                 </div>
                 {openProcLogId === proc.processId && proc.outputTail && (
-                  <pre className="p-2.5 rounded-lg bg-black/50 text-zinc-200 font-mono text-[11px] whitespace-pre-wrap break-words max-h-40 overflow-y-auto custom-scrollbar">
+                  <pre className="p-2.5 rounded-lg bg-black/50 text-zinc-200 font-mono text-[11px] whitespace-pre-wrap break-words max-h-48 overflow-y-auto custom-scrollbar">
                     {proc.outputTail}
                   </pre>
                 )}
@@ -1793,39 +1412,23 @@ export default function WorkspacePanel({
         </div>
       ) : (
         <>
-          <div className="px-3 py-2 border-b border-white/10 flex flex-wrap items-center gap-1.5 shrink-0 bg-[#15161c]">
-            <Server className="size-3.5 text-primary shrink-0" />
-            <input
-              type="text"
-              value={termCwd}
-              onChange={(e) => setTermCwd(e.target.value)}
-              placeholder="workspace or /root/router"
-              className="flex-1 min-w-[120px] h-7 px-2.5 rounded-md bg-black/40 border border-white/10 text-[11px] font-mono text-zinc-100 focus:outline-none focus:border-primary/60"
-            />
+          <div className="px-3.5 py-2 border-b border-white/10 bg-[#0e0e13] flex items-center gap-2 shrink-0">
+            <Server className="size-3.5 text-zinc-400 shrink-0" />
+            <input type="text" value={termCwd} onChange={(e) => setTermCwd(e.target.value)} placeholder="workspace or /root/router" className="flex-1 min-w-0 h-7.5 px-2.5 rounded-lg bg-white/[0.05] border border-white/10 text-xs font-mono text-zinc-100 focus:outline-none focus:border-primary/60" />
             {["workspace", "/root", "/root/router"].map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => setTermCwd(opt)}
-                className={`px-2 h-7 rounded-md text-[10.5px] font-mono cursor-pointer ${termCwd === opt ? "bg-primary text-white font-semibold" : "bg-white/[0.06] text-zinc-400 hover:text-zinc-200"}`}
-              >
+              <button key={opt} type="button" onClick={() => setTermCwd(opt)} className={`hidden sm:inline-flex px-2.5 h-7.5 rounded-lg text-[11px] font-mono items-center cursor-pointer ${termCwd === opt ? "bg-primary text-white font-semibold" : "bg-white/[0.06] text-zinc-400 hover:text-zinc-200"}`}>
                 {opt === "workspace" ? "WS" : opt}
               </button>
             ))}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-2.5 font-mono text-xs custom-scrollbar">
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 font-mono text-xs custom-scrollbar">
             {termLogs.length === 0 ? (
-              <div className="py-6 text-center text-zinc-500 space-y-2">
-                <p>Shell ready in <span className="text-zinc-300">{termCwd}</span></p>
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <div className="py-12 text-center text-zinc-500 space-y-3">
+                <p>Terminal ready in <span className="text-zinc-300">{termCwd}</span></p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   {(termCwd === "workspace" ? ["ls -la", "node -v", "python3 --version"] : ["pm2 list", "df -h /", "free -m"]).map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => runTerminalCommand(preset)}
-                      className="px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-zinc-300 cursor-pointer"
-                    >
+                    <button key={preset} type="button" onClick={() => runTerminalCommand(preset)} className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-zinc-300 cursor-pointer">
                       $ {preset}
                     </button>
                   ))}
@@ -1833,20 +1436,14 @@ export default function WorkspacePanel({
               </div>
             ) : (
               termLogs.map((entry) => (
-                <div key={entry.id} className="space-y-1 border-b border-white/10 pb-2.5 last:border-b-0">
+                <div key={entry.id} className="space-y-1.5 border-b border-white/10 pb-3 last:border-b-0">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       <span className="text-emerald-400 select-none">$</span>
                       <span className="text-zinc-100 break-all">{entry.command}</span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {entry.running ? (
-                        <Loader2 className="size-3.5 animate-spin text-amber-400" />
-                      ) : entry.exitCode === 0 ? (
-                        <CheckCircle2 className="size-3.5 text-emerald-400" />
-                      ) : (
-                        <XCircle className="size-3.5 text-rose-400" />
-                      )}
+                      {entry.running ? <Loader2 className="size-3.5 animate-spin text-amber-400" /> : entry.exitCode === 0 ? <CheckCircle2 className="size-3.5 text-emerald-400" /> : <XCircle className="size-3.5 text-rose-400" />}
                       {typeof entry.durationMs === "number" && <span className="text-[10px] text-zinc-500">{entry.durationMs}ms</span>}
                       {!entry.running && (entry.stdout || entry.stderr) && (
                         <button
@@ -1873,13 +1470,7 @@ export default function WorkspacePanel({
             <div ref={termEndRef} />
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              runTerminalCommand(termCmd);
-            }}
-            className="px-3 py-2.5 border-t border-white/10 bg-[#181920] flex items-center gap-2 shrink-0"
-          >
+          <form onSubmit={(e) => { e.preventDefault(); runTerminalCommand(termCmd); }} className="p-3 border-t border-white/10 bg-[#111116] flex items-center gap-2.5 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <span className="font-mono text-xs text-emerald-400 font-bold">$</span>
             <input
               type="text"
@@ -1898,15 +1489,11 @@ export default function WorkspacePanel({
                   setTermCmd(next >= 0 ? cmdHistory[next] : "");
                 }
               }}
-              placeholder="Run shell command..."
-              className="flex-1 h-8.5 px-3 rounded-lg bg-black/45 border border-white/10 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-primary/60"
+              placeholder="Run command..."
+              className="flex-1 h-9 px-3 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-primary/60"
               disabled={termRunning}
             />
-            <button
-              type="submit"
-              disabled={termRunning || !termCmd.trim()}
-              className="size-8.5 rounded-lg bg-primary text-white inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-45"
-            >
+            <button type="submit" disabled={termRunning || !termCmd.trim()} className="size-9 rounded-xl bg-primary text-white inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-45">
               {termRunning ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-3.5" />}
             </button>
           </form>
@@ -1915,51 +1502,37 @@ export default function WorkspacePanel({
     </div>
   );
 
-  const renderTasksView = () => (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 custom-scrollbar">
+  const renderTasksCanvas = () => (
+    <div className="flex-1 overflow-y-auto p-5 space-y-4 custom-scrollbar">
       {plan.length === 0 ? (
         <div className={`py-16 px-4 text-center rounded-2xl border border-dashed ${borderCol}`}>
           <ListChecks className={`size-8 mx-auto mb-2 opacity-40 ${mutedTxt}`} />
-          <p className={`text-xs font-semibold ${strongTxt}`}>No active task plan</p>
-          <p className={`text-[11px] mt-1 ${mutedTxt}`}>Live execution steps appear here when the agent plans multi-step work.</p>
+          <p className={`text-sm font-semibold ${strongTxt}`}>No active tasks</p>
+          <p className={`text-xs mt-1 ${mutedTxt}`}>Use <code className="font-mono text-primary">/task</code> in chat or let the agent create a plan.</p>
         </div>
       ) : (
         <>
-          <div className={`rounded-2xl border ${borderCol} ${chromeBg} p-4 space-y-3`}>
+          <div className={`rounded-2xl border ${borderCol} ${barBg} p-4 space-y-3`}>
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className={`text-xs font-semibold ${strongTxt}`}>Execution Progress</p>
-                <p className={`text-[11px] mt-0.5 ${mutedTxt}`}>{doneTaskCount} of {plan.length} steps completed</p>
+                <p className={`text-xs font-semibold ${strongTxt}`}>Task Progress</p>
+                <p className={`text-[11px] mt-0.5 ${mutedTxt}`}>{doneTaskCount} of {plan.length} completed</p>
               </div>
               {!isRunning && onClearPlan && (
-                <button type="button" onClick={onClearPlan} className={`h-7.5 px-3 rounded-lg border ${borderCol} text-[11px] ${mutedTxt} hover:text-rose-400 cursor-pointer`}>
-                  Clear
-                </button>
+                <button type="button" onClick={onClearPlan} className={`h-7.5 px-3 rounded-lg border ${borderCol} text-xs ${mutedTxt} hover:text-rose-400 cursor-pointer`}>Clear</button>
               )}
             </div>
-            <div className="w-full h-2 rounded-full bg-black/15 dark:bg-white/10 overflow-hidden">
+            <div className="w-full h-2 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
               <div className="h-full rounded-full bg-primary transition-all duration-300" style={{ width: `${Math.round((doneTaskCount / plan.length) * 100)}%` }} />
             </div>
           </div>
 
           <div className="space-y-2.5">
             {plan.map((step, idx) => (
-              <div key={step.id || idx} className={`rounded-2xl border ${borderCol} ${chromeBg} p-3.5 flex items-start gap-3`}>
-                {step.status === "done" ? (
-                  <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" />
-                ) : step.status === "in_progress" ? (
-                  <Loader2 className="size-4 text-primary animate-spin shrink-0 mt-0.5" />
-                ) : step.status === "failed" ? (
-                  <XCircle className="size-4 text-rose-500 shrink-0 mt-0.5" />
-                ) : step.status === "skipped" ? (
-                  <CircleDashed className={`size-4 shrink-0 mt-0.5 ${mutedTxt}`} />
-                ) : (
-                  <span className={`size-4 rounded-full border ${borderCol} shrink-0 mt-0.5`} />
-                )}
+              <div key={step.id || idx} className={`rounded-2xl border ${borderCol} ${barBg} p-3.5 flex items-start gap-3`}>
+                {step.status === "done" ? <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" /> : step.status === "in_progress" ? <Loader2 className="size-4 text-primary animate-spin shrink-0 mt-0.5" /> : step.status === "failed" ? <XCircle className="size-4 text-rose-500 shrink-0 mt-0.5" /> : step.status === "skipped" ? <CircleDashed className={`size-4 shrink-0 mt-0.5 ${mutedTxt}`} /> : <span className={`size-4 rounded-full border ${borderCol} shrink-0 mt-0.5`} />}
                 <div className="min-w-0 flex-1">
-                  <p className={`text-xs font-medium leading-snug ${step.status === "done" || step.status === "skipped" ? `${mutedTxt} line-through` : strongTxt}`}>
-                    {step.title}
-                  </p>
+                  <p className={`text-xs font-medium leading-snug ${step.status === "done" || step.status === "skipped" ? `${mutedTxt} line-through` : strongTxt}`}>{step.title}</p>
                   {step.note && <p className={`text-[11px] mt-1 leading-relaxed ${mutedTxt}`}>{step.note}</p>}
                 </div>
               </div>
@@ -1970,57 +1543,45 @@ export default function WorkspacePanel({
     </div>
   );
 
-  const renderSkillsView = () => (
+  const renderSkillsCanvas = () => (
     <div className="flex-1 flex flex-col min-h-0">
       <div className={`p-4 border-b ${borderCol} space-y-3 shrink-0`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1 overflow-x-auto custom-scrollbar">
             {["all", "chat", "agent", "custom"].map((sf) => (
-              <button
-                key={sf}
-                type="button"
-                onClick={() => setSkillFilter(sf)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold capitalize cursor-pointer shrink-0 ${skillFilter === sf ? "bg-primary text-white" : `${mutedTxt} ${hoverRow}`}`}
-              >
+              <button key={sf} type="button" onClick={() => setSkillFilter(sf)} className={`px-2.5 py-1 rounded-lg text-xs font-medium capitalize cursor-pointer shrink-0 ${skillFilter === sf ? "bg-primary text-white" : `${mutedTxt} ${hoverItem}`}`}>
                 {sf}
               </button>
             ))}
           </div>
           <button
             type="button"
-            onClick={() => {
-              setSkillSlug("");
-              setSkillName("");
-              setSkillDesc("");
-              setSkillUrl("");
-              setSkillBody("");
-              setEditingSkill((v) => !v);
-            }}
-            className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-primary text-white text-xs font-semibold shrink-0 cursor-pointer"
+            onClick={() => { setSkillSlug(""); setSkillName(""); setSkillDesc(""); setSkillUrl(""); setSkillBody(""); setEditingSkill((v) => !v); }}
+            className="inline-flex items-center gap-1 h-8 px-3 rounded-xl bg-primary text-white text-xs font-semibold shrink-0 cursor-pointer"
           >
             <Plus className="size-3.5" /><span>Install</span>
           </button>
         </div>
 
         {editingSkill && (
-          <form onSubmit={handleInstallOrUpdateSkill} className={`rounded-2xl border ${borderCol} ${chromeBg} p-3.5 space-y-2.5`}>
+          <form onSubmit={handleInstallOrUpdateSkill} className={`rounded-2xl border ${borderCol} ${barBg} p-3.5 space-y-2.5`}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input type="text" value={skillSlug} onChange={(e) => setSkillSlug(e.target.value)} placeholder="slug (e.g. sql-pro)" className={`h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputBg}`} />
-              <input type="text" value={skillName} onChange={(e) => setSkillName(e.target.value)} placeholder="Display Name" className={`h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputBg}`} />
+              <input type="text" value={skillSlug} onChange={(e) => setSkillSlug(e.target.value)} placeholder="slug (e.g. sql-pro)" className={`h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} />
+              <input type="text" value={skillName} onChange={(e) => setSkillName(e.target.value)} placeholder="Display Name" className={`h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputStyle}`} />
             </div>
-            <input type="url" value={skillUrl} onChange={(e) => setSkillUrl(e.target.value)} placeholder="Or raw SKILL.md URL (optional)" className={`w-full h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputBg}`} />
-            <input type="text" value={skillDesc} onChange={(e) => setSkillDesc(e.target.value)} placeholder="Short description" className={`w-full h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputBg}`} />
-            <textarea value={skillBody} onChange={(e) => setSkillBody(e.target.value)} placeholder="SKILL.md instructions..." rows={4} className={`w-full p-2.5 rounded-lg text-xs font-mono resize-none focus:outline-none ${inputBg}`} />
+            <input type="url" value={skillUrl} onChange={(e) => setSkillUrl(e.target.value)} placeholder="Or raw SKILL.md URL (optional)" className={`w-full h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} />
+            <input type="text" value={skillDesc} onChange={(e) => setSkillDesc(e.target.value)} placeholder="Short description" className={`w-full h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputStyle}`} />
+            <textarea value={skillBody} onChange={(e) => setSkillBody(e.target.value)} placeholder="SKILL.md instructions..." rows={4} className={`w-full p-2.5 rounded-lg text-xs font-mono resize-none focus:outline-none ${inputStyle}`} />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setEditingSkill(false)} className={`h-8 px-3 rounded-lg text-xs ${mutedTxt} ${hoverRow} cursor-pointer`}>Cancel</button>
-              <button type="submit" disabled={busy || (!skillUrl.trim() && !skillBody.trim())} className="h-8 px-3.5 rounded-lg bg-primary text-white text-xs font-semibold cursor-pointer disabled:opacity-50">Save Skill</button>
+              <button type="button" onClick={() => setEditingSkill(false)} className={`h-8 px-3 rounded-lg text-xs ${mutedTxt} ${hoverItem} cursor-pointer`}>Cancel</button>
+              <button type="submit" disabled={busy || (!skillUrl.trim() && !skillBody.trim())} className="h-8 px-3.5 rounded-lg bg-primary text-white text-xs font-semibold cursor-pointer disabled:opacity-50">Save</button>
             </div>
           </form>
         )}
 
         <div className="relative">
           <Search className={`size-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${mutedTxt}`} />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search skills..." className={`w-full h-9 pl-9 pr-3 rounded-lg text-xs focus:outline-none ${inputBg}`} />
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search skills..." className={`w-full h-9 pl-9 pr-3 rounded-xl text-xs focus:outline-none ${inputStyle}`} />
         </div>
       </div>
 
@@ -2028,34 +1589,27 @@ export default function WorkspacePanel({
         {filteredSkills.map((skill) => {
           const chatReady = !Array.isArray(skill.modes) || skill.modes.includes("chat");
           return (
-            <div key={skill.slug} className={`rounded-2xl border ${borderCol} ${chromeBg} p-3.5 space-y-2.5`}>
+            <div key={skill.slug} className={`rounded-2xl border ${borderCol} ${barBg} p-4 space-y-2.5`}>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <code className="text-xs font-mono font-bold text-primary">/{skill.slug}</code>
                   <span className={`text-xs font-semibold ${strongTxt}`}>{skill.name}</span>
-                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${chatReady ? "bg-sky-500/15 text-sky-400" : "bg-amber-500/15 text-amber-400"}`}>
+                  <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${chatReady ? "bg-sky-500/15 text-sky-400" : "bg-amber-500/15 text-amber-400"}`}>
                     {chatReady ? "Chat + Agent" : "Agent"}
                   </span>
                 </div>
-                <p className={`text-[11.5px] mt-1 leading-relaxed ${mutedTxt}`}>{skill.description}</p>
+                <p className={`text-xs mt-1 leading-relaxed ${mutedTxt}`}>{skill.description}</p>
               </div>
               <div className="flex items-center justify-end gap-2">
-                <button type="button" onClick={() => handlePreviewSkill(skill)} className={`inline-flex items-center gap-1 h-7.5 px-2.5 rounded-lg border ${borderCol} text-[11px] ${mutedTxt} ${hoverRow} cursor-pointer`}>
+                <button type="button" onClick={() => handlePreviewSkill(skill)} className={`inline-flex items-center gap-1 h-7.5 px-2.5 rounded-lg border ${borderCol} text-xs ${mutedTxt} ${hoverItem} cursor-pointer`}>
                   <Eye className="size-3" /><span>Read</span>
                 </button>
                 {!skill.builtin && (
-                  <button type="button" onClick={() => handleStartEditSkill(skill)} className={`inline-flex items-center gap-1 h-7.5 px-2.5 rounded-lg border ${borderCol} text-[11px] ${mutedTxt} ${hoverRow} cursor-pointer`}>
+                  <button type="button" onClick={() => handleStartEditSkill(skill)} className={`inline-flex items-center gap-1 h-7.5 px-2.5 rounded-lg border ${borderCol} text-xs ${mutedTxt} ${hoverItem} cursor-pointer`}>
                     <Pencil className="size-3" /><span>Edit</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    onInvokeSkill?.(skill);
-                    if (isMobile) onClose?.();
-                  }}
-                  className="inline-flex items-center gap-1 h-7.5 px-3 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 text-[11px] font-semibold cursor-pointer"
-                >
+                <button type="button" onClick={() => { onInvokeSkill?.(skill); if (isMobile) onClose?.(); }} className="inline-flex items-center gap-1 h-7.5 px-3 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 text-xs font-semibold cursor-pointer">
                   <span>Use /{skill.slug}</span>
                 </button>
                 {!skill.builtin && (
@@ -2071,32 +1625,23 @@ export default function WorkspacePanel({
     </div>
   );
 
-  const renderMemoryView = () => (
+  const renderMemoryCanvas = () => (
     <div className="flex-1 flex flex-col min-h-0">
       <div className={`p-4 border-b ${borderCol} space-y-3 shrink-0`}>
         <div className="flex items-center justify-between gap-2">
           <p className={`text-xs ${mutedTxt}`}>Auto-injected ({Math.min(12, memories.length)}/{memories.length} active)</p>
-          <button
-            type="button"
-            onClick={() => {
-              setMemKey("");
-              setMemContent("");
-              setMemTags("");
-              setEditingMem((v) => !v);
-            }}
-            className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-primary text-white text-xs font-semibold cursor-pointer"
-          >
+          <button type="button" onClick={() => { setMemKey(""); setMemContent(""); setMemTags(""); setEditingMem((v) => !v); }} className="inline-flex items-center gap-1 h-8 px-3 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer">
             <Plus className="size-3.5" /><span>Add Memory</span>
           </button>
         </div>
 
         {editingMem && (
-          <form onSubmit={handleSaveMemory} className={`rounded-2xl border ${borderCol} ${chromeBg} p-3.5 space-y-2.5`}>
-            <input type="text" value={memKey} onChange={(e) => setMemKey(e.target.value)} placeholder="Key (e.g. coding_style)" className={`w-full h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputBg}`} />
-            <textarea value={memContent} onChange={(e) => setMemContent(e.target.value)} placeholder="Fact or preference to remember..." rows={3} className={`w-full p-2.5 rounded-lg text-xs resize-none focus:outline-none ${inputBg}`} required />
-            <input type="text" value={memTags} onChange={(e) => setMemTags(e.target.value)} placeholder="Tags comma-separated (optional)" className={`w-full h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputBg}`} />
+          <form onSubmit={handleSaveMemory} className={`rounded-2xl border ${borderCol} ${barBg} p-3.5 space-y-2.5`}>
+            <input type="text" value={memKey} onChange={(e) => setMemKey(e.target.value)} placeholder="Key (e.g. coding_style)" className={`w-full h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} />
+            <textarea value={memContent} onChange={(e) => setMemContent(e.target.value)} placeholder="Fact or preference..." rows={3} className={`w-full p-2.5 rounded-lg text-xs resize-none focus:outline-none ${inputStyle}`} required />
+            <input type="text" value={memTags} onChange={(e) => setMemTags(e.target.value)} placeholder="Tags comma-separated (optional)" className={`w-full h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputStyle}`} />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setEditingMem(false)} className={`h-8 px-3 rounded-lg text-xs ${mutedTxt} ${hoverRow} cursor-pointer`}>Cancel</button>
+              <button type="button" onClick={() => setEditingMem(false)} className={`h-8 px-3 rounded-lg text-xs ${mutedTxt} ${hoverItem} cursor-pointer`}>Cancel</button>
               <button type="submit" disabled={busy || !memContent.trim()} className="h-8 px-3.5 rounded-lg bg-primary text-white text-xs font-semibold cursor-pointer disabled:opacity-50">Save</button>
             </div>
           </form>
@@ -2104,7 +1649,7 @@ export default function WorkspacePanel({
 
         <div className="relative">
           <Search className={`size-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${mutedTxt}`} />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search memory..." className={`w-full h-9 pl-9 pr-3 rounded-lg text-xs focus:outline-none ${inputBg}`} />
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search memory..." className={`w-full h-9 pl-9 pr-3 rounded-xl text-xs focus:outline-none ${inputStyle}`} />
         </div>
       </div>
 
@@ -2112,49 +1657,25 @@ export default function WorkspacePanel({
         {filteredMemories.length === 0 ? (
           <div className={`py-14 px-4 text-center rounded-2xl border border-dashed ${borderCol}`}>
             <Brain className={`size-8 mx-auto mb-2 opacity-40 ${mutedTxt}`} />
-            <p className={`text-xs font-semibold ${strongTxt}`}>No saved memories</p>
-            <p className={`text-[11px] mt-1 ${mutedTxt}`}>Save coding rules, stack preferences, or VPS notes for future sessions.</p>
+            <p className={`text-sm font-semibold ${strongTxt}`}>No saved memories</p>
+            <p className={`text-xs mt-1 ${mutedTxt}`}>Store rules, preferences, or stack notes remembered across sessions.</p>
           </div>
         ) : (
           filteredMemories.map((m) => (
-            <div key={m.id} className={`rounded-2xl border ${borderCol} ${chromeBg} p-3.5 space-y-2`}>
+            <div key={m.id} className={`rounded-2xl border ${borderCol} ${barBg} p-4 space-y-2`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-mono font-bold text-primary truncate">{m.key}</p>
                   <p className={`text-xs mt-1 leading-relaxed whitespace-pre-wrap break-words ${strongTxt}`}>{m.content}</p>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMemKey(m.key || "");
-                      setMemContent(m.content || "");
-                      setMemTags((m.tags || []).join(", "));
-                      setEditingMem(true);
-                    }}
-                    className={`size-7 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverRow} cursor-pointer`}
-                    title="Edit memory"
-                  >
-                    <Pencil className="size-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteMemory(m.id)}
-                    disabled={busy}
-                    className="size-7 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 inline-flex items-center justify-center cursor-pointer"
-                    title="Delete memory"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
+                  <button type="button" onClick={() => { setMemKey(m.key || ""); setMemContent(m.content || ""); setMemTags((m.tags || []).join(", ")); setEditingMem(true); }} className={`size-7 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`} title="Edit"><Pencil className="size-3.5" /></button>
+                  <button type="button" onClick={() => handleDeleteMemory(m.id)} disabled={busy} className="size-7 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 inline-flex items-center justify-center cursor-pointer" title="Delete"><Trash2 className="size-3.5" /></button>
                 </div>
               </div>
               {m.tags?.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
-                  {m.tags.map((tag) => (
-                    <span key={tag} className={`px-2 py-0.5 rounded-md border ${borderCol} text-[10px] font-mono ${mutedTxt}`}>
-                      #{tag}
-                    </span>
-                  ))}
+                  {m.tags.map((tag) => <span key={tag} className={`px-2 py-0.5 rounded-md border ${borderCol} text-[10px] font-mono ${mutedTxt}`}>#{tag}</span>)}
                 </div>
               )}
             </div>
@@ -2164,71 +1685,111 @@ export default function WorkspacePanel({
     </div>
   );
 
+  const renderStudioPopover = () => (
+    <div className="relative" ref={studioMenuRef}>
+      <button
+        type="button"
+        onClick={() => setStudioMenuOpen((v) => !v)}
+        className={`relative size-8.5 rounded-xl inline-flex items-center justify-center cursor-pointer transition-colors ${
+          ["tasks", "skills", "memory"].includes(canvasMode) || studioMenuOpen
+            ? "bg-primary/15 text-primary"
+            : `${mutedTxt} ${hoverItem}`
+        }`}
+        title="Tasks, Skills & Memory"
+      >
+        <SlidersHorizontal className="size-4" />
+        {plan.length > 0 && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary" />}
+      </button>
+
+      {studioMenuOpen && (
+        <div className={`absolute right-0 top-[calc(100%+8px)] z-50 w-56 rounded-2xl border ${borderCol} ${surface} shadow-2xl p-2 space-y-1 scale-in`}>
+          {[
+            { id: "tasks", label: "Tasks", icon: ListChecks, meta: plan.length ? `${doneTaskCount}/${plan.length}` : "0" },
+            { id: "skills", label: "Skills", icon: Wand2, meta: String(skills.length) },
+            { id: "memory", label: "Memory", icon: Brain, meta: String(memories.length) },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = canvasMode === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setCanvasMode(item.id);
+                  setStudioMenuOpen(false);
+                  setSearch("");
+                  onTabChange?.(item.id);
+                  if (item.id === "skills") onRefreshSkills?.();
+                  if (item.id === "memory") onRefreshMemories?.();
+                }}
+                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium cursor-pointer ${
+                  active ? "bg-primary/14 text-primary font-semibold" : `${strongTxt} ${hoverItem}`
+                }`}
+              >
+                <span className="flex items-center gap-2.5"><Icon className="size-4" /><span>{item.label}</span></span>
+                <span className={`text-[11px] font-mono ${mutedTxt}`}>{item.meta}</span>
+              </button>
+            );
+          })}
+          {files.length > 0 && (
+            <>
+              <div className={`my-1 border-t ${borderCol}`} />
+              <a
+                href={`/api/dashboard/chat/workspace/archive?sessionId=${encodeURIComponent(sessionId || "default")}`}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => setStudioMenuOpen(false)}
+                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium ${strongTxt} ${hoverItem}`}
+              >
+                <span className="flex items-center gap-2.5"><Archive className="size-4 text-primary" /><span>Download ZIP</span></span>
+                <span className={`text-[11px] font-mono ${mutedTxt}`}>{files.length}</span>
+              </a>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   if (isMobile) {
     if (!mounted) return null;
-    const mobileHeaderTitle =
-      mobileSection === "files"
-        ? `Explorer (${files.length})`
-        : mobileSection === "terminal"
-        ? "Terminal"
-        : mobileSection === "tasks"
-        ? `Tasks (${doneTaskCount}/${plan.length})`
-        : mobileSection === "more"
-        ? mobileMoreSub === "skills"
-          ? `Skills (${skills.length})`
-          : `Memory (${memories.length})`
-        : activeItem?.name || activeItem?.title || "Editor";
-
     return createPortal(
-      <div className={`fixed inset-0 z-[70] h-dvh w-screen flex flex-col overflow-hidden ${ideBg}`}>
-        <header className={`h-13 px-3 border-b ${borderCol} ${chromeBg} flex items-center justify-between gap-2 shrink-0`}>
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            {mobileSection === "editor" && (
-              <button
-                type="button"
-                onClick={() => setMobileExplorerDrawer((v) => !v)}
-                className={`size-9 rounded-xl border ${borderCol} inline-flex items-center justify-center shrink-0 cursor-pointer ${mobileExplorerDrawer ? "bg-primary/15 text-primary border-primary/40" : strongTxt}`}
-                aria-label="Toggle file explorer"
-              >
-                <FolderTree className="size-4" />
-              </button>
-            )}
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <p className={`text-sm font-semibold truncate ${strongTxt}`}>{mobileHeaderTitle}</p>
-                {mobileSection === "editor" && activeIsDirty && <span className="size-2 rounded-full bg-amber-400 shrink-0" />}
-              </div>
-            </div>
+      <div className={`fixed inset-0 z-[70] h-dvh w-screen flex flex-col overflow-hidden ${surface}`}>
+        <header className={`h-14 px-3.5 border-b ${borderCol} ${barBg} flex items-center justify-between gap-2.5 shrink-0`}>
+          <div className={`inline-flex items-center rounded-xl p-1 ${pillTrack}`}>
+            {[
+              { id: "preview", label: "Preview", icon: Eye },
+              { id: "code", label: "Code", icon: Code2 },
+              { id: "console", label: "Console", icon: Terminal },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = canvasMode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setCanvasMode(tab.id);
+                    if (tab.id === "code") onRefreshFiles?.();
+                    if (tab.id === "console") fetchBgProcesses();
+                  }}
+                  className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    active ? pillActive : mutedTxt
+                  }`}
+                >
+                  <Icon className="size-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {mobileSection === "editor" && activeIsDirty && canEditActive && (
-              <button
-                type="button"
-                onClick={handleSaveActiveFile}
-                disabled={savingKey === activeItemKey}
-                className="inline-flex items-center gap-1 h-9 px-3 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer"
-              >
-                {savingKey === activeItemKey ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-                <span>Save</span>
-              </button>
-            )}
-
-            {mobileSection === "editor" && activeItem && canPreviewActive && !isBinaryMedia && (
-              <button
-                type="button"
-                onClick={() => setEditorMode((m) => (m === "preview" ? "code" : "preview"))}
-                className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border ${borderCol} text-xs font-semibold cursor-pointer ${editorMode === "preview" ? "bg-primary text-white border-primary" : strongTxt}`}
-              >
-                {editorMode === "preview" ? <Code2 className="size-3.5" /> : <Eye className="size-3.5" />}
-                <span>{editorMode === "preview" ? "Code" : "Preview"}</span>
-              </button>
-            )}
-
+          <div className="flex items-center gap-1 shrink-0">
+            {renderStudioPopover()}
             <button
               type="button"
               onClick={onClose}
-              className={`size-9 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} hover:text-rose-400 cursor-pointer`}
+              className={`size-8.5 rounded-xl inline-flex items-center justify-center ${mutedTxt} hover:text-rose-400 cursor-pointer`}
               aria-label="Close workspace"
             >
               <X className="size-4.5" />
@@ -2237,161 +1798,116 @@ export default function WorkspacePanel({
         </header>
 
         <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
-          {mobileSection === "files" && renderExplorerContent(true)}
-          {mobileSection === "editor" && renderEditorMain(true)}
-          {mobileSection === "terminal" && renderTerminalBody(true)}
-          {mobileSection === "tasks" && renderTasksView()}
-          {mobileSection === "more" && (
-            <div className="flex-1 flex flex-col min-h-0">
-              <div className={`px-4 pt-3 pb-2 border-b ${borderCol} flex items-center gap-2 shrink-0`}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMoreSub("skills");
-                    setSearch("");
-                    onRefreshSkills?.();
-                  }}
-                  className={`flex-1 h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                    mobileMoreSub === "skills" ? "bg-primary text-white" : `border ${borderCol} ${mutedTxt}`
-                  }`}
-                >
-                  <Wand2 className="size-3.5" /><span>Skills ({skills.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMoreSub("memory");
-                    setSearch("");
-                    onRefreshMemories?.();
-                  }}
-                  className={`flex-1 h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                    mobileMoreSub === "memory" ? "bg-primary text-white" : `border ${borderCol} ${mutedTxt}`
-                  }`}
-                >
-                  <Brain className="size-3.5" /><span>Memory ({memories.length})</span>
-                </button>
-              </div>
-              {mobileMoreSub === "skills" ? renderSkillsView() : renderMemoryView()}
-            </div>
-          )}
+          {canvasMode === "preview" && renderPreviewCanvas()}
+          {canvasMode === "code" && renderCodeCanvas()}
+          {canvasMode === "console" && renderConsoleCanvas()}
+          {canvasMode === "tasks" && renderTasksCanvas()}
+          {canvasMode === "skills" && renderSkillsCanvas()}
+          {canvasMode === "memory" && renderMemoryCanvas()}
 
-          {mobileExplorerDrawer && mobileSection === "editor" && (
-            <div className="absolute inset-0 z-30 flex bg-black/55" onClick={() => setMobileExplorerDrawer(false)}>
-              <div className={`w-[82vw] max-w-[320px] h-full flex flex-col border-r ${borderCol} shadow-2xl`} onClick={(e) => e.stopPropagation()}>
-                {renderExplorerContent(true)}
+          {mobileFilesSheet && (
+            <div className="fixed inset-0 z-[80] flex flex-col justify-end bg-black/55 fade-in" onClick={() => setMobileFilesSheet(false)}>
+              <div className={`h-[76dvh] w-full rounded-t-3xl border-t ${borderCol} ${sideBg} flex flex-col overflow-hidden shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+                <div className={`px-4 py-3 border-b ${borderCol} flex items-center justify-between shrink-0`}>
+                  <span className={`text-sm font-semibold ${strongTxt}`}>Workspace Files ({files.length})</span>
+                  <button type="button" onClick={() => setMobileFilesSheet(false)} className={`size-8 rounded-xl inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`}>
+                    <X className="size-4" />
+                  </button>
+                </div>
+                {renderFileTreePane(true)}
               </div>
             </div>
           )}
         </div>
-
-        <nav className={`grid grid-cols-5 border-t ${borderCol} ${chromeBg} shrink-0 pb-[env(safe-area-inset-bottom)]`}>
-          {[
-            { id: "files", label: "Files", icon: FolderTree, badge: files.length || null },
-            { id: "editor", label: "Editor", icon: Code2, badge: openTabs.length || null },
-            { id: "terminal", label: "Terminal", icon: Terminal, badge: runningBgCount || null },
-            { id: "tasks", label: "Tasks", icon: ListChecks, badge: plan.length ? `${doneTaskCount}/${plan.length}` : null },
-            { id: "more", label: "Skills", icon: Wand2, badge: null },
-          ].map((item) => {
-            const Icon = item.icon;
-            const active = mobileSection === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setMobileSection(item.id);
-                  setMobileExplorerDrawer(false);
-                  if (item.id === "files") onRefreshFiles?.();
-                  if (item.id === "terminal") fetchBgProcesses();
-                  if (item.id === "more") {
-                    onRefreshSkills?.();
-                    onRefreshMemories?.();
-                  }
-                }}
-                className={`relative h-14 flex flex-col items-center justify-center gap-1 cursor-pointer ${active ? "text-primary" : mutedTxt}`}
-              >
-                {active && <span className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-primary" />}
-                <div className="relative">
-                  <Icon className="size-4.5" />
-                  {item.badge && (
-                    <span className="absolute -top-1.5 -right-3 px-1 min-w-[16px] h-4 rounded-full bg-primary text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
-                      {item.badge}
-                    </span>
-                  )}
-                </div>
-                <span className="text-[10.5px] font-semibold">{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
       </div>,
       document.body
     );
   }
 
-  const desktopContent = (
-    <aside
-      style={expandedFull ? undefined : { width: `${panelWidthPct}%` }}
-      className={
-        expandedFull
-          ? `fixed inset-3 z-[65] rounded-2xl border ${borderCol} shadow-2xl flex flex-col overflow-hidden ${ideBg} scale-in`
-          : `relative h-full flex flex-col border-l ${borderCol} min-w-[400px] shrink-0 overflow-hidden ${ideBg}`
-      }
-    >
-      {!expandedFull && (
-        <div
-          onMouseDown={(e) => {
-            e.preventDefault();
-            setResizing(true);
-          }}
-          title="Drag to resize Workspace"
-          className="absolute inset-y-0 -left-1 w-2.5 z-20 cursor-col-resize hover:bg-primary/35 transition-colors"
-        />
-      )}
-
-      <div className={`h-11 px-3 border-b ${borderCol} ${chromeBg} flex items-center justify-between gap-2 shrink-0 select-none`}>
-        <div className="flex items-center gap-2 min-w-0">
-          {activityView === "explorer" && (
-            <button
-              type="button"
-              onClick={() => setExplorerOpen((v) => !v)}
-              className={`size-7.5 rounded-lg inline-flex items-center justify-center cursor-pointer ${explorerOpen ? "bg-primary/15 text-primary" : `${mutedTxt} ${hoverRow}`}`}
-              title="Toggle File Explorer"
-            >
-              <PanelLeft className="size-4" />
-            </button>
-          )}
-          <div className="flex items-center gap-2 min-w-0">
-            <span className={`text-xs font-semibold tracking-tight truncate ${strongTxt}`}>Workspace IDE</span>
-            <span className={`text-[10.5px] font-mono px-1.5 py-0.5 rounded-md border ${borderCol} ${mutedTxt}`}>
-              {files.length} files
-            </span>
-          </div>
+  const desktopCard = (
+    <div className={`h-full w-full flex flex-col rounded-2xl border ${borderCol} ${surface} shadow-xl overflow-hidden`}>
+      <header className={`h-12 px-3.5 border-b ${borderCol} ${barBg} flex items-center justify-between gap-3 shrink-0 select-none`}>
+        <div className={`inline-flex items-center rounded-xl p-1 shrink-0 ${pillTrack}`}>
+          {[
+            { id: "preview", label: "Preview", icon: Eye },
+            { id: "code", label: "Code", icon: Code2 },
+            { id: "console", label: "Console", icon: Terminal },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = canvasMode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setCanvasMode(tab.id);
+                  if (tab.id === "code") onRefreshFiles?.();
+                  if (tab.id === "console") fetchBgProcesses();
+                }}
+                className={`inline-flex items-center gap-1.5 h-7.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  active ? pillActive : `${mutedTxt} hover:text-text-main`
+                }`}
+              >
+                <Icon className="size-3.5" />
+                <span>{tab.label}</span>
+                {tab.id === "console" && runningBgCount > 0 && <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setTerminalOpen((v) => !v);
-              fetchBgProcesses();
-            }}
-            className={`inline-flex items-center gap-1.5 h-7.5 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
-              terminalOpen ? "bg-primary/15 text-primary" : `${mutedTxt} ${hoverRow}`
-            }`}
-            title="Toggle Integrated Terminal"
-          >
-            <TerminalSquare className="size-3.5" />
-            <span>Terminal</span>
-            {runningBgCount > 0 && <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />}
-          </button>
+        {canvasMode === "preview" && activePrevItem ? (
+          <div className="flex items-center gap-2 min-w-0 flex-1 justify-center max-w-md">
+            <div className={`hidden xl:inline-flex items-center rounded-xl p-0.5 shrink-0 ${pillTrack}`}>
+              {[
+                { id: "desktop", icon: Monitor, label: "Desktop" },
+                { id: "tablet", icon: Tablet, label: "Tablet" },
+                { id: "mobile", icon: Smartphone, label: "Mobile" },
+              ].map((vp) => {
+                const VpIcon = vp.icon;
+                return (
+                  <button
+                    key={vp.id}
+                    type="button"
+                    onClick={() => setViewport(vp.id)}
+                    className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer transition-all ${viewport === vp.id ? pillActive : mutedTxt}`}
+                    title={`${vp.label} viewport`}
+                  >
+                    <VpIcon className="size-3.5" />
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className={`flex items-center gap-2 h-8 px-3 rounded-xl border ${borderCol} ${surface} min-w-0 flex-1`}>
+              <span className={`text-xs font-mono truncate flex-1 ${mutedTxt}`}>/{activePrevItem.path || activePrevItem.name}</span>
+              <button type="button" onClick={() => setPreviewNonce((n) => n + 1)} className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`} title="Reload">
+                <RotateCw className="size-3" />
+              </button>
+              {activePrevItem.url && (
+                <a href={activePrevItem.url} target="_blank" rel="noreferrer" className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary`} title="Open in new tab">
+                  <ExternalLink className="size-3" />
+                </a>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 min-w-0 flex items-center justify-center">
+            {["tasks", "skills", "memory"].includes(canvasMode) && (
+              <span className={`text-xs font-semibold capitalize ${strongTxt}`}>{canvasMode}</span>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center gap-1 shrink-0">
+          {renderStudioPopover()}
           <button
             type="button"
             onClick={() => setExpandedFull((v) => !v)}
-            className={`size-7.5 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverRow}`}
+            className={`size-8.5 rounded-xl inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`}
             title={expandedFull ? "Dock side-by-side" : "Expand fullscreen"}
           >
-            {expandedFull ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+            {expandedFull ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
           </button>
           <button
             type="button"
@@ -2399,124 +1915,48 @@ export default function WorkspacePanel({
               setExpandedFull(false);
               onClose?.();
             }}
-            className={`size-7.5 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} hover:text-rose-400`}
+            className={`size-8.5 rounded-xl inline-flex items-center justify-center cursor-pointer ${mutedTxt} hover:text-rose-400`}
             title="Close Workspace"
           >
             <X className="size-4" />
           </button>
         </div>
+      </header>
+
+      <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        {canvasMode === "preview" && renderPreviewCanvas()}
+        {canvasMode === "code" && renderCodeCanvas()}
+        {canvasMode === "console" && renderConsoleCanvas()}
+        {canvasMode === "tasks" && renderTasksCanvas()}
+        {canvasMode === "skills" && renderSkillsCanvas()}
+        {canvasMode === "memory" && renderMemoryCanvas()}
       </div>
-
-      <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
-        <div className={`w-12 py-2.5 border-r ${borderCol} ${chromeBg} flex flex-col items-center gap-2 shrink-0`}>
-          {[
-            { id: "explorer", label: "Explorer & Editor", icon: FolderTree, badge: null },
-            { id: "tasks", label: "Agent Tasks", icon: ListChecks, badge: plan.length ? `${doneTaskCount}/${plan.length}` : null },
-            { id: "skills", label: "Skills", icon: Wand2, badge: null },
-            { id: "memory", label: "Memory", icon: Brain, badge: memories.length || null },
-          ].map((act) => {
-            const Icon = act.icon;
-            const isAct = activityView === act.id;
-            return (
-              <button
-                key={act.id}
-                type="button"
-                onClick={() => {
-                  if (act.id === "explorer" && activityView === "explorer") {
-                    setExplorerOpen((v) => !v);
-                  } else {
-                    setActivityView(act.id);
-                    setSearch("");
-                    if (act.id === "explorer") onRefreshFiles?.();
-                    if (act.id === "skills") onRefreshSkills?.();
-                    if (act.id === "memory") onRefreshMemories?.();
-                  }
-                }}
-                className={`relative size-9 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer ${
-                  isAct ? "bg-primary/18 text-primary" : `${mutedTxt} ${hoverRow}`
-                }`}
-                title={act.label}
-              >
-                {isAct && <span className="absolute -left-1.5 inset-y-2 w-0.5 rounded-full bg-primary" />}
-                <Icon className="size-4.5" />
-                {act.badge && (
-                  <span className="absolute -top-1 -right-1 px-1 min-w-[16px] h-4 rounded-full bg-primary text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
-                    {act.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {activityView === "explorer" ? (
-          <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
-            {explorerOpen && (
-              <div className={`w-56 xl:w-60 border-r ${borderCol} flex flex-col min-h-0 shrink-0`}>
-                {renderExplorerContent(false)}
-              </div>
-            )}
-            <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
-              {renderEditorMain(false)}
-              {terminalOpen && (
-                <div className={`border-t ${borderCol} shrink-0`}>
-                  {renderTerminalBody(false)}
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
-            {activityView === "tasks" && renderTasksView()}
-            {activityView === "skills" && renderSkillsView()}
-            {activityView === "memory" && renderMemoryView()}
-            {terminalOpen && (
-              <div className={`border-t ${borderCol} shrink-0`}>
-                {renderTerminalBody(false)}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      <footer className={`h-7 px-3 border-t ${borderCol} ${chromeBg} flex items-center justify-between gap-3 text-[11px] font-mono shrink-0 select-none ${mutedTxt}`}>
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              setTerminalOpen((v) => !v);
-              fetchBgProcesses();
-            }}
-            className="inline-flex items-center gap-1.5 hover:text-primary cursor-pointer"
-          >
-            <Terminal className="size-3" />
-            <span>{runningBgCount > 0 ? `${runningBgCount} bg running` : "Shell"}</span>
-          </button>
-          <span className="truncate">{files.length} files · {formatBytes(totalSize)}</span>
-        </div>
-
-        <div className="flex items-center gap-3 shrink-0">
-          {activeItem && !isBinaryMedia && (
-            <>
-              <span>Ln {cursorPos.line}, Col {cursorPos.col}</span>
-              <span>{activeLineCount} lines</span>
-              <span className="uppercase">{getMonacoLanguage(activeExt)}</span>
-              <span>UTF-8</span>
-            </>
-          )}
-        </div>
-      </footer>
-    </aside>
+    </div>
   );
 
   if (expandedFull && mounted) {
     return createPortal(
-      <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs">
-        {desktopContent}
+      <div className="fixed inset-0 z-[65] p-3 sm:p-4 bg-black/55 backdrop-blur-xs fade-in">
+        {desktopCard}
       </div>,
       document.body
     );
   }
 
-  return desktopContent;
+  return (
+    <aside
+      style={{ width: `${panelWidthPct}%` }}
+      className="relative h-full min-w-[420px] shrink-0 p-2.5 pl-1.5 flex flex-col overflow-hidden"
+    >
+      <div
+        onMouseDown={(e) => {
+          e.preventDefault();
+          setResizing(true);
+        }}
+        title="Drag to resize Workspace"
+        className="absolute inset-y-4 left-0 w-2 z-20 cursor-col-resize rounded-full hover:bg-primary/40 transition-colors"
+      />
+      {desktopCard}
+    </aside>
+  );
 }
