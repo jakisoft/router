@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { execFileSync } from "node:child_process";
 
 const WORKSPACE_ROOT = process.env.AGENT_WORKSPACE_DIR || "/var/lib/9router/agent-workspace";
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const MAX_FILES_PER_SESSION = 300;
+const MAX_FILES_PER_SESSION = 400;
 const MAX_ZIP_TOTAL_BYTES = 80 * 1024 * 1024;
 
 const BLOCKED_EXTERNAL_PATH_PATTERNS = [
@@ -42,6 +43,9 @@ const MIME_BY_EXT = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   zip: "application/zip",
+  gz: "application/gzip",
+  tgz: "application/gzip",
+  tar: "application/x-tar",
   md: "text/markdown; charset=utf-8",
   markdown: "text/markdown; charset=utf-8",
   txt: "text/plain; charset=utf-8",
@@ -51,6 +55,7 @@ const MIME_BY_EXT = {
   html: "text/html; charset=utf-8",
   htm: "text/html; charset=utf-8",
   css: "text/css; charset=utf-8",
+  scss: "text/css; charset=utf-8",
   js: "text/javascript; charset=utf-8",
   mjs: "text/javascript; charset=utf-8",
   cjs: "text/javascript; charset=utf-8",
@@ -69,7 +74,7 @@ const MIME_BY_EXT = {
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "avif", "svg"]);
 const AUDIO_EXTS = new Set(["mp3", "wav", "ogg", "m4a", "aac", "flac", "opus"]);
 const VIDEO_EXTS = new Set(["mp4", "webm", "mov", "mkv"]);
-const TEXT_EXTS = new Set(["md", "markdown", "txt", "csv", "tsv", "json", "html", "htm", "css", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "go", "rs", "java", "c", "cpp", "h", "sh", "sql", "yaml", "yml", "xml", "log", "ini", "toml", "env", "svg"]);
+const TEXT_EXTS = new Set(["md", "markdown", "txt", "csv", "tsv", "json", "html", "htm", "css", "scss", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "go", "rs", "java", "c", "cpp", "h", "sh", "bash", "zsh", "sql", "yaml", "yml", "xml", "log", "ini", "toml", "env", "svg", "mermaid", "mmd"]);
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -97,7 +102,7 @@ export function sanitizeSessionId(sessionId) {
 }
 
 export function sanitizeRelativePath(inputPath) {
-  const raw = String(inputPath || "").replace(/\\/g, "/").trim().replace(/^\/+/, "");
+  const raw = String(inputPath || "").replace(/\\/g, "/").trim().replace(/^\/+/, "").replace(/\/+$/, "");
   if (!raw || raw.includes("..") || raw.includes("\0")) {
     throw new Error("Invalid file path");
   }
@@ -152,24 +157,26 @@ export function buildFileUrl(sessionId, relPath, download = false) {
   return `/api/dashboard/chat/workspace/file?sessionId=${encodeURIComponent(safeId)}&path=${encodeURIComponent(safeRel)}${download ? "&download=1" : ""}`;
 }
 
-export function listWorkspaceFiles(sessionId) {
+export function listWorkspaceEntries(sessionId) {
   const { safeId, dir } = getSessionDir(sessionId);
-  const results = [];
+  const files = [];
+  const folders = [];
 
   function walk(currentDir, prefix = "") {
     if (!fs.existsSync(currentDir)) return;
     const entries = fs.readdirSync(currentDir, { withFileTypes: true });
     for (const entry of entries) {
       if (entry.name === "node_modules" || entry.name === ".git" || entry.name === ".pylibs") continue;
-      if (results.length >= MAX_FILES_PER_SESSION) return;
+      if (files.length >= MAX_FILES_PER_SESSION) return;
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       const full = path.join(currentDir, entry.name);
       if (entry.isDirectory()) {
+        folders.push(rel);
         walk(full, rel);
       } else if (entry.isFile()) {
         const stat = fs.statSync(full);
         const ext = getExtension(entry.name);
-        results.push({
+        files.push({
           name: entry.name,
           path: rel,
           ext,
@@ -185,14 +192,31 @@ export function listWorkspaceFiles(sessionId) {
   }
 
   walk(dir);
-  results.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-  return results;
+  files.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  folders.sort((a, b) => a.localeCompare(b));
+  return { files, folders };
+}
+
+export function listWorkspaceFiles(sessionId) {
+  return listWorkspaceEntries(sessionId).files;
+}
+
+export function createWorkspaceFolder(sessionId, relPath) {
+  const { safeRel, fullPath } = resolveWorkspaceFile(sessionId, relPath);
+  if (fs.existsSync(fullPath) && !fs.statSync(fullPath).isDirectory()) {
+    throw new Error(`A file already exists at ${safeRel}`);
+  }
+  fs.mkdirSync(fullPath, { recursive: true });
+  return { folder: safeRel };
 }
 
 export function writeWorkspaceFile(sessionId, relPath, dataBufferOrString) {
   const existing = listWorkspaceFiles(sessionId);
   const { safeId, safeRel, fullPath } = resolveWorkspaceFile(sessionId, relPath);
   const existsAlready = fs.existsSync(fullPath);
+  if (existsAlready && fs.statSync(fullPath).isDirectory()) {
+    throw new Error(`Target is a folder: ${safeRel}`);
+  }
   if (!existsAlready && existing.length >= MAX_FILES_PER_SESSION) {
     throw new Error(`Workspace file limit reached (${MAX_FILES_PER_SESSION})`);
   }
@@ -268,19 +292,57 @@ export function readWorkspaceFile(sessionId, relPath) {
   };
 }
 
-export function deleteWorkspaceFile(sessionId, relPath) {
-  const { safeRel, fullPath } = resolveWorkspaceFile(sessionId, relPath);
-  if (!fs.existsSync(fullPath)) {
-    throw new Error(`File not found: ${safeRel}`);
+export function copyOrMoveWorkspacePath(sessionId, fromRelPath, toRelPath, copy = false) {
+  const src = resolveWorkspaceFile(sessionId, fromRelPath);
+  const dst = resolveWorkspaceFile(sessionId, toRelPath);
+  if (!fs.existsSync(src.fullPath)) {
+    throw new Error(`Source not found: ${src.safeRel}`);
   }
-  fs.unlinkSync(fullPath);
-  return { deleted: safeRel };
+  if (src.fullPath === dst.fullPath) {
+    return { type: fs.statSync(src.fullPath).isDirectory() ? "folder" : "file", from: src.safeRel, to: dst.safeRel };
+  }
+  const srcStat = fs.statSync(src.fullPath);
+  if (srcStat.isDirectory() && dst.fullPath.startsWith(`${src.fullPath}${path.sep}`)) {
+    throw new Error("Cannot move or copy a folder inside itself");
+  }
+  fs.mkdirSync(path.dirname(dst.fullPath), { recursive: true });
+  if (srcStat.isDirectory()) {
+    if (copy) {
+      fs.cpSync(src.fullPath, dst.fullPath, { recursive: true, force: true });
+    } else {
+      fs.renameSync(src.fullPath, dst.fullPath);
+    }
+    return { type: "folder", from: src.safeRel, to: dst.safeRel, copied: Boolean(copy) };
+  }
+  const buf = fs.readFileSync(src.fullPath);
+  const saved = writeWorkspaceFile(sessionId, dst.safeRel, buf);
+  if (!copy && src.fullPath !== dst.fullPath) {
+    fs.unlinkSync(src.fullPath);
+  }
+  return { type: "file", from: src.safeRel, to: dst.safeRel, copied: Boolean(copy), file: saved };
+}
+
+export function deleteWorkspaceFile(sessionId, relPath) {
+  const { safeRel, fullPath, dir } = resolveWorkspaceFile(sessionId, relPath);
+  if (fullPath === dir) {
+    throw new Error("Cannot delete workspace root");
+  }
+  if (!fs.existsSync(fullPath)) {
+    throw new Error(`Path not found: ${safeRel}`);
+  }
+  const isDir = fs.statSync(fullPath).isDirectory();
+  fs.rmSync(fullPath, { recursive: true, force: true });
+  return { deleted: safeRel, type: isDir ? "folder" : "file" };
 }
 
 export function buildWorkspaceZipBuffer(sessionId, filterPaths = null) {
   const files = listWorkspaceFiles(sessionId);
-  const allowed = Array.isArray(filterPaths) && filterPaths.length > 0 ? new Set(filterPaths) : null;
-  const selected = allowed ? files.filter((f) => allowed.has(f.path)) : files;
+  const cleanFilters = Array.isArray(filterPaths) && filterPaths.length > 0
+    ? filterPaths.map((p) => String(p || "").replace(/^\/+|\/+$/g, "")).filter(Boolean)
+    : null;
+  const selected = cleanFilters
+    ? files.filter((f) => cleanFilters.some((fp) => f.path === fp || f.path.startsWith(`${fp}/`)))
+    : files;
 
   const localParts = [];
   const centralParts = [];
@@ -344,24 +406,132 @@ export function buildWorkspaceZipBuffer(sessionId, filterPaths = null) {
     centralHeader.writeUInt16LE(0, 32);
     centralHeader.writeUInt16LE(0, 34);
     centralHeader.writeUInt16LE(0, 36);
-    centralHeader.writeUInt32LE(0, 38);
+    centralHeader.writeUInt16LE(0, 38);
     centralHeader.writeUInt32LE(offset, 42);
 
     centralParts.push(centralHeader, nameBuf);
     offset += localHeader.length + nameBuf.length + compBuf.length;
-    count++;
+    count += 1;
   }
 
-  const centralSize = centralParts.reduce((s, b) => s + b.length, 0);
+  const centralBuf = Buffer.concat(centralParts);
   const eocd = Buffer.alloc(22);
   eocd.writeUInt32LE(0x06054b50, 0);
   eocd.writeUInt16LE(0, 4);
   eocd.writeUInt16LE(0, 6);
   eocd.writeUInt16LE(count, 8);
   eocd.writeUInt16LE(count, 10);
-  eocd.writeUInt32LE(centralSize, 12);
+  eocd.writeUInt32LE(centralBuf.length, 12);
   eocd.writeUInt32LE(offset, 16);
   eocd.writeUInt16LE(0, 20);
 
-  return { buffer: Buffer.concat([...localParts, ...centralParts, eocd]), count };
+  return {
+    buffer: Buffer.concat([...localParts, centralBuf, eocd]),
+    count,
+  };
+}
+
+function extractZipBufferToWorkspace(sessionId, zipBuf, targetPrefix = "") {
+  let eocdPos = -1;
+  const minPos = Math.max(0, zipBuf.length - 65558);
+  for (let i = zipBuf.length - 22; i >= minPos; i--) {
+    if (zipBuf.readUInt32LE(i) === 0x06054b50) {
+      eocdPos = i;
+      break;
+    }
+  }
+  if (eocdPos === -1) {
+    throw new Error("Invalid or corrupt ZIP archive");
+  }
+
+  const totalEntries = zipBuf.readUInt16LE(eocdPos + 10);
+  const cdOffset = zipBuf.readUInt32LE(eocdPos + 16);
+  let ptr = cdOffset;
+  const extractedFiles = [];
+  const extractedFolders = [];
+  let totalBytes = 0;
+
+  for (let idx = 0; idx < totalEntries && ptr + 46 <= zipBuf.length; idx++) {
+    if (zipBuf.readUInt32LE(ptr) !== 0x02014b50) break;
+    const method = zipBuf.readUInt16LE(ptr + 10);
+    const compSize = zipBuf.readUInt32LE(ptr + 20);
+    const uncompSize = zipBuf.readUInt32LE(ptr + 24);
+    const nameLen = zipBuf.readUInt16LE(ptr + 28);
+    const extraLen = zipBuf.readUInt16LE(ptr + 30);
+    const commentLen = zipBuf.readUInt16LE(ptr + 32);
+    const localOffset = zipBuf.readUInt32LE(ptr + 42);
+    const rawName = zipBuf.subarray(ptr + 46, ptr + 46 + nameLen).toString("utf8");
+    ptr += 46 + nameLen + extraLen + commentLen;
+
+    if (!rawName || rawName.startsWith("__MACOSX/") || rawName.includes("..")) continue;
+    const isDirEntry = rawName.endsWith("/");
+    const cleanEntry = rawName.replace(/^\/+|\/+$/g, "");
+    if (!cleanEntry) continue;
+    const destRel = targetPrefix ? `${targetPrefix}/${cleanEntry}` : cleanEntry;
+
+    if (isDirEntry) {
+      try {
+        createWorkspaceFolder(sessionId, destRel);
+        extractedFolders.push(destRel);
+      } catch {}
+      continue;
+    }
+
+    if (totalBytes + uncompSize > MAX_ZIP_TOTAL_BYTES) break;
+    if (localOffset + 30 > zipBuf.length || zipBuf.readUInt32LE(localOffset) !== 0x04034b50) continue;
+    const lNameLen = zipBuf.readUInt16LE(localOffset + 26);
+    const lExtraLen = zipBuf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    const compData = zipBuf.subarray(dataStart, dataStart + compSize);
+
+    let outBuf;
+    if (method === 0) {
+      outBuf = compData;
+    } else if (method === 8) {
+      outBuf = zlib.inflateRawSync(compData);
+    } else {
+      continue;
+    }
+
+    totalBytes += outBuf.length;
+    const saved = writeWorkspaceFile(sessionId, destRel, outBuf);
+    extractedFiles.push(saved.path);
+  }
+
+  return { extractedFiles, extractedFolders, count: extractedFiles.length };
+}
+
+export function unarchiveWorkspaceFile(sessionId, archiveRelPath, targetDir = "") {
+  const entry = readWorkspaceFile(sessionId, archiveRelPath);
+  const lower = entry.name.toLowerCase();
+  const cleanTarget = targetDir ? sanitizeRelativePath(targetDir) : "";
+
+  if (lower.endsWith(".zip")) {
+    return extractZipBufferToWorkspace(sessionId, entry.buffer, cleanTarget);
+  }
+
+  if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz") || lower.endsWith(".tar")) {
+    const { fullPath: archiveFull, dir: wsDir } = resolveWorkspaceFile(sessionId, entry.path);
+    const destFull = cleanTarget ? resolveWorkspaceFile(sessionId, cleanTarget).fullPath : wsDir;
+    fs.mkdirSync(destFull, { recursive: true });
+    const listFlag = lower.endsWith(".tar") ? "-tf" : "-tzf";
+    const listing = execFileSync("tar", [listFlag, archiveFull], { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
+    const members = listing.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    for (const m of members) {
+      if (m.startsWith("/") || m.includes("..")) {
+        throw new Error(`Unsafe archive entry blocked: ${m}`);
+      }
+    }
+    const extractFlag = lower.endsWith(".tar") ? "-xf" : "-xzf";
+    execFileSync("tar", [extractFlag, archiveFull, "-C", destFull, "--no-same-owner", "--no-same-permissions"], {
+      timeout: 20000,
+    });
+    return {
+      extractedFiles: members.filter((m) => !m.endsWith("/")).map((m) => (cleanTarget ? `${cleanTarget}/${m}` : m)),
+      extractedFolders: members.filter((m) => m.endsWith("/")).map((m) => (cleanTarget ? `${cleanTarget}/${m.replace(/\/+$/, "")}` : m.replace(/\/+$/, ""))),
+      count: members.filter((m) => !m.endsWith("/")).length,
+    };
+  }
+
+  throw new Error("Unsupported archive format (use .zip, .tar.gz, .tgz, or .tar)");
 }

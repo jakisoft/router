@@ -184,8 +184,8 @@ export default function CodeEditorSurface({
   };
 
   if (isMobile || monacoFailed) {
-    const surfaceBg = isDark ? "bg-[#0d0d10] text-[#e4e4e7]" : "bg-[#ffffff] text-[#1f2328]";
-    const gutterBg = isDark ? "bg-[#0a0a0d] text-[#5c5f6a] border-[#1f1f26]" : "bg-[#f6f8fa] text-[#8c959f] border-[#e5e7eb]";
+    const surfaceBg = isDark ? "bg-[#0d0f15]/92 text-[#e4e4e7]" : "bg-white/92 text-[#1f2328]";
+    const gutterBg = isDark ? "bg-[#0a0c12]/90 text-[#666b7a] border-white/[0.08]" : "bg-slate-50/90 text-[#8c959f] border-slate-900/[0.08]";
     const wrapClass = wordWrap ? "whitespace-pre-wrap break-words" : "whitespace-pre";
 
     return (

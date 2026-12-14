@@ -33,6 +33,8 @@ import {
   Cpu,
   Archive,
   ArrowLeftRight,
+  FolderPlus,
+  FolderInput,
 } from "lucide-react";
 
 export const AGENT_TOOLS_CATALOG = [
@@ -395,17 +397,39 @@ export const AGENT_TOOLS_CATALOG = [
     },
   },
   {
+    id: "create_folder",
+    label: "Create Folder",
+    desc: "Create single or nested folders",
+    icon: FolderPlus,
+    chatSafe: true,
+    category: "files",
+    definition: {
+      type: "function",
+      function: {
+        name: "create_folder",
+        description: "Create one or multiple folders (including nested paths like src/components/ui) inside the session workspace.",
+        parameters: {
+          type: "object",
+          properties: {
+            path: { type: "string", description: "Single folder path or comma-separated paths" },
+            paths: { type: "array", items: { type: "string" }, description: "Array of folder paths to create" },
+          },
+        },
+      },
+    },
+  },
+  {
     id: "move_file",
-    label: "Move / Copy File",
-    desc: "Rename, move or copy file",
+    label: "Move / Copy",
+    desc: "Rename, move or copy files & folders",
     icon: ArrowLeftRight,
-    chatSafe: false,
+    chatSafe: true,
     category: "files",
     definition: {
       type: "function",
       function: {
         name: "move_file",
-        description: "Rename, move, or copy a file inside the session workspace.",
+        description: "Rename, move, or copy a file or folder inside the session workspace.",
         parameters: {
           type: "object",
           properties: {
@@ -420,16 +444,16 @@ export const AGENT_TOOLS_CATALOG = [
   },
   {
     id: "archive_files",
-    label: "Create ZIP",
-    desc: "Bundle workspace files into .zip",
+    label: "Archive ZIP",
+    desc: "Pack files or folders into .zip",
     icon: Archive,
-    chatSafe: false,
+    chatSafe: true,
     category: "files",
     definition: {
       type: "function",
       function: {
         name: "archive_files",
-        description: "Pack selected or all workspace files into a single downloadable .zip archive and deliver it in chat.",
+        description: "Pack selected files, folders, or all workspace files into a .zip archive in workspace.",
         parameters: {
           type: "object",
           properties: {
@@ -442,18 +466,40 @@ export const AGENT_TOOLS_CATALOG = [
     },
   },
   {
+    id: "unarchive_file",
+    label: "Unarchive",
+    desc: "Extract .zip / .tar.gz into workspace",
+    icon: FolderInput,
+    chatSafe: true,
+    category: "files",
+    definition: {
+      type: "function",
+      function: {
+        name: "unarchive_file",
+        description: "Extract a .zip, .tar.gz, .tgz, or .tar archive inside the session workspace.",
+        parameters: {
+          type: "object",
+          properties: {
+            path: { type: "string", description: "Archive file path in workspace" },
+            targetDir: { type: "string", description: "Optional subfolder to extract into" },
+          },
+          required: ["path"],
+        },
+      },
+    },
+  },
+  {
     id: "delete_file",
-    label: "Delete File",
-    desc: "Remove workspace file",
+    label: "Delete File / Folder",
+    desc: "Delete workspace file or folder",
     icon: Trash2,
-    chatSafe: false,
-    requiresApproval: true,
+    chatSafe: true,
     category: "files",
     definition: {
       type: "function",
       function: {
         name: "delete_file",
-        description: "Delete a file from the workspace.",
+        description: "Delete a file or folder (recursively) inside the session workspace.",
         parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
       },
     },
@@ -860,9 +906,11 @@ export function formatNaturalToolStep(step) {
   }
   if (name === "read_file") return running ? `Reading ${args.path || "file"}` : `Read ${args.path || "file"}`;
   if (name === "write_file") return running ? `Writing ${args.path || "file"}` : `Wrote ${args.path || "file"}`;
+  if (name === "create_folder") return running ? `Creating folder ${args.path || ""}` : `Created folder ${args.path || (Array.isArray(args.paths) ? args.paths.join(", ") : "")}`;
   if (name === "patch_file") return running ? `Editing ${args.path || "file"}` : `Edited ${args.path || "file"}`;
-  if (name === "move_file") return running ? `Moving ${args.from || "file"}` : `Moved ${args.from || "file"} to ${args.to || ""}`;
-  if (name === "delete_file") return running ? `Deleting ${args.path || "file"}` : `Deleted ${args.path || "file"}`;
+  if (name === "move_file") return running ? `${args.copy ? "Copying" : "Moving"} ${args.from || "item"}` : `${args.copy ? "Copied" : "Moved"} ${args.from || "item"} to ${args.to || ""}`;
+  if (name === "delete_file") return running ? `Deleting ${args.path || "item"}` : `Deleted ${args.path || "item"}`;
+  if (name === "unarchive_file") return running ? `Extracting ${args.path || "archive"}` : `Extracted ${args.path || "archive"}`;
   if (name === "list_files") return running ? "Listing workspace files" : (args.pattern ? `Listed files matching "${args.pattern}"` : "Listed workspace files");
   if (name === "grep_search") return running ? `Searching files for "${String(args.query || "").slice(0, 36)}"` : `Searched files for "${String(args.query || "").slice(0, 36)}"`;
   if (name === "send_file") return running ? `Sending ${args.path || "file"}` : `Sent ${args.path || "file"}`;

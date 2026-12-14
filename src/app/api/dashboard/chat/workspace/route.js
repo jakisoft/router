@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { assertDashboardAdmin } from "@/lib/dashboardAuthCheck";
 import {
-  listWorkspaceFiles,
-  readWorkspaceFile,
+  listWorkspaceEntries,
+  createWorkspaceFolder,
   writeWorkspaceFile,
+  copyOrMoveWorkspacePath,
   deleteWorkspaceFile,
+  buildWorkspaceZipBuffer,
+  unarchiveWorkspaceFile,
   sanitizeSessionId,
 } from "@/lib/agentWorkspace";
 
@@ -14,8 +17,8 @@ export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const sessionId = sanitizeSessionId(searchParams.get("sessionId"));
-    const files = listWorkspaceFiles(sessionId);
-    return NextResponse.json({ sessionId, files });
+    const { files, folders } = listWorkspaceEntries(sessionId);
+    return NextResponse.json({ sessionId, files, folders });
   } catch (error) {
     return NextResponse.json({ error: error?.message || "Failed to list files" }, { status: 400 });
   }
@@ -31,17 +34,58 @@ export async function POST(request) {
       const sessionId = sanitizeSessionId(formData.get("sessionId"));
       const file = formData.get("file");
       const customPath = formData.get("path");
+      const folderPrefix = String(formData.get("folder") || "").trim().replace(/^\/+|\/+$/g, "");
       if (!file || typeof file === "string") {
         return NextResponse.json({ error: "Missing file" }, { status: 400 });
       }
       const buffer = Buffer.from(await file.arrayBuffer());
-      const targetPath = String(customPath || file.name || "upload.txt");
+      const baseName = String(customPath || file.name || "upload.txt").replace(/^\/+/, "");
+      const targetPath = folderPrefix && !baseName.startsWith(`${folderPrefix}/`) ? `${folderPrefix}/${baseName}` : baseName;
       const saved = writeWorkspaceFile(sessionId, targetPath, buffer);
       return NextResponse.json({ ok: true, file: saved });
     }
 
     const body = await request.json();
     const sessionId = sanitizeSessionId(body?.sessionId);
+    const action = String(body?.action || "write").trim().toLowerCase();
+
+    if (action === "mkdir") {
+      const rawPaths = Array.isArray(body?.paths)
+        ? body.paths
+        : String(body?.path || "").split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+      if (rawPaths.length === 0) {
+        return NextResponse.json({ error: "Missing folder path" }, { status: 400 });
+      }
+      const created = [];
+      for (const p of rawPaths) {
+        const res = createWorkspaceFolder(sessionId, p);
+        created.push(res.folder);
+      }
+      return NextResponse.json({ ok: true, folders: created });
+    }
+
+    if (action === "archive") {
+      const paths = Array.isArray(body?.paths) ? body.paths : body?.path ? [String(body.path)] : null;
+      const rawName = String(body?.filename || `archive_${Date.now()}.zip`).trim();
+      const zipName = rawName.toLowerCase().endsWith(".zip") ? rawName : `${rawName}.zip`;
+      const { buffer, count } = buildWorkspaceZipBuffer(sessionId, paths);
+      if (count === 0) {
+        return NextResponse.json({ error: "No matching files to archive" }, { status: 400 });
+      }
+      const saved = writeWorkspaceFile(sessionId, zipName, buffer);
+      return NextResponse.json({ ok: true, file: saved, count });
+    }
+
+    if (action === "unarchive") {
+      const archivePath = String(body?.path || "").trim();
+      const targetDir = String(body?.targetDir || "").trim();
+      if (!archivePath) {
+        return NextResponse.json({ error: "Missing archive path" }, { status: 400 });
+      }
+      const res = unarchiveWorkspaceFile(sessionId, archivePath, targetDir);
+      return NextResponse.json({ ok: true, ...res });
+    }
+
     const filePath = String(body?.path || "").trim();
     const content = body?.content ?? "";
     if (!filePath) {
@@ -50,7 +94,7 @@ export async function POST(request) {
     const saved = writeWorkspaceFile(sessionId, filePath, String(content));
     return NextResponse.json({ ok: true, file: saved });
   } catch (error) {
-    return NextResponse.json({ error: error?.message || "Failed to write file" }, { status: 400 });
+    return NextResponse.json({ error: error?.message || "Workspace operation failed" }, { status: 400 });
   }
 }
 
@@ -66,14 +110,10 @@ export async function PATCH(request) {
     if (!fromPath || !toPath) {
       return NextResponse.json({ error: "Missing from or to path" }, { status: 400 });
     }
-    const entry = readWorkspaceFile(sessionId, fromPath);
-    const saved = writeWorkspaceFile(sessionId, toPath, entry.buffer);
-    if (!copy && entry.path !== saved.path) {
-      deleteWorkspaceFile(sessionId, entry.path);
-    }
-    return NextResponse.json({ ok: true, file: saved });
+    const result = copyOrMoveWorkspacePath(sessionId, fromPath, toPath, copy);
+    return NextResponse.json({ ok: true, ...result });
   } catch (error) {
-    return NextResponse.json({ error: error?.message || "Failed to rename file" }, { status: 400 });
+    return NextResponse.json({ error: error?.message || "Failed to update path" }, { status: 400 });
   }
 }
 
@@ -95,13 +135,13 @@ export async function DELETE(request) {
       }
       return NextResponse.json({ ok: true, deleted });
     }
-    const filePath = searchParams.get("path") || "";
-    if (!filePath) {
+    const targetPath = searchParams.get("path") || "";
+    if (!targetPath) {
       return NextResponse.json({ error: "Missing path parameter" }, { status: 400 });
     }
-    const result = deleteWorkspaceFile(sessionId, filePath);
+    const result = deleteWorkspaceFile(sessionId, targetPath);
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
-    return NextResponse.json({ error: error?.message || "Failed to delete file" }, { status: 400 });
+    return NextResponse.json({ error: error?.message || "Failed to delete path" }, { status: 400 });
   }
 }

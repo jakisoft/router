@@ -53,6 +53,9 @@ import {
   Smartphone,
   SlidersHorizontal,
   Globe,
+  FolderPlus,
+  FolderInput,
+  CheckSquare,
 } from "lucide-react";
 import { useTheme } from "@/shared/hooks/useTheme";
 import MarkdownContent from "./MarkdownContent";
@@ -107,28 +110,49 @@ function parseCsvRows(text) {
   return lines.slice(0, 250).map((line) => line.split(",").map((c) => c.trim().replace(/^"|"$/g, "")));
 }
 
-function buildNestedTree(files = []) {
+function isArchiveFilename(name = "") {
+  const lower = String(name || "").toLowerCase();
+  return lower.endsWith(".zip") || lower.endsWith(".tar.gz") || lower.endsWith(".tgz") || lower.endsWith(".tar");
+}
+
+function makeCopyTargetPath(srcPath, isFolder = false) {
+  const clean = String(srcPath || "").replace(/\/+$/, "");
+  const slashIdx = clean.lastIndexOf("/");
+  const dir = slashIdx >= 0 ? clean.slice(0, slashIdx + 1) : "";
+  const base = slashIdx >= 0 ? clean.slice(slashIdx + 1) : clean;
+  if (isFolder) return `${dir}${base}-copy`;
+  const dotIdx = base.lastIndexOf(".");
+  if (dotIdx > 0) return `${dir}${base.slice(0, dotIdx)}-copy${base.slice(dotIdx)}`;
+  return `${dir}${base}-copy`;
+}
+
+function buildNestedTree(files = [], folders = []) {
   const root = { name: "", path: "", type: "folder", children: [], childMap: new Map() };
+  const ensureFolder = (folderPath) => {
+    const parts = String(folderPath || "").replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+    let cur = root;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const curPath = parts.slice(0, i + 1).join("/");
+      if (!cur.childMap.has(part)) {
+        const folderNode = { name: part, path: curPath, type: "folder", children: [], childMap: new Map() };
+        cur.childMap.set(part, folderNode);
+        cur.children.push(folderNode);
+      }
+      cur = cur.childMap.get(part);
+    }
+    return cur;
+  };
+  for (const folder of folders) {
+    ensureFolder(folder);
+  }
   for (const file of files) {
     const rawPath = String(file.path || file.name || "").replace(/^\/+/, "");
     const parts = rawPath.split("/").filter(Boolean);
     if (!parts.length) continue;
-    let cur = root;
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
-      const isLast = i === parts.length - 1;
-      const curPath = parts.slice(0, i + 1).join("/");
-      if (isLast) {
-        cur.children.push({ name: part, path: curPath, type: "file", file });
-      } else {
-        if (!cur.childMap.has(part)) {
-          const folderNode = { name: part, path: curPath, type: "folder", children: [], childMap: new Map() };
-          cur.childMap.set(part, folderNode);
-          cur.children.push(folderNode);
-        }
-        cur = cur.childMap.get(part);
-      }
-    }
+    const parentPath = parts.length > 1 ? parts.slice(0, -1).join("/") : "";
+    const parent = parentPath ? ensureFolder(parentPath) : root;
+    parent.children.push({ name: parts[parts.length - 1], path: parts.join("/"), type: "file", file });
   }
   const sortNode = (node) => {
     node.children.sort((a, b) => {
@@ -152,6 +176,7 @@ export default function WorkspacePanel({
   allArtifacts = [],
   onSelectArtifact,
   files = [],
+  folders = [],
   plan = [],
   isRunning = false,
   skills = [],
@@ -197,11 +222,16 @@ export default function WorkspacePanel({
   const [mobileActionPath, setMobileActionPath] = useState("");
   const [draggingFiles, setDraggingFiles] = useState(false);
   const [creatingFile, setCreatingFile] = useState(false);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderInput, setNewFolderInput] = useState("");
   const [newPath, setNewPath] = useState("");
   const [newContent, setNewContent] = useState("");
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedPaths, setSelectedPaths] = useState({});
   const [renamingPath, setRenamingPath] = useState("");
   const [renameTarget, setRenameTarget] = useState("");
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const uploadInputRef = useRef(null);
   const studioMenuRef = useRef(null);
@@ -463,7 +493,14 @@ export default function WorkspacePanel({
     return files.filter((f) => f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q));
   }, [files, search]);
 
-  const fileTree = useMemo(() => buildNestedTree(filteredFiles), [filteredFiles]);
+  const filteredFolders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return folders;
+    return folders.filter((d) => d.toLowerCase().includes(q));
+  }, [folders, search]);
+
+  const fileTree = useMemo(() => buildNestedTree(filteredFiles, filteredFolders), [filteredFiles, filteredFolders]);
+  const selectedPathList = useMemo(() => Object.keys(selectedPaths).filter((k) => selectedPaths[k]), [selectedPaths]);
 
   const filteredSkills = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -623,23 +660,155 @@ export default function WorkspacePanel({
     }
   };
 
-  const handleDeleteFile = async (file) => {
+  const showTreeNotice = (msg) => {
+    setNotice(msg);
+    setTimeout(() => setNotice((cur) => (cur === msg ? "" : cur)), 2600);
+  };
+
+  const handleCreateFolder = async (e) => {
+    e.preventDefault();
+    const rawList = newFolderInput.split(/[\n,]+/).map((s) => s.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean);
+    if (rawList.length === 0) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/dashboard/chat/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: sessionId || "default", action: "mkdir", paths: rawList }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to create folder");
+      setNewFolderInput("");
+      setCreatingFolder(false);
+      onRefreshFiles?.();
+      showTreeNotice(rawList.length > 1 ? `Created ${rawList.length} folders` : `Created folder ${rawList[0]}`);
+    } catch (err) {
+      setError(err?.message || "Create folder failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyPath = async (srcPath, isFolder = false) => {
+    const destPath = makeCopyTargetPath(srcPath, isFolder);
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/dashboard/chat/workspace", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: sessionId || "default", from: srcPath, to: destPath, copy: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Copy failed");
+      setMobileActionPath("");
+      onRefreshFiles?.();
+      showTreeNotice(`Copied to ${destPath}`);
+    } catch (err) {
+      setError(err?.message || "Copy failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleArchivePaths = async (pathsList, baseLabel = "archive") => {
+    setBusy(true);
+    setError("");
+    try {
+      const cleanName = String(baseLabel || "archive").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-|-$/g, "") || "archive";
+      const res = await fetch("/api/dashboard/chat/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: sessionId || "default",
+          action: "archive",
+          paths: Array.isArray(pathsList) && pathsList.length > 0 ? pathsList : null,
+          filename: `${cleanName}.zip`,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Archive failed");
+      setMobileActionPath("");
+      setSelectedPaths({});
+      setSelectMode(false);
+      onRefreshFiles?.();
+      showTreeNotice(`Created ${data.file?.name || `${cleanName}.zip`} (${data.count || 0} files)`);
+    } catch (err) {
+      setError(err?.message || "Archive failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUnarchiveFile = async (file) => {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/dashboard/chat/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: sessionId || "default", action: "unarchive", path: file.path }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Unarchive failed");
+      setMobileActionPath("");
+      onRefreshFiles?.();
+      showTreeNotice(`Extracted ${data.count || 0} files from ${file.name}`);
+    } catch (err) {
+      setError(err?.message || "Unarchive failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeletePath = async (targetPath) => {
     setBusy(true);
     setError("");
     try {
       const res = await fetch(
-        `/api/dashboard/chat/workspace?sessionId=${encodeURIComponent(sessionId || "default")}&path=${encodeURIComponent(file.path)}`,
+        `/api/dashboard/chat/workspace?sessionId=${encodeURIComponent(sessionId || "default")}&path=${encodeURIComponent(targetPath)}`,
         { method: "DELETE" }
       );
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
         throw new Error(d.error || "Failed to delete");
       }
-      if (selectedItem?.path === file.path) setSelectedItem(null);
+      if (selectedItem?.path === targetPath || selectedItem?.path?.startsWith(`${targetPath}/`)) {
+        setSelectedItem(null);
+      }
+      setSelectedPaths((prev) => {
+        const next = { ...prev };
+        delete next[targetPath];
+        return next;
+      });
       setMobileActionPath("");
       onRefreshFiles?.();
+      showTreeNotice(`Deleted ${targetPath}`);
     } catch (err) {
       setError(err?.message || "Delete failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (!selectedPathList.length) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(
+        `/api/dashboard/chat/workspace?sessionId=${encodeURIComponent(sessionId || "default")}&paths=${encodeURIComponent(selectedPathList.join(","))}`,
+        { method: "DELETE" }
+      );
+      if (!res.ok) throw new Error("Bulk delete failed");
+      const count = selectedPathList.length;
+      setSelectedPaths({});
+      setSelectMode(false);
+      onRefreshFiles?.();
+      showTreeNotice(`Deleted ${count} items`);
+    } catch (err) {
+      setError(err?.message || "Bulk delete failed");
     } finally {
       setBusy(false);
     }
@@ -834,36 +1003,195 @@ export default function WorkspacePanel({
 
   if (!isOpen) return null;
 
-  const surface = isDark ? "bg-[#0c0c0e] text-[#ededef]" : "bg-[#ffffff] text-[#111113]";
-  const barBg = isDark ? "bg-[#111114]" : "bg-[#fafafa]";
-  const sideBg = isDark ? "bg-[#0f0f12]" : "bg-[#f9f9fb]";
-  const stageBg = isDark ? "bg-[#08080a]" : "bg-[#f1f2f5]";
-  const borderCol = isDark ? "border-[#232329]" : "border-[#e5e7eb]";
-  const pillTrack = isDark ? "bg-[#19191f] border border-[#27272f]" : "bg-[#f0f1f4] border border-[#e2e4e9]";
-  const pillActive = isDark ? "bg-[#272730] text-white shadow-xs" : "bg-white text-[#111113] shadow-xs";
-  const mutedTxt = isDark ? "text-[#8a8b94]" : "text-[#6b7280]";
-  const strongTxt = isDark ? "text-[#f4f4f6]" : "text-[#111113]";
-  const hoverItem = isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.05]";
-  const inputStyle = isDark
-    ? "bg-[#141419] border border-[#2a2a33] text-[#f0f0f3] placeholder:text-[#666772]"
-    : "bg-white border border-[#d4d6dc] text-[#111113] placeholder:text-[#9ca3af]";
+  const surface = isDark
+    ? "bg-[#11131a]/88 backdrop-blur-2xl backdrop-saturate-150 text-[#ededef]"
+    : "bg-white/88 backdrop-blur-2xl backdrop-saturate-150 text-[#111113]";
+  const barBg = isDark
+    ? "bg-[#151822]/82 backdrop-blur-xl"
+    : "bg-white/78 backdrop-blur-xl";
+  const sideBg = isDark
+    ? "bg-[#12151e]/80 backdrop-blur-xl"
+    : "bg-white/74 backdrop-blur-xl";
+  const stageBg = isDark
+    ? "bg-[#0a0c12]/72"
+    : "bg-slate-100/68";
+  const borderCol = isDark ? "border-white/[0.11]" : "border-slate-900/[0.10]";
+  const pillTrack = isDark
+    ? "bg-white/[0.06] border border-white/[0.10] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+    : "bg-slate-900/[0.05] border border-slate-900/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)]";
+  const pillActive = isDark
+    ? "bg-white/[0.15] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_8px_rgba(0,0,0,0.3)]"
+    : "bg-white/95 text-[#111113] shadow-[0_2px_8px_rgba(15,23,42,0.10)]";
+  const mutedTxt = isDark ? "text-[#9499a8]" : "text-[#5f6675]";
+  const strongTxt = isDark ? "text-[#f4f5f8]" : "text-[#111318]";
+  const hoverItem = isDark ? "hover:bg-white/[0.08]" : "hover:bg-slate-900/[0.06]";
+  const inputStyle = "glass-input text-text-main";
 
   const renderTreeNodes = (nodes, depth = 0, touch = false) => {
     return nodes.map((node) => {
       if (node.type === "folder") {
         const collapsed = Boolean(collapsedDirs[node.path]);
+        const checked = Boolean(selectedPaths[node.path]);
+        const isRenaming = renamingPath === node.path;
+        const actionsOpen = touch && mobileActionPath === `dir:${node.path}`;
         return (
           <div key={`dir:${node.path}`}>
-            <button
-              type="button"
-              onClick={() => setCollapsedDirs((p) => ({ ...p, [node.path]: !p[node.path] }))}
-              style={{ paddingLeft: `${depth * 14 + 10}px` }}
-              className={`w-full flex items-center gap-1.5 pr-2.5 rounded-lg ${touch ? "h-10 text-[13px]" : "h-8 text-[12.5px]"} font-medium ${strongTxt} ${hoverItem} transition-colors cursor-pointer`}
+            <div
+              style={{ paddingLeft: `${depth * 14 + (selectMode ? 6 : 10)}px` }}
+              className={`group flex items-center gap-1.5 pr-1.5 rounded-lg ${touch ? "h-10.5" : "h-8"} transition-colors ${strongTxt} ${hoverItem}`}
             >
-              {collapsed ? <ChevronRight className={`size-3.5 shrink-0 ${mutedTxt}`} /> : <ChevronDown className={`size-3.5 shrink-0 ${mutedTxt}`} />}
-              {collapsed ? <Folder className="size-3.5 text-amber-400 shrink-0" /> : <FolderOpen className="size-3.5 text-amber-400 shrink-0" />}
-              <span className="truncate">{node.name}</span>
-            </button>
+              {selectMode && (
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => setSelectedPaths((p) => ({ ...p, [node.path]: !p[node.path] }))}
+                  className="size-3.5 accent-primary shrink-0 cursor-pointer"
+                />
+              )}
+
+              {isRenaming ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleRenameFile(node.path);
+                  }}
+                  className="flex-1 flex items-center gap-1 min-w-0"
+                >
+                  <input
+                    type="text"
+                    value={renameTarget}
+                    onChange={(e) => setRenameTarget(e.target.value)}
+                    className={`flex-1 h-7 px-2 rounded-md text-xs font-mono focus:outline-none min-w-0 ${inputStyle}`}
+                    autoFocus
+                  />
+                  <button type="submit" className="size-7 rounded-md bg-primary text-white inline-flex items-center justify-center shrink-0 cursor-pointer"><Check className="size-3.5" /></button>
+                  <button type="button" onClick={() => setRenamingPath("")} className={`size-7 rounded-md inline-flex items-center justify-center shrink-0 cursor-pointer ${hoverItem}`}><X className="size-3.5" /></button>
+                </form>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedDirs((p) => ({ ...p, [node.path]: !p[node.path] }))}
+                    className="flex-1 flex items-center gap-1.5 min-w-0 h-full text-left cursor-pointer"
+                  >
+                    {collapsed ? <ChevronRight className={`size-3.5 shrink-0 ${mutedTxt}`} /> : <ChevronDown className={`size-3.5 shrink-0 ${mutedTxt}`} />}
+                    {collapsed ? <Folder className="size-3.5 text-amber-400 shrink-0" /> : <FolderOpen className="size-3.5 text-amber-400 shrink-0" />}
+                    <span className={`truncate font-medium ${touch ? "text-[13.5px]" : "text-[12.5px]"}`}>{node.name}</span>
+                  </button>
+
+                  {touch ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMobileActionPath((cur) => (cur === `dir:${node.path}` ? "" : `dir:${node.path}`));
+                      }}
+                      className={`size-8 rounded-lg inline-flex items-center justify-center shrink-0 ${mutedTxt} ${hoverItem} cursor-pointer`}
+                    >
+                      <MoreHorizontal className="size-4" />
+                    </button>
+                  ) : (
+                    <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCreatingFolder(false);
+                          setCreatingFile(true);
+                          setNewPath(`${node.path}/`);
+                        }}
+                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
+                        title="New File in folder"
+                      >
+                        <FilePlus2 className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCreatingFile(false);
+                          setCreatingFolder(true);
+                          setNewFolderInput(`${node.path}/`);
+                        }}
+                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
+                        title="New Subfolder"
+                      >
+                        <FolderPlus className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRenamingPath(node.path);
+                          setRenameTarget(node.path);
+                        }}
+                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
+                        title="Rename / Move folder"
+                      >
+                        <Pencil className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleCopyPath(node.path, true);
+                        }}
+                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
+                        title="Duplicate folder"
+                      >
+                        <Copy className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleArchivePaths([node.path], node.name);
+                        }}
+                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
+                        title="Archive folder to .zip"
+                      >
+                        <Archive className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeletePath(node.path);
+                        }}
+                        className="size-6 rounded-md inline-flex items-center justify-center text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                        title="Delete folder"
+                      >
+                        <Trash2 className="size-3" />
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {actionsOpen && !isRenaming && (
+              <div className={`mx-2 mb-2 mt-1 p-1.5 rounded-xl border ${borderCol} ${barBg} grid grid-cols-3 gap-1.5`}>
+                <button type="button" onClick={() => { setCreatingFolder(false); setCreatingFile(true); setNewPath(`${node.path}/`); setMobileActionPath(""); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
+                  <FilePlus2 className="size-3" /><span>+ File</span>
+                </button>
+                <button type="button" onClick={() => { setCreatingFile(false); setCreatingFolder(true); setNewFolderInput(`${node.path}/`); setMobileActionPath(""); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
+                  <FolderPlus className="size-3" /><span>+ Folder</span>
+                </button>
+                <button type="button" onClick={() => { setRenamingPath(node.path); setRenameTarget(node.path); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
+                  <Pencil className="size-3" /><span>Rename</span>
+                </button>
+                <button type="button" onClick={() => handleCopyPath(node.path, true)} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
+                  <Copy className="size-3" /><span>Copy</span>
+                </button>
+                <button type="button" onClick={() => handleArchivePaths([node.path], node.name)} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
+                  <Archive className="size-3" /><span>ZIP</span>
+                </button>
+                <button type="button" onClick={() => handleDeletePath(node.path)} className="h-8 rounded-lg text-[11px] font-medium text-rose-400 bg-rose-500/10 inline-flex items-center justify-center gap-1 cursor-pointer">
+                  <Trash2 className="size-3" /><span>Delete</span>
+                </button>
+              </div>
+            )}
+
             {!collapsed && renderTreeNodes(node.children, depth + 1, touch)}
           </div>
         );
@@ -872,15 +1200,17 @@ export default function WorkspacePanel({
       const file = node.file;
       const { Icon, color } = getFileVisual(file);
       const isSelected = activeCodeKey === file.path;
+      const checked = Boolean(selectedPaths[file.path]);
       const isRenaming = renamingPath === file.path;
+      const isArchive = isArchiveFilename(file.name);
       const isDirty = Boolean(draftContents[file.path] !== undefined && fileContents[file.path] !== undefined && draftContents[file.path] !== fileContents[file.path]);
       const actionsOpen = touch && mobileActionPath === file.path;
 
       return (
         <div key={`file:${file.path}`}>
           <div
-            style={{ paddingLeft: `${depth * 14 + 16}px` }}
-            className={`group flex items-center gap-2 pr-2 rounded-lg ${touch ? "h-11" : "h-8"} transition-colors ${
+            style={{ paddingLeft: `${depth * 14 + (selectMode ? 8 : 16)}px` }}
+            className={`group flex items-center gap-2 pr-1.5 rounded-lg ${touch ? "h-11" : "h-8"} transition-colors ${
               isSelected
                 ? isDark
                   ? "bg-white/[0.09] text-white font-medium"
@@ -888,6 +1218,15 @@ export default function WorkspacePanel({
                 : `${hoverItem} ${isDark ? "text-[#c8c9d0]" : "text-[#374151]"}`
             }`}
           >
+            {selectMode && (
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => setSelectedPaths((p) => ({ ...p, [file.path]: !p[file.path] }))}
+                className="size-3.5 accent-primary shrink-0 cursor-pointer"
+              />
+            )}
+
             {isRenaming ? (
               <form
                 onSubmit={(e) => {
@@ -931,6 +1270,42 @@ export default function WorkspacePanel({
                   </button>
                 ) : (
                   <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                    {isArchive ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleUnarchiveFile(file);
+                        }}
+                        className="size-6 rounded-md inline-flex items-center justify-center text-emerald-400 hover:bg-emerald-500/15 cursor-pointer"
+                        title="Unarchive / Extract"
+                      >
+                        <FolderInput className="size-3" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleArchivePaths([file.path], file.name.replace(/\.[^.]+$/, ""));
+                        }}
+                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
+                        title="Archive to .zip"
+                      >
+                        <Archive className="size-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCopyPath(file.path, false);
+                      }}
+                      className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
+                      title="Duplicate / Copy"
+                    >
+                      <Copy className="size-3" />
+                    </button>
                     <button
                       type="button"
                       onClick={(e) => {
@@ -939,7 +1314,7 @@ export default function WorkspacePanel({
                         setRenameTarget(file.path);
                       }}
                       className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
-                      title="Rename"
+                      title="Rename / Move"
                     >
                       <Pencil className="size-3" />
                     </button>
@@ -957,7 +1332,7 @@ export default function WorkspacePanel({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleDeleteFile(file);
+                        handleDeletePath(file.path);
                       }}
                       className="size-6 rounded-md inline-flex items-center justify-center text-rose-400 hover:bg-rose-500/15 cursor-pointer"
                       title="Delete"
@@ -971,10 +1346,22 @@ export default function WorkspacePanel({
           </div>
 
           {actionsOpen && !isRenaming && (
-            <div className={`mx-2 mb-2 mt-1 p-1.5 rounded-xl border ${borderCol} ${barBg} grid grid-cols-4 gap-1.5`}>
+            <div className={`mx-2 mb-2 mt-1 p-1.5 rounded-xl border ${borderCol} ${barBg} grid grid-cols-3 gap-1.5`}>
               <button type="button" onClick={() => { setRenamingPath(file.path); setRenameTarget(file.path); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
                 <Pencil className="size-3" /><span>Rename</span>
               </button>
+              <button type="button" onClick={() => handleCopyPath(file.path, false)} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
+                <Copy className="size-3" /><span>Copy</span>
+              </button>
+              {isArchive ? (
+                <button type="button" onClick={() => handleUnarchiveFile(file)} className="h-8 rounded-lg text-[11px] font-medium text-emerald-400 bg-emerald-500/10 inline-flex items-center justify-center gap-1 cursor-pointer">
+                  <FolderInput className="size-3" /><span>Extract</span>
+                </button>
+              ) : (
+                <button type="button" onClick={() => handleArchivePaths([file.path], file.name.replace(/\.[^.]+$/, ""))} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
+                  <Archive className="size-3" /><span>ZIP</span>
+                </button>
+              )}
               {onAttachToChat ? (
                 <button type="button" onClick={() => { onAttachToChat(file); setMobileActionPath(""); onClose?.(); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
                   <Paperclip className="size-3" /><span>Chat</span>
@@ -985,9 +1372,9 @@ export default function WorkspacePanel({
                 </button>
               )}
               <a href={file.downloadUrl} target="_blank" rel="noreferrer" className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem}`}>
-                <Download className="size-3" /><span>Save</span>
+                <Download className="size-3" /><span>Download</span>
               </a>
-              <button type="button" onClick={() => handleDeleteFile(file)} className="h-8 rounded-lg text-[11px] font-medium text-rose-400 bg-rose-500/10 inline-flex items-center justify-center gap-1 cursor-pointer">
+              <button type="button" onClick={() => handleDeletePath(file.path)} className="h-8 rounded-lg text-[11px] font-medium text-rose-400 bg-rose-500/10 inline-flex items-center justify-center gap-1 cursor-pointer">
                 <Trash2 className="size-3" /><span>Delete</span>
               </button>
             </div>
@@ -1014,21 +1401,46 @@ export default function WorkspacePanel({
       )}
 
       <div className={`px-3 py-2.5 border-b ${borderCol} space-y-2.5 shrink-0`}>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-1.5">
           <span className={`text-xs font-semibold ${strongTxt}`}>Files</span>
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setCreatingFile((v) => !v)} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${creatingFile ? "bg-primary text-white" : `${mutedTxt} ${hoverItem}`}`} title="New File">
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setCreatingFolder(false);
+                setCreatingFile((v) => !v);
+              }}
+              className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${creatingFile ? "bg-primary text-white" : `${mutedTxt} ${hoverItem}`}`}
+              title="New File"
+            >
               <FilePlus2 className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCreatingFile(false);
+                setCreatingFolder((v) => !v);
+              }}
+              className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${creatingFolder ? "bg-primary text-white" : `${mutedTxt} ${hoverItem}`}`}
+              title="New Folder / Multi-Folder"
+            >
+              <FolderPlus className="size-3.5" />
             </button>
             <button type="button" onClick={() => uploadInputRef.current?.click()} disabled={busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Upload Files">
               <Upload className="size-3.5" />
             </button>
             <input ref={uploadInputRef} type="file" multiple className="hidden" onChange={(e) => { uploadFilesList(e.target.files); e.target.value = ""; }} />
-            {files.length > 0 && (
-              <a href={`/api/dashboard/chat/workspace/archive?sessionId=${encodeURIComponent(sessionId || "default")}`} target="_blank" rel="noreferrer" className={`size-7 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverItem}`} title="Download ZIP">
-                <Archive className="size-3.5" />
-              </a>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectMode((v) => !v);
+                setSelectedPaths({});
+              }}
+              className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${selectMode ? "bg-primary/18 text-primary" : `${mutedTxt} ${hoverItem}`}`}
+              title="Select Multiple"
+            >
+              <CheckSquare className="size-3.5" />
+            </button>
             <button type="button" onClick={onRefreshFiles} disabled={loadingFiles || busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Refresh">
               <RefreshCw className={`size-3.5 ${loadingFiles ? "animate-spin" : ""}`} />
             </button>
@@ -1037,11 +1449,65 @@ export default function WorkspacePanel({
 
         <div className="relative">
           <Search className={`size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedTxt}`} />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search files..." className={`w-full h-8 pl-8 pr-2.5 rounded-lg text-xs focus:outline-none focus:border-primary/50 ${inputStyle}`} />
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search files & folders..." className={`w-full h-8 pl-8 pr-2.5 rounded-lg text-xs focus:outline-none focus:border-primary/50 ${inputStyle}`} />
         </div>
+
+        {selectMode && selectedPathList.length > 0 && (
+          <div className={`p-2 rounded-xl border ${borderCol} ${barBg} flex items-center justify-between gap-1.5 flex-wrap`}>
+            <span className="text-[11px] font-mono font-semibold text-primary">{selectedPathList.length} selected</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => handleArchivePaths(selectedPathList, `selected-${Date.now()}`)}
+                disabled={busy}
+                className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-primary/15 text-primary text-[11px] font-semibold cursor-pointer"
+                title="Archive selected into .zip in workspace"
+              >
+                <Archive className="size-3" /><span>Archive</span>
+              </button>
+              <a
+                href={`/api/dashboard/chat/workspace/archive?sessionId=${encodeURIComponent(sessionId || "default")}&paths=${encodeURIComponent(selectedPathList.join(","))}`}
+                target="_blank"
+                rel="noreferrer"
+                className={`inline-flex items-center gap-1 h-7 px-2 rounded-lg border ${borderCol} text-[11px] font-medium ${strongTxt}`}
+                title="Download selected as ZIP"
+              >
+                <Download className="size-3" />
+              </a>
+              <button
+                type="button"
+                onClick={handleBulkDelete}
+                disabled={busy}
+                className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-rose-500/15 text-rose-400 text-[11px] font-semibold cursor-pointer"
+              >
+                <Trash2 className="size-3" /><span>Delete</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {creatingFolder && (
+          <form onSubmit={handleCreateFolder} className={`p-2.5 rounded-xl border ${borderCol} ${barBg} space-y-2`}>
+            <p className={`text-[10.5px] font-semibold uppercase tracking-wider ${mutedTxt}`}>Create Folder / Multi-Folder</p>
+            <textarea
+              value={newFolderInput}
+              onChange={(e) => setNewFolderInput(e.target.value)}
+              placeholder={"src/components, src/utils\npublic/assets"}
+              rows={2}
+              className={`w-full p-2 rounded-lg text-xs font-mono resize-none focus:outline-none ${inputStyle}`}
+              autoFocus
+              required
+            />
+            <div className="flex justify-end gap-1.5">
+              <button type="button" onClick={() => setCreatingFolder(false)} className={`h-7 px-2.5 rounded-lg text-xs ${mutedTxt} ${hoverItem} cursor-pointer`}>Cancel</button>
+              <button type="submit" disabled={busy || !newFolderInput.trim()} className="h-7 px-3 rounded-lg bg-primary text-white text-xs font-semibold cursor-pointer disabled:opacity-50">Create</button>
+            </div>
+          </form>
+        )}
 
         {creatingFile && (
           <form onSubmit={handleCreateFile} className={`p-2.5 rounded-xl border ${borderCol} ${barBg} space-y-2`}>
+            <p className={`text-[10.5px] font-semibold uppercase tracking-wider ${mutedTxt}`}>Create File</p>
             <input type="text" value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="src/App.jsx or index.html" className={`w-full h-8 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} autoFocus required />
             <textarea value={newContent} onChange={(e) => setNewContent(e.target.value)} placeholder="File contents (optional)..." rows={3} className={`w-full p-2 rounded-lg text-xs font-mono resize-none focus:outline-none ${inputStyle}`} />
             <div className="flex justify-end gap-1.5">
@@ -1051,6 +1517,7 @@ export default function WorkspacePanel({
           </form>
         )}
 
+        {notice && <p className="text-[11px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1.5">{notice}</p>}
         {error && <p className="text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-2.5 py-1.5">{error}</p>}
       </div>
 
@@ -1859,7 +2326,7 @@ export default function WorkspacePanel({
       </button>
 
       {studioMenuOpen && (
-        <div className={`absolute right-0 top-[calc(100%+8px)] z-50 w-56 rounded-2xl border ${borderCol} ${surface} shadow-2xl p-2 space-y-1 scale-in`}>
+        <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-56 rounded-2xl glass-menu p-2 space-y-1 scale-in">
           {[
             { id: "tasks", label: "Tasks", icon: ListChecks, meta: plan.length ? `${doneTaskCount}/${plan.length}` : "0" },
             { id: "skills", label: "Skills", icon: Wand2, meta: String(skills.length) },
@@ -1911,7 +2378,7 @@ export default function WorkspacePanel({
   if (isMobile) {
     if (!mounted) return null;
     return createPortal(
-      <div className={`fixed inset-0 z-[70] h-dvh w-screen flex flex-col overflow-hidden ${surface}`}>
+      <div className={`fixed inset-0 z-[70] h-dvh w-screen flex flex-col overflow-hidden glass-stage ${surface}`}>
         <header className={`h-14 px-3.5 border-b ${borderCol} ${barBg} flex items-center justify-between gap-2.5 shrink-0`}>
           <div className={`inline-flex items-center rounded-xl p-1 ${pillTrack}`}>
             {[
@@ -1963,8 +2430,8 @@ export default function WorkspacePanel({
           {canvasMode === "memory" && renderMemoryCanvas()}
 
           {mobileFilesDrawer && (
-            <div className="fixed inset-0 z-[80] flex justify-start bg-black/55 fade-in" onClick={() => setMobileFilesDrawer(false)}>
-              <div className={`h-full w-[82vw] max-w-[310px] border-r ${borderCol} ${sideBg} flex flex-col overflow-hidden shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+            <div className="fixed inset-0 z-[80] flex justify-start bg-black/45 backdrop-blur-xs fade-in" onClick={() => setMobileFilesDrawer(false)}>
+              <div className={`h-full w-[82vw] max-w-[310px] border-r ${borderCol} ${isDark ? "bg-[#12151f]/94" : "bg-white/94"} backdrop-blur-2xl flex flex-col overflow-hidden shadow-2xl`} onClick={(e) => e.stopPropagation()}>
                 <div className={`h-13 px-4 border-b ${borderCol} flex items-center justify-between shrink-0`}>
                   <span className={`text-sm font-semibold ${strongTxt}`}>Files ({files.length})</span>
                   <button type="button" onClick={() => setMobileFilesDrawer(false)} className={`size-8 rounded-xl inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`}>
@@ -1982,7 +2449,7 @@ export default function WorkspacePanel({
   }
 
   const desktopCard = (
-    <div className={`h-full w-full flex flex-col rounded-2xl border ${borderCol} ${surface} shadow-xl overflow-hidden`}>
+    <div className={`h-full w-full flex flex-col rounded-3xl glass-modal ${surface} overflow-hidden`}>
       <header className={`h-12 px-3.5 border-b ${borderCol} ${barBg} flex items-center justify-between gap-3 shrink-0 select-none`}>
         <div className={`inline-flex items-center rounded-xl p-1 shrink-0 ${pillTrack}`}>
           {[

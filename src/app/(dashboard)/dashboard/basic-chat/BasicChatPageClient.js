@@ -463,6 +463,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const [skills, setSkills] = useState([]);
   const [memories, setMemories] = useState([]);
   const [workspaceFiles, setWorkspaceFiles] = useState([]);
+  const [workspaceFolders, setWorkspaceFolders] = useState([]);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
 
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
@@ -571,6 +572,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.files)) setWorkspaceFiles(data.files);
+        if (Array.isArray(data.folders)) setWorkspaceFolders(data.folders);
       }
     } catch {
     } finally {
@@ -906,6 +908,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         setMessages([]);
         setSessionPlan([]);
         setWorkspaceFiles([]);
+        setWorkspaceFolders([]);
         setLoadingSession(false);
         return;
       }
@@ -2053,7 +2056,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
   return (
     <div
-      className="relative flex-1 flex h-full min-h-0 min-w-0 overflow-hidden bg-bg/30"
+      className="relative flex-1 flex h-full min-h-0 min-w-0 overflow-hidden bg-transparent"
       onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setIsDragging(false); }}
       onDrop={(e) => { e.preventDefault(); setIsDragging(false); if (e.dataTransfer?.files?.length) processFiles(e.dataTransfer.files); }}
@@ -2069,7 +2072,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       )}
 
       <div className="relative flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
-        <header className="sticky top-0 z-20 shrink-0 h-14 sm:h-15 px-3 sm:px-5 flex items-center justify-between gap-2 bg-bg/55 backdrop-blur-2xl border-b border-border/35">
+        <header className="sticky top-0 z-20 shrink-0 h-14 sm:h-15 px-3 sm:px-5 flex items-center justify-between gap-2 glass-header">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
@@ -3135,6 +3138,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         allArtifacts={sessionArtifacts}
         onSelectArtifact={(item) => setActiveArtifact(item)}
         files={workspaceFiles}
+        folders={workspaceFolders}
         plan={sessionPlan}
         isRunning={isSending}
         skills={skills}

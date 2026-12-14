@@ -21,9 +21,6 @@ const APPROVAL_REQUIRED_TOOLS = new Set([
   "run_code",
   "run_tests",
   "install_package",
-  "write_file",
-  "patch_file",
-  "delete_file",
   "install_skill",
   "http_request",
 ]);
@@ -1253,7 +1250,7 @@ export function startChatRun({
             }
             if (Array.isArray(out.plan)) run.plan = out.plan;
             if (Array.isArray(out.sources)) mergeSources(out.sources);
-            if (["write_file", "patch_file", "move_file", "archive_files", "delete_file", "send_file", "generate_svg", "generate_image", "preview_web", "run_terminal", "run_code", "install_package"].includes(toolName)) {
+            if (["write_file", "create_folder", "patch_file", "move_file", "archive_files", "unarchive_file", "delete_file", "send_file", "generate_svg", "generate_image", "preview_web", "run_terminal", "run_code", "install_package"].includes(toolName)) {
               run.workspaceDirty = true;
             }
             if (toolName === "install_skill") run.skillsDirty = true;

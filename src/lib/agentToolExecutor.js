@@ -9,12 +9,16 @@ import { getProviderConnections, getCombos } from "@/lib/localDb";
 import { getUsageStats } from "@/lib/usageDb";
 import {
   getSessionDir,
+  listWorkspaceEntries,
   listWorkspaceFiles,
+  createWorkspaceFolder,
   readWorkspaceFile,
   writeWorkspaceFile,
+  copyOrMoveWorkspacePath,
   deleteWorkspaceFile,
   copyExternalFileToWorkspace,
   buildWorkspaceZipBuffer,
+  unarchiveWorkspaceFile,
   sanitizeSessionId,
   isTextFile,
 } from "@/lib/agentWorkspace";
@@ -588,11 +592,14 @@ async function runTests(sessionId, args) {
 
 function runListFiles(sessionId, args) {
   const pattern = String(args?.pattern || "").trim().toLowerCase();
-  const all = listWorkspaceFiles(sessionId);
-  const matched = pattern
-    ? all.filter((f) => f.path.toLowerCase().includes(pattern) || f.name.toLowerCase().includes(pattern))
-    : all;
-  return { count: matched.length, files: matched };
+  const { files, folders } = listWorkspaceEntries(sessionId);
+  const matchedFiles = pattern
+    ? files.filter((f) => f.path.toLowerCase().includes(pattern) || f.name.toLowerCase().includes(pattern))
+    : files;
+  const matchedFolders = pattern
+    ? folders.filter((d) => d.toLowerCase().includes(pattern))
+    : folders;
+  return { count: matchedFiles.length, files: matchedFiles, folders: matchedFolders };
 }
 
 function runGrepSearch(sessionId, args) {
@@ -642,17 +649,34 @@ function runPatchFile(sessionId, args) {
   return { patched: true, file: saved };
 }
 
+function runCreateFolder(sessionId, args) {
+  const rawList = Array.isArray(args?.paths)
+    ? args.paths
+    : String(args?.path || "").split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+  if (rawList.length === 0) return { error: "path or paths is required" };
+  const created = [];
+  for (const p of rawList) {
+    const res = createWorkspaceFolder(sessionId, p);
+    created.push(res.folder);
+  }
+  return { created: true, folders: created };
+}
+
 function runMoveFile(sessionId, args) {
   const fromPath = String(args?.from || "").trim();
   const toPath = String(args?.to || "").trim();
   const copyOnly = Boolean(args?.copy);
   if (!fromPath || !toPath) return { error: "from and to paths are required" };
-  const entry = readWorkspaceFile(sessionId, fromPath);
-  const saved = writeWorkspaceFile(sessionId, toPath, entry.buffer);
-  if (!copyOnly && entry.path !== saved.path) {
-    deleteWorkspaceFile(sessionId, entry.path);
-  }
-  return { ok: true, action: copyOnly ? "copied" : "moved", from: entry.path, file: saved };
+  const res = copyOrMoveWorkspacePath(sessionId, fromPath, toPath, copyOnly);
+  return { ok: true, action: copyOnly ? "copied" : "moved", ...res };
+}
+
+function runUnarchiveFile(sessionId, args) {
+  const archivePath = String(args?.path || "").trim();
+  const targetDir = String(args?.targetDir || "").trim();
+  if (!archivePath) return { error: "path is required" };
+  const res = unarchiveWorkspaceFile(sessionId, archivePath, targetDir);
+  return { unarchived: true, ...res };
 }
 
 function runArchiveFiles(sessionId, args) {
@@ -1067,9 +1091,11 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
   else if (cleanName === "grep_search") result = runGrepSearch(safeSession, safeArgs);
   else if (cleanName === "read_file") result = runReadFile(safeSession, safeArgs);
   else if (cleanName === "write_file") result = runWriteFile(safeSession, safeArgs);
+  else if (cleanName === "create_folder") result = runCreateFolder(safeSession, safeArgs);
   else if (cleanName === "patch_file") result = runPatchFile(safeSession, safeArgs);
   else if (cleanName === "move_file") result = runMoveFile(safeSession, safeArgs);
   else if (cleanName === "archive_files") result = runArchiveFiles(safeSession, safeArgs);
+  else if (cleanName === "unarchive_file") result = runUnarchiveFile(safeSession, safeArgs);
   else if (cleanName === "delete_file") result = deleteWorkspaceFile(safeSession, safeArgs?.path || "");
   else if (cleanName === "send_file") result = runSendFile(safeSession, safeArgs);
   else if (cleanName === "generate_svg") result = runGenerateSvg(safeSession, safeArgs);
