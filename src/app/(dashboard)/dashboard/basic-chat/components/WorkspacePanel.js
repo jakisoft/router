@@ -318,24 +318,85 @@ export default function WorkspacePanel({
     }
   }, []);
 
+  const liveFileMap = useMemo(() => new Map(files.map((f) => [f.path, f])), [files]);
+  const isLiveOrInline = useCallback((item) => {
+    if (!item) return false;
+    if (!item.path) return true;
+    return liveFileMap.has(item.path);
+  }, [liveFileMap]);
+
+  useEffect(() => {
+    setSelectedItem(null);
+    setFileContents({});
+    setDraftContents({});
+    setLiveServer(null);
+    setCollapsedDirs({});
+    setSelectedPaths({});
+    setRenamingPath("");
+    setMobileActionPath("");
+  }, [sessionId]);
+
+  useEffect(() => {
+    setSelectedItem((cur) => {
+      if (!cur || !cur.path) return cur;
+      const live = liveFileMap.get(cur.path);
+      if (!live) {
+        onSelectArtifact?.(null);
+        return null;
+      }
+      if (live.updatedAt !== cur.updatedAt || live.size !== cur.size) {
+        loadItemContent(live, true);
+        setPreviewNonce((n) => n + 1);
+        return { ...cur, ...live };
+      }
+      return cur;
+    });
+    setFileContents((prev) => {
+      let changed = false;
+      const next = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (k.startsWith("skill_") || k.startsWith("code_") || liveFileMap.has(k)) {
+          next[k] = v;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    setDraftContents((prev) => {
+      let changed = false;
+      const next = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (k.startsWith("skill_") || k.startsWith("code_") || liveFileMap.has(k)) {
+          next[k] = v;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [liveFileMap, loadItemContent, onSelectArtifact]);
+
   const previewCandidate = useMemo(() => {
-    if (selectedItem && isPreviewableItem(selectedItem)) return selectedItem;
-    if (artifact && isPreviewableItem(artifact)) return artifact;
+    if (isLiveOrInline(selectedItem) && isPreviewableItem(selectedItem)) return selectedItem;
+    if (isLiveOrInline(artifact) && isPreviewableItem(artifact)) return artifact;
     const indexHtml = files.find((f) => /(^|\/)index\.html?$/i.test(f.path || f.name || ""));
     if (indexHtml) return indexHtml;
     const anyHtml = files.find((f) => ["html", "htm"].includes(String(f.ext || "").toLowerCase()));
     if (anyHtml) return anyHtml;
-    const anyArt = [...allArtifacts].reverse().find((a) => isPreviewableItem(a));
+    const anyArt = [...allArtifacts].reverse().find((a) => isLiveOrInline(a) && isPreviewableItem(a));
     if (anyArt) return anyArt;
     const anyFile = files.find((f) => isPreviewableItem(f));
     return anyFile || null;
-  }, [selectedItem, artifact, files, allArtifacts]);
+  }, [selectedItem, artifact, files, allArtifacts, isLiveOrInline]);
 
   const codeCandidate = useMemo(() => {
-    if (selectedItem) return selectedItem;
-    if (artifact) return artifact;
-    return files[0] || allArtifacts[allArtifacts.length - 1] || null;
-  }, [selectedItem, artifact, files, allArtifacts]);
+    if (isLiveOrInline(selectedItem)) return selectedItem;
+    if (isLiveOrInline(artifact)) return artifact;
+    if (files[0]) return files[0];
+    const inlineArt = [...allArtifacts].reverse().find((a) => !a.path);
+    return inlineArt || null;
+  }, [selectedItem, artifact, files, allArtifacts, isLiveOrInline]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -345,15 +406,15 @@ export default function WorkspacePanel({
     else if (activeTab === "memory") setCanvasMode("memory");
     else if (activeTab === "files") setCanvasMode("code");
     else if (activeTab === "artifact") {
-      setCanvasMode(isPreviewableItem(artifact) || previewCandidate ? "preview" : "code");
+      setCanvasMode((isLiveOrInline(artifact) && isPreviewableItem(artifact)) || previewCandidate ? "preview" : "code");
     }
-  }, [isOpen, activeTab, artifact, previewCandidate]);
+  }, [isOpen, activeTab, artifact, previewCandidate, isLiveOrInline]);
 
   useEffect(() => {
-    if (!artifact) return;
+    if (!artifact || !isLiveOrInline(artifact)) return;
     setSelectedItem(artifact);
     loadItemContent(artifact, false);
-  }, [artifact, loadItemContent]);
+  }, [artifact, isLiveOrInline, loadItemContent]);
 
   useEffect(() => {
     if (canvasMode === "preview" && previewCandidate) {

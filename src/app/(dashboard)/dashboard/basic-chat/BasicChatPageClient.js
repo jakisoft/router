@@ -509,6 +509,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const activeLocalSessionRef = useRef("");
   const messagesRef = useRef([]);
   const sendDirectRef = useRef(null);
+  const lastWorkspaceSyncKeyRef = useRef("");
   const btwAbortRef = useRef(null);
   const [btwCard, setBtwCard] = useState(null);
   const [btwCopied, setBtwCopied] = useState(false);
@@ -571,8 +572,16 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       const res = await fetch(`/api/dashboard/chat/workspace?sessionId=${encodeURIComponent(sid)}`, { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data.files)) setWorkspaceFiles(data.files);
-        if (Array.isArray(data.folders)) setWorkspaceFolders(data.folders);
+        const nextFiles = Array.isArray(data.files) ? data.files : [];
+        const nextFolders = Array.isArray(data.folders) ? data.folders : [];
+        setWorkspaceFiles(nextFiles);
+        setWorkspaceFolders(nextFolders);
+        const liveMap = new Map(nextFiles.map((f) => [f.path, f]));
+        setActiveArtifact((cur) => {
+          if (!cur || !cur.path) return cur;
+          const live = liveMap.get(cur.path);
+          return live ? { ...cur, ...live } : null;
+        });
       }
     } catch {
     } finally {
@@ -733,6 +742,13 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       if (snap.usage) setRunUsage(snap.usage);
       if (Array.isArray(snap.plan) && snap.plan.length > 0) setSessionPlan(snap.plan);
       if (snap.error) setLoadError(snap.error);
+      if (snap.workspaceDirty) {
+        const syncKey = `${targetSid}:${(snap.steps || []).length}:${snap.status}`;
+        if (lastWorkspaceSyncKeyRef.current !== syncKey) {
+          lastWorkspaceSyncKeyRef.current = syncKey;
+          refreshWorkspace(targetSid);
+        }
+      }
       setMessages((prev) => {
         const exists = prev.some((m) => m.id === snap.assistantMessageId);
         const updatedMsg = {
@@ -1201,20 +1217,23 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   }, [handleNewChat]);
 
   const sessionArtifacts = useMemo(() => {
+    const livePaths = new Set(workspaceFiles.map((f) => f.path));
     const map = new Map();
     for (const m of messages) {
       if (!Array.isArray(m.artifacts)) continue;
       for (const a of m.artifacts) {
+        if (a.path && !livePaths.has(a.path)) continue;
         const key = a.path || a.id || a.name;
         if (key) map.set(key, a);
       }
     }
     for (const ca of customArtifacts) {
+      if (ca.path && !livePaths.has(ca.path)) continue;
       const key = ca.path || ca.id || ca.name;
       if (key && !map.has(key)) map.set(key, ca);
     }
     return Array.from(map.values());
-  }, [messages, customArtifacts]);
+  }, [messages, customArtifacts, workspaceFiles]);
 
   const estimatedSessionTokens = useMemo(() => {
     if (runUsage?.totalTokens) return runUsage.totalTokens;
@@ -2052,7 +2071,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const starterPrompts = mode === "agent" ? AGENT_STARTER_PROMPTS : CHAT_STARTER_PROMPTS;
   const hasSamplingCustom = Boolean(sampling.systemPrompt.trim() || sampling.temperature !== "" || sampling.topP !== "" || sampling.maxTokens !== "");
   const activeThinkingOpt = THINKING_OPTIONS.find((t) => t.id === thinkingEffort) || THINKING_OPTIONS[0];
-  const workspaceBadgeCount = workspaceFiles.length || sessionArtifacts.length;
+  const workspaceBadgeCount = workspaceFiles.length;
 
   return (
     <div
