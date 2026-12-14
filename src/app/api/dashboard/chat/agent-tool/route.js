@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { assertDashboardAdmin } from "@/lib/dashboardAuthCheck";
 import { assertPublicUrlResolved } from "@/shared/utils/ssrfGuard";
+import { recordAdminAudit } from "@/lib/adminAudit";
+import { extractRequestIp } from "@/lib/ipSecurity";
 import { getProviderConnections, getCombos } from "@/lib/localDb";
 import { getUsageStats } from "@/lib/usageDb";
 import {
@@ -814,6 +816,19 @@ export async function POST(request) {
     if (result && "deliverArtifact" in result) {
       const { deliverArtifact, ...rest } = result;
       result = rest;
+    }
+
+    if (["run_terminal", "install_package", "install_skill", "delete_skill", "delete_file"].includes(name)) {
+      const detailText = name === "run_terminal"
+        ? `[${args?.cwd || "workspace"}] ${String(args?.command || "").slice(0, 200)}`
+        : JSON.stringify(args || {}).slice(0, 200);
+      recordAdminAudit({
+        category: "agent",
+        action: name,
+        detail: detailText,
+        ip: extractRequestIp(request),
+        status: result?.error ? "error" : "ok",
+      });
     }
 
     return NextResponse.json({ ok: !result?.error, name, result, artifact, plan });

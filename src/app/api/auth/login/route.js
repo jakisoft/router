@@ -12,6 +12,7 @@ import { getAdapter } from "@/lib/db/driver.js";
 import { recordSecurityEvent } from "@/lib/trustEvents.js";
 import { extractRequestIp, checkIpBlocked } from "@/lib/ipSecurity";
 import { recordLoginAttemptAndCheckBan } from "@/lib/securityEngine";
+import { recordAdminAudit } from "@/lib/adminAudit";
 
 const RESET_HINT = "Forgot password? Reset via INITIAL_PASSWORD environment variable.";
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
@@ -91,6 +92,13 @@ export async function POST(request) {
 
     if (isValid) {
       recordSuccess(ip);
+      recordAdminAudit({
+        category: "auth",
+        action: "dashboard_login",
+        detail: "Admin authenticated successfully",
+        ip: realIp,
+        status: "ok",
+      });
 
       const mustChangePassword =
         !storedHash && !process.env.INITIAL_PASSWORD && !isLocalRequest(request);

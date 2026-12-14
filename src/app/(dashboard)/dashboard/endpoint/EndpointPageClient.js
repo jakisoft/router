@@ -1407,6 +1407,57 @@ export default function APIPageClient({ machineId }) {
         }}
       >
         <div className="flex flex-col gap-5">
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Quick Presets</p>
+            <div className="flex flex-wrap gap-2">
+              {[
+                {
+                  label: "Full Access",
+                  note: "Unrestricted full gateway access",
+                  limits: DEFAULT_KEY_LIMITS,
+                  showLimits: false,
+                },
+                {
+                  label: "Budget Safe ($5/day)",
+                  note: "Daily spend cap $5, 30 RPM",
+                  limits: { ...DEFAULT_KEY_LIMITS, maxCostPerDay: 5, maxRequestsPerMinute: 30 },
+                  showLimits: true,
+                },
+                {
+                  label: "Coding CLI (60 RPM)",
+                  note: "IDE / CLI tools preset",
+                  limits: { ...DEFAULT_KEY_LIMITS, maxRequestsPerMinute: 60, maxConcurrent: 6 },
+                  showLimits: true,
+                },
+                {
+                  label: "Trial Key (7d · 100/day)",
+                  note: "7-day trial, 100 req/day",
+                  limits: {
+                    ...DEFAULT_KEY_LIMITS,
+                    maxRequestsPerDay: 100,
+                    maxRequestsPerMinute: 15,
+                    expiresAt: new Date(Date.now() + 7 * 86400 * 1000).toISOString(),
+                  },
+                  showLimits: true,
+                },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    if (!newKeyName.trim()) setNewKeyName(preset.label);
+                    setNewKeyNote(preset.note);
+                    setNewKeyLimits(preset.limits);
+                    setShowNewKeyLimits(preset.showLimits);
+                  }}
+                  className="px-3 h-8 rounded-xl glass-pill hover:border-primary/40 hover:text-primary text-xs font-medium text-text-main transition-all cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Key Name"

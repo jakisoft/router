@@ -60,6 +60,8 @@ import {
   FileSearch,
   FilePenLine,
   Network,
+  SlidersHorizontal,
+  Columns2,
 } from "lucide-react";
 import { Badge, Skeleton, ThemeToggle } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
@@ -1153,7 +1155,18 @@ export default function BasicChatPageClient() {
   const [loadError, setLoadError] = useState("");
   const [mode, setMode] = useState(() => {
     if (typeof window === "undefined") return "chat";
-    return globalThis.localStorage.getItem(STORAGE_KEYS.mode) === "agent" ? "agent" : "chat";
+    const saved = globalThis.localStorage.getItem(STORAGE_KEYS.mode);
+    return saved === "agent" || saved === "compare" ? saved : "chat";
+  });
+  const [compareModelId, setCompareModelId] = useState("");
+  const [pickingSlot, setPickingSlot] = useState("primary");
+  const [samplingOpen, setSamplingOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [sampling, setSampling] = useState({
+    systemPrompt: "",
+    temperature: "",
+    topP: "",
+    maxTokens: "",
   });
   const [enabledTools, setEnabledTools] = useState(() =>
     AGENT_TOOLS_CATALOG.reduce((acc, t) => ({ ...acc, [t.id]: true }), {})
@@ -1442,8 +1455,21 @@ export default function BasicChatPageClient() {
         setAttachMenuOpen(false);
         setModeMenuOpen(false);
         setToolsMenuOpen(false);
+        setSamplingOpen(false);
+        setExportMenuOpen(false);
         setSlashMenuForceOpen(false);
         setPreviewDoc(null);
+      } else if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "o") {
+        event.preventDefault();
+        handleNewChat();
+      } else if ((event.metaKey || event.ctrlKey) && event.key === "/") {
+        event.preventDefault();
+        setMode("agent");
+        setSlashMenuForceOpen((v) => !v);
+      } else if ((event.metaKey || event.ctrlKey) && event.key === ".") {
+        event.preventDefault();
+        setMode("agent");
+        setWorkspaceOpen((v) => !v);
       }
     };
     const handleClickOutside = (event) => {
@@ -1451,6 +1477,7 @@ export default function BasicChatPageClient() {
         setAttachMenuOpen(false);
         setModeMenuOpen(false);
         setToolsMenuOpen(false);
+        setSamplingOpen(false);
         setSlashMenuForceOpen(false);
       }
     };
@@ -1490,6 +1517,33 @@ export default function BasicChatPageClient() {
     }
     return activeProviderGroup?.models?.[0] || null;
   }, [activeModelId, modelIndex, activeProviderGroup, sessions, activeSessionId]);
+
+  const compareModel = useMemo(() => {
+    if (compareModelId && modelIndex.has(compareModelId)) return modelIndex.get(compareModelId);
+    const all = Array.from(modelIndex.values());
+    return all.find((m) => m.id !== activeModel?.id) || activeModel || null;
+  }, [compareModelId, modelIndex, activeModel]);
+
+  useEffect(() => {
+    if (loadingData || modelIndex.size === 0 || typeof window === "undefined") return;
+    try {
+      const raw = sessionStorage.getItem("basic-chat.replay");
+      if (!raw) return;
+      sessionStorage.removeItem("basic-chat.replay");
+      const parsed = JSON.parse(raw);
+      if (parsed?.prompt) setDraft(String(parsed.prompt));
+      if (parsed?.model) {
+        const needle = String(parsed.model).toLowerCase();
+        const found = Array.from(modelIndex.values()).find(
+          (m) => m.requestModel.toLowerCase() === needle || m.name.toLowerCase() === needle || m.requestModel.toLowerCase().endsWith(`/${needle}`)
+        );
+        if (found) {
+          setActiveProviderId(found.providerId);
+          setActiveModelId(found.id);
+        }
+      }
+    } catch {}
+  }, [loadingData, modelIndex]);
 
   const currentSession = useMemo(() => sessions.find((session) => session.id === activeSessionId) || null, [sessions, activeSessionId]);
   const currentMessages = currentSession?.messages || [];
@@ -1670,6 +1724,11 @@ export default function BasicChatPageClient() {
   const handleSelectModel = (modelId) => {
     const model = modelIndex.get(modelId);
     if (!model) return;
+    if (pickingSlot === "compare") {
+      setCompareModelId(model.id);
+      setModelMenuOpen(false);
+      return;
+    }
     const current = sessions.find((session) => session.id === activeSessionId);
     if (current) {
       setSessions((prev) => prev.map((item) => (item.id === current.id ? {
@@ -1689,6 +1748,45 @@ export default function BasicChatPageClient() {
     setActiveProviderId(model.providerId);
     setActiveModelId(model.id);
     setModelMenuOpen(false);
+  };
+
+  const handleExportSession = (format) => {
+    setExportMenuOpen(false);
+    if (!currentSession) return;
+    const safeTitle = (currentSession.title || "chat").replace(/[^a-z0-9-_]+/gi, "-").slice(0, 48) || "chat";
+    let body = "";
+    let mime = "text/plain;charset=utf-8";
+    let ext = "txt";
+
+    if (format === "json") {
+      body = JSON.stringify(currentSession, null, 2);
+      mime = "application/json;charset=utf-8";
+      ext = "json";
+    } else if (format === "html") {
+      const rows = (currentSession.messages || []).map((m) => {
+        const who = m.role === "user" ? "User" : (m.modelName || "Assistant");
+        const escaped = textValue(m.content).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        return `<section class="msg ${m.role}"><h3>${who}</h3><pre>${escaped}</pre></section>`;
+      }).join("\n");
+      body = `<!doctype html><html><head><meta charset="utf-8"/><title>${safeTitle}</title><style>body{font-family:system-ui,sans-serif;max-width:860px;margin:32px auto;padding:0 16px;background:#0f1117;color:#f3f4f6}.msg{margin:16px 0;padding:16px;border-radius:16px;border:1px solid rgba(255,255,255,.1)}.user{background:rgba(229,106,74,.14)}.assistant{background:rgba(255,255,255,.04)}h3{margin:0 0 8px;font-size:13px;opacity:.75}pre{white-space:pre-wrap;font-family:inherit;margin:0;line-height:1.6}</style></head><body><h1>${safeTitle}</h1>${rows}</body></html>`;
+      mime = "text/html;charset=utf-8";
+      ext = "html";
+    } else {
+      body = `# ${currentSession.title || "Chat"}\n\n` + (currentSession.messages || []).map((m) => {
+        const who = m.role === "user" ? "**User**" : `**${m.modelName || "Assistant"}**`;
+        return `### ${who}\n\n${textValue(m.content)}`;
+      }).join("\n\n---\n\n");
+      mime = "text/markdown;charset=utf-8";
+      ext = "md";
+    }
+
+    const blob = new Blob([body], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${safeTitle}.${ext}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleSelectSlashItem = (item) => {
@@ -1873,6 +1971,15 @@ export default function BasicChatPageClient() {
 
   const streamSingleTurn = async ({ modelId, messages, tools, signal, onTextDelta }) => {
     const payload = { model: modelId, messages, stream: true };
+    if (sampling.temperature !== "" && !Number.isNaN(Number(sampling.temperature))) {
+      payload.temperature = Number(sampling.temperature);
+    }
+    if (sampling.topP !== "" && !Number.isNaN(Number(sampling.topP))) {
+      payload.top_p = Number(sampling.topP);
+    }
+    if (sampling.maxTokens !== "" && Number(sampling.maxTokens) > 0) {
+      payload.max_tokens = parseInt(sampling.maxTokens, 10);
+    }
     if (tools && tools.length > 0) {
       payload.tools = tools;
       payload.tool_choice = "auto";
@@ -1958,7 +2065,104 @@ export default function BasicChatPageClient() {
   const executeConversationTurn = async ({ sessionId, model, baseMessages, titleSeed, seedAttachments, forceMode }) => {
     const effectiveMode = forceMode || mode;
     const isAgentMode = effectiveMode === "agent";
+    const isCompareMode = effectiveMode === "compare" && compareModel;
     const assistantMessageId = createId();
+
+    if (isCompareMode) {
+      const pair = [
+        { key: "a", model, content: "", ttftMs: null, totalMs: null, status: "streaming" },
+        { key: "b", model: compareModel, content: "", ttftMs: null, totalMs: null, status: "streaming" },
+      ];
+      const compareMsg = {
+        id: assistantMessageId,
+        role: "assistant",
+        mode: "compare",
+        modelName: `${model.name} vs ${compareModel.name}`,
+        content: "",
+        compareResults: pair.map((p) => ({
+          key: p.key,
+          modelName: p.model.name,
+          requestModel: p.model.requestModel,
+          content: "",
+          ttftMs: null,
+          totalMs: null,
+          status: "streaming",
+        })),
+        createdAt: new Date().toISOString(),
+        status: "streaming",
+      };
+
+      const nextMessages = [...baseMessages, compareMsg];
+      setSessions((prev) => prev.map((item) => (item.id === sessionId ? {
+        ...item,
+        mode: "compare",
+        messages: nextMessages,
+        updatedAt: new Date().toISOString(),
+        title: item.title === "New chat" ? makeSessionTitle(titleSeed, seedAttachments) : item.title,
+      } : item)));
+      setIsSending(true);
+      setStreamingMessageId(assistantMessageId);
+      abortRef.current?.abort();
+      abortRef.current = new AbortController();
+
+      const convMsgs = [
+        ...(sampling.systemPrompt.trim() ? [{ role: "system", content: sampling.systemPrompt.trim() }] : []),
+        ...baseMessages.map((m) => ({
+          role: m.role,
+          content: m.role === "user" ? buildUserContent(m) : textValue(m.content),
+        })),
+      ];
+
+      const liveState = compareMsg.compareResults.map((r) => ({ ...r }));
+      const syncCompare = (finalStatus = "streaming") => {
+        const mergedText = liveState.map((r) => `### ${r.modelName}\n${r.content}`).join("\n\n---\n\n");
+        updateSession(sessionId, (s) => ({
+          ...s,
+          messages: s.messages.map((m) =>
+            m.id === assistantMessageId
+              ? { ...m, content: mergedText, compareResults: liveState.map((r) => ({ ...r })), status: finalStatus }
+              : m
+          ),
+          updatedAt: new Date().toISOString(),
+        }));
+      };
+
+      try {
+        await Promise.all(
+          pair.map(async (slot, idx) => {
+            const started = Date.now();
+            try {
+              const res = await streamSingleTurn({
+                modelId: slot.model.requestModel || slot.model.id,
+                messages: convMsgs,
+                tools: [],
+                signal: abortRef.current.signal,
+                onTextDelta: (partial) => {
+                  if (liveState[idx].ttftMs === null) liveState[idx].ttftMs = Date.now() - started;
+                  liveState[idx].content = partial;
+                  syncCompare("streaming");
+                },
+              });
+              liveState[idx].content = res.text || liveState[idx].content || "(No response)";
+              liveState[idx].totalMs = Date.now() - started;
+              liveState[idx].status = "done";
+              syncCompare("streaming");
+            } catch (err) {
+              liveState[idx].content = `Error: ${textValue(err?.message || err)}`;
+              liveState[idx].totalMs = Date.now() - started;
+              liveState[idx].status = "error";
+              syncCompare("streaming");
+            }
+          })
+        );
+        syncCompare("done");
+      } finally {
+        setIsSending(false);
+        setStreamingMessageId("");
+        abortRef.current = null;
+      }
+      return;
+    }
 
     const lastUserText = textValue([...baseMessages].reverse().find((m) => m.role === "user")?.content || "").trim();
     let activeSkillContext = "";
@@ -2024,16 +2228,20 @@ export default function BasicChatPageClient() {
       ? `\nSaved persistent memories:\n${memories.slice(0, 8).map((m) => `- [${m.key}]: ${m.content}`).join("\n")}`
       : "";
 
+    const customSys = sampling.systemPrompt.trim() ? `\n\nUser Custom System Instructions:\n${sampling.systemPrompt.trim()}` : "";
     const workingMessages = isAgentMode
       ? [
           {
             role: "system",
             content:
-              `You are a full autonomous AGY/Hermes-class AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd, always asks user approval first), VPS health telemetry (vps_info), automated test runner (run_tests), package installer (install_package), live execution checklist (update_plan), persistent cross-session memory (save_memory, search_memory, delete_memory), surgical workspace code tools (list_files, find_files, grep_search, read_file, write_file, patch_file, delete_file, send_file), interactive live web preview (preview_web), rich media tools (generate_svg, generate_image, generate_audio, generate_video), HTTP REST API client (http_request), live web_search & web_fetch, skills manager (list_skills, read_skill, install_skill, delete_skill), router_status, calculator, and clock.${availableSkillsSummary}${memorySummary}${activeSkillContext}\n\nAct independently end-to-end: for complex multi-step tasks call update_plan first, write/patch files, run tests or terminal commands (awaiting user approval), verify outputs, and deliver docs, live previews, SVG, audio, or video directly in chat. Format answers with rich Markdown (supports LaTeX math/physics via $...$ and $$...$$, Mermaid diagrams, tables, callouts, and code blocks).`,
+              `You are a full autonomous AGY/Hermes-class AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd, always asks user approval first), VPS health telemetry (vps_info), automated test runner (run_tests), package installer (install_package), live execution checklist (update_plan), persistent cross-session memory (save_memory, search_memory, delete_memory), surgical workspace code tools (list_files, find_files, grep_search, read_file, write_file, patch_file, delete_file, send_file), interactive live web preview (preview_web), rich media tools (generate_svg, generate_image, generate_audio, generate_video), HTTP REST API client (http_request), live web_search & web_fetch, skills manager (list_skills, read_skill, install_skill, delete_skill), router_status, calculator, and clock.${availableSkillsSummary}${memorySummary}${activeSkillContext}${customSys}\n\nAct independently end-to-end: for complex multi-step tasks call update_plan first, write/patch files, run tests or terminal commands (awaiting user approval), verify outputs, and deliver docs, live previews, SVG, audio, or video directly in chat. Format answers with rich Markdown (supports LaTeX math/physics via $...$ and $$...$$, Mermaid diagrams, tables, callouts, and code blocks).`,
           },
           ...conversationMessages,
         ]
-      : conversationMessages;
+      : [
+          ...(sampling.systemPrompt.trim() ? [{ role: "system", content: sampling.systemPrompt.trim() }] : []),
+          ...conversationMessages,
+        ];
 
     const stepsList = [];
     const artifactsList = [];
@@ -2439,8 +2647,8 @@ export default function BasicChatPageClient() {
 
           <button
             type="button"
-            onClick={() => setModelMenuOpen(true)}
-            className="flex min-w-0 max-w-[230px] sm:max-w-[320px] items-center gap-2.5 rounded-2xl px-2.5 sm:px-3 h-10 bg-black/[0.03] dark:bg-white/[0.04] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] border border-transparent hover:border-border/50 text-left transition-all cursor-pointer"
+            onClick={() => { setPickingSlot("primary"); setModelMenuOpen(true); }}
+            className="flex min-w-0 max-w-[200px] sm:max-w-[280px] items-center gap-2.5 rounded-2xl px-2.5 sm:px-3 h-10 bg-black/[0.03] dark:bg-white/[0.04] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] border border-transparent hover:border-border/50 text-left transition-all cursor-pointer"
           >
             <div className="size-6 rounded-lg flex items-center justify-center shrink-0 overflow-hidden bg-black/[0.04] dark:bg-white/[0.06]">
               {activeModel?.providerId === "__combos__" ? (
@@ -2464,9 +2672,49 @@ export default function BasicChatPageClient() {
               <p className="hidden sm:block truncate text-[10px] font-mono text-text-muted leading-tight">{modelSubLabel}</p>
             </div>
           </button>
+
+          {mode === "compare" && (
+            <button
+              type="button"
+              onClick={() => { setPickingSlot("compare"); setModelMenuOpen(true); }}
+              className="flex min-w-0 max-w-[160px] sm:max-w-[220px] items-center gap-2 rounded-2xl px-2.5 h-10 border border-primary/35 bg-primary/10 text-left transition-all cursor-pointer"
+              title="Select second model for Arena Compare"
+            >
+              <Columns2 className="size-3.5 text-primary shrink-0" />
+              <div className="min-w-0 flex-1">
+                <span className="block text-xs font-semibold text-text-main truncate">{compareModel?.name || "Model B"}</span>
+                <span className="hidden sm:block text-[10px] font-mono text-primary truncate">vs Model B</span>
+              </div>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {currentMessages.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setExportMenuOpen((v) => !v)}
+                className="inline-flex items-center justify-center size-9 rounded-xl glass-pill hover:border-primary/35 text-text-muted hover:text-text-main transition-all cursor-pointer"
+                title="Export conversation"
+              >
+                <Download className="size-4" />
+              </button>
+              {exportMenuOpen && (
+                <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-44 rounded-2xl glass-menu p-1.5 scale-in">
+                  <button type="button" onClick={() => handleExportSession("md")} className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                    Export Markdown (.md)
+                  </button>
+                  <button type="button" onClick={() => handleExportSession("html")} className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                    Export HTML (.html)
+                  </button>
+                  <button type="button" onClick={() => handleExportSession("json")} className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                    Export JSON (.json)
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {mode === "agent" && (
             <button
               type="button"
@@ -2788,7 +3036,40 @@ export default function BasicChatPageClient() {
                         </div>
                       )}
 
-                      {content ? (
+                      {Array.isArray(message.compareResults) && message.compareResults.length > 0 ? (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-1">
+                          {message.compareResults.map((slot) => (
+                            <div key={slot.key} className="rounded-2xl glass-card p-4 flex flex-col gap-2.5 min-w-0">
+                              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/50">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-text-main truncate">{slot.modelName}</p>
+                                  <p className="text-[10px] font-mono text-text-muted truncate">{slot.requestModel}</p>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {slot.ttftMs !== null && (
+                                    <span className="px-1.5 py-0.5 rounded-md glass-pill text-[10px] font-mono text-emerald-500">
+                                      TTFT {slot.ttftMs}ms
+                                    </span>
+                                  )}
+                                  {slot.totalMs !== null && (
+                                    <span className="px-1.5 py-0.5 rounded-md glass-pill text-[10px] font-mono text-text-muted">
+                                      {(slot.totalMs / 1000).toFixed(1)}s
+                                    </span>
+                                  )}
+                                  {slot.status === "streaming" && <Loader2 className="size-3.5 animate-spin text-primary" />}
+                                </div>
+                              </div>
+                              <div className="min-w-0">
+                                {slot.content ? (
+                                  <MarkdownContent content={slot.content} />
+                                ) : (
+                                  <span className="text-xs text-text-muted">Streaming...</span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : content ? (
                         <MarkdownContent
                           content={content}
                           onImageClick={(src) => setPreviewDoc({ name: "Image", kind: "image", dataUrl: src, ext: "png" })}
@@ -3219,13 +3500,13 @@ export default function BasicChatPageClient() {
                       setSlashMenuForceOpen(false);
                     }}
                     className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                      mode === "agent"
+                      mode !== "chat"
                         ? "border-primary/35 bg-primary/10 text-primary"
                         : "glass-pill text-text-main hover:border-primary/35"
                     }`}
                   >
-                    {mode === "agent" ? <Bot className="size-3.5" /> : <MessageSquare className="size-3.5" />}
-                    <span>{mode === "agent" ? "Agent" : "Chat"}</span>
+                    {mode === "agent" ? <Bot className="size-3.5" /> : mode === "compare" ? <Columns2 className="size-3.5" /> : <MessageSquare className="size-3.5" />}
+                    <span>{mode === "agent" ? "Agent" : mode === "compare" ? "Compare" : "Chat"}</span>
                     <ChevronDown className={`size-3.5 transition-transform ${modeMenuOpen ? "rotate-180" : ""}`} />
                   </button>
 
@@ -3264,9 +3545,112 @@ export default function BasicChatPageClient() {
                             <p className="text-xs font-semibold">Agent Mode</p>
                             {mode === "agent" && <Check className="size-3.5" />}
                           </div>
-                          <p className="text-[10px] text-text-muted mt-0.5">Terminal, tests, skills, workspace files, live preview & media.</p>
+                          <p className="text-[10px] text-text-muted mt-0.5">VPS terminal, tests, skills, memory, workspace & media.</p>
                         </div>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => { setMode("compare"); setModeMenuOpen(false); }}
+                        className={`w-full flex items-start gap-2.5 px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer mt-0.5 ${
+                          mode === "compare"
+                            ? "bg-primary/12 text-primary"
+                            : "text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
+                        }`}
+                      >
+                        <Columns2 className="size-4 mt-0.5 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between">
+                            <p className="text-xs font-semibold">Arena Compare</p>
+                            {mode === "compare" && <Check className="size-3.5" />}
+                          </div>
+                          <p className="text-[10px] text-text-muted mt-0.5">Compare 2 models side-by-side with live TTFT & speed.</p>
+                        </div>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSamplingOpen((v) => !v);
+                      setAttachMenuOpen(false);
+                      setModeMenuOpen(false);
+                      setToolsMenuOpen(false);
+                      setSlashMenuForceOpen(false);
+                    }}
+                    className={`inline-flex items-center justify-center size-9 rounded-xl border transition-all cursor-pointer ${
+                      samplingOpen || sampling.systemPrompt || sampling.temperature !== "" || sampling.maxTokens !== ""
+                        ? "border-primary/40 bg-primary/12 text-primary"
+                        : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"
+                    }`}
+                    title="System Prompt & Sampling Parameters"
+                  >
+                    <SlidersHorizontal className="size-3.5" />
+                  </button>
+
+                  {samplingOpen && (
+                    <div className="absolute left-0 sm:left-auto bottom-[calc(100%+10px)] z-30 w-[min(320px,calc(100vw-2rem))] rounded-2xl glass-menu p-3.5 space-y-3 scale-in">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-semibold text-text-main">Sampling &amp; System Prompt</p>
+                        <button
+                          type="button"
+                          onClick={() => setSampling({ systemPrompt: "", temperature: "", topP: "", maxTokens: "" })}
+                          className="text-[11px] text-primary hover:underline cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-text-muted">System Prompt</label>
+                        <textarea
+                          value={sampling.systemPrompt}
+                          onChange={(e) => setSampling((s) => ({ ...s, systemPrompt: e.target.value }))}
+                          placeholder="Optional persona or custom instructions..."
+                          rows={3}
+                          className="w-full p-2.5 rounded-xl glass-input text-xs text-text-main resize-none focus:outline-none"
+                        />
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-medium text-text-muted">Temp (0-2)</label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            max="2"
+                            value={sampling.temperature}
+                            onChange={(e) => setSampling((s) => ({ ...s, temperature: e.target.value }))}
+                            placeholder="auto"
+                            className="w-full h-8 px-2 rounded-lg glass-input text-xs font-mono text-text-main focus:outline-none"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-medium text-text-muted">Top-P</label>
+                          <input
+                            type="number"
+                            step="0.05"
+                            min="0"
+                            max="1"
+                            value={sampling.topP}
+                            onChange={(e) => setSampling((s) => ({ ...s, topP: e.target.value }))}
+                            placeholder="auto"
+                            className="w-full h-8 px-2 rounded-lg glass-input text-xs font-mono text-text-main focus:outline-none"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-medium text-text-muted">Max Tok</label>
+                          <input
+                            type="number"
+                            min="16"
+                            value={sampling.maxTokens}
+                            onChange={(e) => setSampling((s) => ({ ...s, maxTokens: e.target.value }))}
+                            placeholder="auto"
+                            className="w-full h-8 px-2 rounded-lg glass-input text-xs font-mono text-text-main focus:outline-none"
+                          />
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>

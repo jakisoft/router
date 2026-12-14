@@ -7,6 +7,7 @@ import { useNotificationStore } from "@/store/notificationStore";
 import Sidebar from "../Sidebar";
 import Header from "../Header";
 import CommandPalette from "../CommandPalette";
+import MobileBottomNav from "../MobileBottomNav";
 
 function getToastStyle(type) {
   if (type === "success") {
@@ -137,9 +138,10 @@ export default function DashboardLayout({ children }) {
             onOpenCommand={() => setCommandOpen(true)}
           />
         )}
-        <div className={`flex-1 overflow-x-hidden custom-scrollbar ${pathname === "/dashboard/basic-chat" ? "flex flex-col overflow-hidden" : "overflow-y-auto p-3.5 sm:p-5 lg:p-7"}`}>
+        <div className={`flex-1 overflow-x-hidden custom-scrollbar ${pathname === "/dashboard/basic-chat" ? "flex flex-col overflow-hidden" : "overflow-y-auto p-3.5 pb-24 sm:p-5 sm:pb-24 lg:p-7 lg:pb-7"}`}>
           <div className={`${pathname === "/dashboard/basic-chat" ? "flex-1 w-full h-full min-h-0 flex flex-col" : "max-w-[1440px] mx-auto"}`}>{children}</div>
         </div>
+        <MobileBottomNav onOpenMenu={() => setSidebarOpen(true)} />
       </main>
 
       <CommandPalette isOpen={commandOpen} onClose={() => setCommandOpen(false)} />

@@ -25,6 +25,7 @@ import { resolveSmartChoice } from "../services/systemoneRouter.js";
 import { updateRecentIpLogModel, getApiKeyByKey } from "@/lib/localDb";
 import { extractRequestIp } from "@/lib/ipSecurity";
 import { enforceApiKeyLimits } from "@/lib/keyLimitsEnforcer";
+import { checkGlobalBudget } from "@/lib/budgetGuard";
 import {
     getSecurityConfigCached,
     sanitizeErrorResponseIfNeeded,
@@ -69,6 +70,13 @@ export async function handleChat(request, clientRawRequest = null, options = {})
         log.debug("AUTH", isInternalDashboard ? "Dashboard playground session" : "No API key provided (local mode)");
     }
     const settings = await getSettings();
+    if (!isInternalDashboard) {
+        const budgetCheck = await checkGlobalBudget(settings);
+        if (!budgetCheck.allowed) {
+            log.warn("BUDGET", budgetCheck.reason);
+            return errorResponse(HTTP_STATUS.RATE_LIMITED || 429, budgetCheck.reason);
+        }
+    }
     if (!isInternalDashboard && settings.requireApiKey) {
         if (!apiKey) {
             log.warn("AUTH", "Missing API key (requireApiKey=true)");

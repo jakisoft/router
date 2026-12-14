@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { RequestLogger, UsagePageSkeleton, SegmentedControl } from "@/shared/components";
 import UsageStats from "@/shared/components/UsageStats";
 import RequestDetailsTab from "./components/RequestDetailsTab";
+import HealthCircuitStrip from "./components/HealthCircuitStrip";
 
 const PERIODS = [
   { value: "live", label: "Live" },
@@ -67,6 +68,7 @@ function UsageContent() {
 
       {activeTab === "overview" && (
         <Suspense fallback={<UsagePageSkeleton />}>
+          <HealthCircuitStrip />
           <UsageStats period={period} setPeriod={setPeriod} hidePeriodSelector />
         </Suspense>
       )}

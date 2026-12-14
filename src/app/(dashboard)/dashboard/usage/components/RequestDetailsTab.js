@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import Card from "@/shared/components/Card";
 import Button from "@/shared/components/Button";
 import Drawer from "@/shared/components/Drawer";
@@ -84,6 +85,7 @@ function CollapsibleSection({ title, children, defaultOpen = false, icon = null 
 }
 
 export default function RequestDetailsTab() {
+  const router = useRouter();
   const [details, setDetails] = useState([]);
   const [pagination, setPagination] = useState({
     page: 1,
@@ -149,6 +151,33 @@ export default function RequestDetailsTab() {
   const handleViewDetail = (detail) => {
     setSelectedDetail(detail);
     setIsDrawerOpen(true);
+  };
+
+  const handleReplayInPlayground = (detail) => {
+    if (!detail) return;
+    const reqBody = detail.request?.body || detail.request || {};
+    const messages = Array.isArray(reqBody?.messages) ? reqBody.messages : [];
+    const lastUser = [...messages].reverse().find((m) => m?.role === "user");
+    let prompt = "";
+    if (typeof lastUser?.content === "string") {
+      prompt = lastUser.content;
+    } else if (Array.isArray(lastUser?.content)) {
+      prompt = lastUser.content.filter((p) => p?.type === "text").map((p) => p.text).join("\n");
+    } else if (typeof reqBody?.input === "string") {
+      prompt = reqBody.input;
+    } else if (typeof reqBody?.prompt === "string") {
+      prompt = reqBody.prompt;
+    }
+    const targetModel = detail.provider && detail.model && !String(detail.model).includes("/")
+      ? `${detail.provider}/${detail.model}`
+      : detail.model || "";
+    try {
+      sessionStorage.setItem(
+        "basic-chat.replay",
+        JSON.stringify({ model: targetModel, prompt: prompt || "" })
+      );
+    } catch {}
+    router.push("/dashboard/basic-chat");
   };
 
   const handlePageChange = (newPage) => {
@@ -335,6 +364,12 @@ export default function RequestDetailsTab() {
       >
         {selectedDetail && (
           <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/50">
+              <span className="text-xs text-text-muted">Inspect latency, payload, or replay directly in Playground</span>
+              <Button size="sm" icon="play_arrow" onClick={() => handleReplayInPlayground(selectedDetail)}>
+                Replay in Playground
+              </Button>
+            </div>
             <div className="grid min-w-0 grid-cols-1 gap-4 text-sm sm:grid-cols-2">
               <div className="min-w-0">
                 <span className="text-text-muted">ID:</span>{" "}

@@ -34,6 +34,7 @@ import {
 import { Card, Button, Input, Modal, ConfirmModal, IpSecuritySkeleton, Toggle } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import CountryFlag from "./CountryFlag";
+import AdminAuditPanel from "./AdminAuditPanel";
 
 const DURATION_OPTIONS = [
   { value: "permanent", label: "Permanent", minutes: 0 },
@@ -2098,6 +2099,8 @@ export default function IpSecurityPageClient() {
           </div>
         ) : null}
       </Modal>
+
+      <AdminAuditPanel />
 
       <ConfirmModal
         isOpen={Boolean(confirmState)}
