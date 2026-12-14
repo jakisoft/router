@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { X, Download, Copy, Check, FileText, Eye, Code2, Loader2 } from "lucide-react";
-import MarkdownContent from "./MarkdownContent";
+import { X, Download, Copy, Check, FileText, Eye, Code2, Loader2, Film, Music } from "lucide-react";
+import MarkdownContent, { CustomCodeBlock } from "./MarkdownContent";
 
 function formatBytes(bytes = 0) {
   const n = Number(bytes || 0);
@@ -24,6 +24,8 @@ export default function DocPreviewModal({ doc, onClose }) {
 
   const ext = String(doc?.ext || "").toLowerCase();
   const isImage = doc?.kind === "image" || ["png", "jpg", "jpeg", "webp", "gif"].includes(ext);
+  const isAudio = doc?.kind === "audio" || ["mp3", "wav", "ogg", "m4a", "aac", "flac", "opus"].includes(ext);
+  const isVideo = doc?.kind === "video" || ["mp4", "webm", "mov", "mkv"].includes(ext);
   const isSvg = ext === "svg";
   const isMarkdown = ext === "md" || ext === "markdown";
   const isHtml = ext === "html" || ext === "htm";
@@ -42,7 +44,7 @@ export default function DocPreviewModal({ doc, onClose }) {
       setLoadedText(inlineText);
       return;
     }
-    if (doc.url && !isImage && !isPdf) {
+    if (doc.url && !isImage && !isAudio && !isVideo && !isPdf) {
       let cancelled = false;
       setLoading(true);
       fetch(`${doc.url}&format=json`, { cache: "no-store" })
@@ -59,7 +61,7 @@ export default function DocPreviewModal({ doc, onClose }) {
       return () => { cancelled = true; };
     }
     setLoadedText("");
-  }, [doc, isImage, isPdf]);
+  }, [doc, isImage, isAudio, isVideo, isPdf]);
 
   const csvRows = useMemo(() => (isCsv && loadedText ? parseCsvRows(loadedText) : []), [isCsv, loadedText]);
 
@@ -100,19 +102,21 @@ export default function DocPreviewModal({ doc, onClose }) {
     }
   };
 
+  const HeaderIcon = isVideo ? Film : isAudio ? Music : FileText;
+
   return (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-6 bg-black/55 backdrop-blur-md fade-in"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden rounded-3xl glass-modal scale-in"
+        className="w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden rounded-3xl glass-menu scale-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-border/60 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="size-8 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
-              <FileText className="size-4" />
+              <HeaderIcon className="size-4" />
             </div>
             <div className="min-w-0">
               <p className="text-sm font-semibold text-text-main truncate">{doc.name || "Preview"}</p>
@@ -149,7 +153,7 @@ export default function DocPreviewModal({ doc, onClose }) {
               </div>
             )}
 
-            {loadedText && !isImage && (
+            {loadedText && !isImage && !isAudio && !isVideo && (
               <button
                 type="button"
                 onClick={handleCopy}
@@ -184,10 +188,27 @@ export default function DocPreviewModal({ doc, onClose }) {
           {loading ? (
             <div className="py-16 flex items-center justify-center gap-2 text-xs text-text-muted">
               <Loader2 className="size-4 animate-spin text-primary" />
-              <span>Loading document...</span>
+              <span>Loading content...</span>
+            </div>
+          ) : isVideo && mediaSrc ? (
+            <div className="flex items-center justify-center">
+              <video
+                src={mediaSrc}
+                controls
+                playsInline
+                className="max-h-[70vh] w-full max-w-3xl rounded-2xl bg-black shadow-lg"
+              />
+            </div>
+          ) : isAudio && mediaSrc ? (
+            <div className="py-12 max-w-xl mx-auto flex flex-col items-center gap-4">
+              <div className="size-16 rounded-2xl bg-primary/14 text-primary flex items-center justify-center">
+                <Music className="size-8" />
+              </div>
+              <p className="text-sm font-semibold text-text-main">{doc.name}</p>
+              <audio src={mediaSrc} controls className="w-full" />
             </div>
           ) : isSvg && viewMode === "rendered" ? (
-            <div className="flex items-center justify-center min-h-[320px] rounded-2xl bg-white/90 dark:bg-zinc-900/80 p-4 border border-border/50">
+            <div className="flex items-center justify-center min-h-[320px] rounded-2xl bg-white/95 dark:bg-zinc-900/90 p-4 border border-border/50">
               {mediaSrc ? (
                 <img src={mediaSrc} alt={doc.name} className="max-h-[65vh] max-w-full object-contain" />
               ) : (
@@ -238,9 +259,7 @@ export default function DocPreviewModal({ doc, onClose }) {
               </table>
             </div>
           ) : (
-            <pre className="p-4 rounded-2xl border border-border/50 bg-black/[0.03] dark:bg-black/35 text-xs font-mono text-text-main whitespace-pre-wrap break-words leading-6">
-              {loadedText || doc.note || "No previewable text content available."}
-            </pre>
+            <CustomCodeBlock code={loadedText || doc.note || "No previewable text content available."} lang={ext || "text"} />
           )}
         </div>
       </div>

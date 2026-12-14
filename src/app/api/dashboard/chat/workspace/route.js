@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assertDashboardAdmin } from "@/lib/dashboardAuthCheck";
 import {
   listWorkspaceFiles,
   writeWorkspaceFile,
@@ -7,6 +8,8 @@ import {
 } from "@/lib/agentWorkspace";
 
 export async function GET(request) {
+  const auth = await assertDashboardAdmin(request);
+  if (!auth.ok) return auth.response;
   try {
     const { searchParams } = new URL(request.url);
     const sessionId = sanitizeSessionId(searchParams.get("sessionId"));
@@ -18,6 +21,8 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
+  const auth = await assertDashboardAdmin(request);
+  if (!auth.ok) return auth.response;
   try {
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("multipart/form-data")) {
@@ -49,6 +54,8 @@ export async function POST(request) {
 }
 
 export async function DELETE(request) {
+  const auth = await assertDashboardAdmin(request);
+  if (!auth.ok) return auth.response;
   try {
     const { searchParams } = new URL(request.url);
     const sessionId = sanitizeSessionId(searchParams.get("sessionId"));

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import zlib from "node:zlib";
+import { assertDashboardAdmin } from "@/lib/dashboardAuthCheck";
 
 const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 const MAX_OUTPUT_CHARS = 100000;
@@ -192,6 +193,8 @@ function extractPdfText(buffer) {
 }
 
 export async function POST(request) {
+  const auth = await assertDashboardAdmin(request);
+  if (!auth.ok) return auth.response;
   try {
     const formData = await request.formData();
     const file = formData.get("file");

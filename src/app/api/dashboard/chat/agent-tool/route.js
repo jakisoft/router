@@ -1,17 +1,38 @@
 import { NextResponse } from "next/server";
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { assertDashboardAdmin } from "@/lib/dashboardAuthCheck";
 import { assertPublicUrlResolved } from "@/shared/utils/ssrfGuard";
 import { getProviderConnections, getCombos } from "@/lib/localDb";
 import { getUsageStats } from "@/lib/usageDb";
 import {
+  getSessionDir,
   listWorkspaceFiles,
   readWorkspaceFile,
   writeWorkspaceFile,
   deleteWorkspaceFile,
   sanitizeSessionId,
+  isTextFile,
 } from "@/lib/agentWorkspace";
+import {
+  listAgentSkills,
+  getAgentSkill,
+  installAgentSkill,
+  deleteAgentSkill,
+} from "@/lib/agentSkills";
+import {
+  listMemories,
+  searchMemories,
+  saveMemory,
+  deleteMemory,
+} from "@/lib/agentMemory";
 
 const MAX_FETCH_CHARS = 14000;
 const MAX_READ_CHARS = 32000;
+const MAX_CMD_OUTPUT = 24000;
+const TERMINAL_TIMEOUT_MS = 35000;
 
 function stripHtmlToText(html) {
   return String(html || "")
@@ -30,6 +51,431 @@ function stripHtmlToText(html) {
     .replace(/[ \t]{2,}/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+const BLOCKED_CMD_PATTERNS = [
+  /\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+\/(\s|$|\*)/i,
+  /\brm\s+-[a-z]*f[a-z]*r[a-z]*\s+\/(\s|$|\*)/i,
+  /\bmkfs(\.[a-z0-9]+)?\b/i,
+  /\bdd\s+[^|;]*\bof=\/dev\/(sd|vd|nvme|hd|xvd)/i,
+  /:\(\)\s*\{\s*:\|:\s*&\s*\}\s*;\s*:/,
+  /\b(shutdown|reboot|poweroff|halt|init\s+[06])\b/i,
+];
+
+const SENSITIVE_ENV_KEY = /(SECRET|PASSWORD|PASSWD|API_KEY|TOKEN|PRIVATE_KEY|CREDENTIALS)/i;
+
+function buildSafeExecEnv(workspaceDir) {
+  const safeEnv = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (SENSITIVE_ENV_KEY.test(k)) continue;
+    safeEnv[k] = v;
+  }
+  safeEnv.WORKSPACE_DIR = workspaceDir;
+  safeEnv.TERM = "dumb";
+  safeEnv.CI = "1";
+  return safeEnv;
+}
+
+function assertSafeCommand(command) {
+  const cmd = String(command || "").trim();
+  if (!cmd) throw new Error("Missing command parameter");
+  for (const pat of BLOCKED_CMD_PATTERNS) {
+    if (pat.test(cmd)) {
+      throw new Error("Blocked destructive system command for VPS safety");
+    }
+  }
+  return cmd;
+}
+
+function resolveExecCwd(sessionId, requestedCwd) {
+  const { dir } = getSessionDir(sessionId);
+  const raw = String(requestedCwd || "").trim();
+  if (!raw || raw === "workspace") return dir;
+  const resolved = path.resolve(raw);
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+    throw new Error(`Directory not found: ${resolved}`);
+  }
+  return resolved;
+}
+
+function execInWorkspace(sessionId, command, timeoutMs = TERMINAL_TIMEOUT_MS, requestedCwd = "") {
+  const safeCmd = assertSafeCommand(command);
+  const { dir: workspaceDir } = getSessionDir(sessionId);
+  const cwd = resolveExecCwd(sessionId, requestedCwd);
+  const started = Date.now();
+  return new Promise((resolve) => {
+    execFile(
+      "/bin/bash",
+      ["-lc", safeCmd],
+      {
+        cwd,
+        timeout: Math.min(60000, Math.max(2000, Number(timeoutMs) || TERMINAL_TIMEOUT_MS)),
+        maxBuffer: 2 * 1024 * 1024,
+        env: buildSafeExecEnv(workspaceDir),
+      },
+      (error, stdout, stderr) => {
+        const out = String(stdout || "");
+        const err = String(stderr || "");
+        const exitCode = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+        resolve({
+          command: safeCmd,
+          cwd,
+          exitCode,
+          timedOut: Boolean(error?.killed),
+          durationMs: Date.now() - started,
+          stdout: out.length > MAX_CMD_OUTPUT ? `${out.slice(0, MAX_CMD_OUTPUT)}\n[Output truncated]` : out,
+          stderr: err.length > MAX_CMD_OUTPUT ? `${err.slice(0, MAX_CMD_OUTPUT)}\n[Stderr truncated]` : err,
+        });
+      }
+    );
+  });
+}
+
+async function runTerminal(sessionId, args) {
+  const command = String(args?.command || "").trim();
+  if (!command) return { error: "Missing command parameter" };
+  return await execInWorkspace(sessionId, command, args?.timeoutMs, args?.cwd);
+}
+
+async function runVpsInfo(sessionId) {
+  const memTotal = os.totalmem();
+  const memFree = os.freemem();
+  const disk = await execInWorkspace(sessionId, "df -h / | tail -n 1", 5000, "/").catch(() => null);
+  return {
+    hostname: os.hostname(),
+    platform: `${os.platform()} ${os.release()} (${os.arch()})`,
+    cpus: os.cpus()?.length || 0,
+    loadAvg: os.loadavg().map((n) => Number(n.toFixed(2))),
+    uptimeHours: Number((os.uptime() / 3600).toFixed(2)),
+    memoryUsedMb: Math.round((memTotal - memFree) / (1024 * 1024)),
+    memoryTotalMb: Math.round(memTotal / (1024 * 1024)),
+    rootDisk: disk?.stdout?.trim() || null,
+  };
+}
+
+async function runInstallPackage(sessionId, args) {
+  const manager = String(args?.manager || "npm").toLowerCase();
+  const pkgs = (Array.isArray(args?.packages) ? args.packages : String(args?.packages || "").split(/\s+/))
+    .map((p) => String(p).trim())
+    .filter((p) => /^[a-zA-Z0-9@._/\-=<>~^]+$/.test(p));
+  if (pkgs.length === 0) return { error: "Provide one or more valid package names" };
+
+  const { dir } = getSessionDir(sessionId);
+  let cmd;
+  if (manager === "pip" || manager === "python") {
+    cmd = `python3 -m pip install --target ./.pylibs ${pkgs.join(" ")}`;
+  } else {
+    if (!fs.existsSync(path.join(dir, "package.json"))) {
+      fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "agent-workspace", private: true, type: "module" }, null, 2));
+    }
+    cmd = `npm install --no-audit --no-fund ${pkgs.join(" ")}`;
+  }
+  return await execInWorkspace(sessionId, cmd, 55000);
+}
+
+async function runTests(sessionId, args) {
+  const { dir } = getSessionDir(sessionId);
+  let cmd = String(args?.command || "").trim();
+  const targetFile = String(args?.file || "").trim();
+
+  if (!cmd) {
+    if (targetFile) {
+      if (targetFile.endsWith(".py")) cmd = `python3 -m unittest "${targetFile}"`;
+      else if (targetFile.endsWith(".js") || targetFile.endsWith(".mjs")) cmd = `node --test "${targetFile}"`;
+      else cmd = `node "${targetFile}"`;
+    } else if (fs.existsSync(path.join(dir, "package.json"))) {
+      cmd = "npm test";
+    } else {
+      const files = fs.readdirSync(dir);
+      const jsTest = files.find((f) => /\.test\.(js|mjs|cjs)$/.test(f));
+      const pyTest = files.find((f) => /^test_.*\.py$|_test\.py$/.test(f));
+      if (jsTest) cmd = "node --test";
+      else if (pyTest) cmd = "python3 -m unittest discover -v";
+      else return { error: "No test files or package.json found in workspace. Pass a custom command or file." };
+    }
+  }
+
+  const res = await execInWorkspace(sessionId, cmd, args?.timeoutMs || 35000);
+  return {
+    passed: res.exitCode === 0 && !res.timedOut,
+    ...res,
+  };
+}
+
+function runFindFiles(sessionId, args) {
+  const pattern = String(args?.pattern || "").trim().toLowerCase();
+  const all = listWorkspaceFiles(sessionId);
+  const matched = pattern
+    ? all.filter((f) => f.path.toLowerCase().includes(pattern) || f.name.toLowerCase().includes(pattern))
+    : all;
+  return { count: matched.length, files: matched };
+}
+
+function runGrepSearch(sessionId, args) {
+  const query = String(args?.query || "").trim();
+  if (!query) return { error: "Missing query parameter" };
+  const isRegex = Boolean(args?.isRegex);
+  const caseSensitive = Boolean(args?.caseSensitive);
+  let matcher;
+  try {
+    matcher = isRegex
+      ? new RegExp(query, caseSensitive ? "g" : "gi")
+      : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), caseSensitive ? "g" : "gi");
+  } catch (err) {
+    return { error: `Invalid regex: ${err.message}` };
+  }
+
+  const files = listWorkspaceFiles(sessionId).filter((f) => isTextFile(f.name));
+  const matches = [];
+  for (const file of files) {
+    if (matches.length >= 60) break;
+    try {
+      const entry = readWorkspaceFile(sessionId, file.path);
+      const lines = (entry.text || "").split(/\r?\n/);
+      lines.forEach((line, idx) => {
+        if (matches.length >= 60) return;
+        matcher.lastIndex = 0;
+        if (matcher.test(line)) {
+          matches.push({ path: file.path, line: idx + 1, text: line.trim().slice(0, 240) });
+        }
+      });
+    } catch {}
+  }
+  return { query, count: matches.length, matches };
+}
+
+function runPatchFile(sessionId, args) {
+  const filePath = String(args?.path || "").trim();
+  const target = String(args?.target ?? "");
+  const replacement = String(args?.replacement ?? "");
+  const replaceAll = Boolean(args?.replaceAll);
+  if (!filePath || !target) return { error: "path and target are required" };
+  const entry = readWorkspaceFile(sessionId, filePath);
+  if (entry.text === null) return { error: "Cannot patch binary file" };
+  if (!entry.text.includes(target)) {
+    return { error: `Target snippet not found in ${filePath}` };
+  }
+  const updated = replaceAll
+    ? entry.text.split(target).join(replacement)
+    : entry.text.replace(target, replacement);
+  const saved = writeWorkspaceFile(sessionId, filePath, updated);
+  return { patched: true, file: saved };
+}
+
+function runUpdatePlan(args) {
+  const rawSteps = Array.isArray(args?.steps) ? args.steps : [];
+  const steps = rawSteps.slice(0, 12).map((s, idx) => ({
+    id: `step_${idx}`,
+    title: String(s?.title || s || "").trim(),
+    status: ["pending", "in_progress", "done", "failed"].includes(s?.status) ? s.status : "pending",
+  })).filter((s) => s.title);
+  return { updated: true, plan: steps };
+}
+
+function runPreviewWeb(sessionId, args) {
+  const rawPath = String(args?.path || "preview.html").trim();
+  const filePath = rawPath.toLowerCase().endsWith(".html") || rawPath.toLowerCase().endsWith(".htm") || rawPath.toLowerCase().endsWith(".svg")
+    ? rawPath
+    : `${rawPath}.html`;
+  const html = args?.html !== undefined ? String(args.html) : null;
+  const title = String(args?.title || filePath).trim();
+
+  let saved;
+  let previewText = "";
+  if (html !== null) {
+    saved = writeWorkspaceFile(sessionId, filePath, html);
+    previewText = html;
+  } else {
+    const existing = readWorkspaceFile(sessionId, filePath);
+    saved = {
+      name: existing.name,
+      path: existing.path,
+      ext: existing.ext,
+      size: existing.size,
+      kind: existing.kind,
+      mimeType: existing.mimeType,
+      url: existing.url,
+      downloadUrl: existing.downloadUrl,
+    };
+    previewText = existing.text || "";
+  }
+
+  return {
+    previewReady: true,
+    file: saved,
+    deliverArtifact: {
+      ...saved,
+      livePreview: true,
+      title,
+      previewText: previewText.slice(0, 80000),
+    },
+  };
+}
+
+function buildToneWavBuffer(frequency = 440, durationSec = 1.5, sampleRate = 22050) {
+  const numSamples = Math.floor(sampleRate * Math.min(10, Math.max(0.2, durationSec)));
+  const dataSize = numSamples * 2;
+  const buf = Buffer.alloc(44 + dataSize);
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + dataSize, 4);
+  buf.write("WAVE", 8);
+  buf.write("fmt ", 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(dataSize, 40);
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate;
+    const env = Math.min(1, i / 500) * Math.min(1, (numSamples - i) / 800);
+    const val = Math.sin(2 * Math.PI * frequency * t) * 0.35 * env;
+    buf.writeInt16LE(Math.round(val * 32767), 44 + i * 2);
+  }
+  return buf;
+}
+
+async function runGenerateAudio(sessionId, args) {
+  const rawName = String(args?.filename || `audio_${Date.now()}.wav`).trim();
+  const text = String(args?.text || "").trim();
+  const model = String(args?.model || "").trim();
+  const voice = String(args?.voice || "alloy").trim();
+
+  if (text && model) {
+    try {
+      const port = process.env.PORT || 20127;
+      const ttsRes = await fetch(`http://127.0.0.1:${port}/api/v1/audio/speech`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model, input: text, voice }),
+      });
+      if (ttsRes.ok) {
+        const arrBuf = await ttsRes.arrayBuffer();
+        const fileName = /\.(mp3|wav|ogg|opus)$/i.test(rawName) ? rawName : `${rawName.replace(/\.[^.]+$/, "")}.mp3`;
+        const saved = writeWorkspaceFile(sessionId, fileName, Buffer.from(arrBuf));
+        return { generated: true, source: "tts", file: saved, deliverArtifact: saved };
+      }
+    } catch {}
+  }
+
+  const freq = Number(args?.frequency || 523.25);
+  const dur = Number(args?.duration || 1.5);
+  const fileName = rawName.toLowerCase().endsWith(".wav") ? rawName : `${rawName.replace(/\.[^.]+$/, "")}.wav`;
+  const wav = buildToneWavBuffer(freq, dur);
+  const saved = writeWorkspaceFile(sessionId, fileName, wav);
+  return {
+    generated: true,
+    source: "synth_wav",
+    note: text ? "No active TTS model specified; generated synthesized WAV clip. Pass a TTS model ID or use ffmpeg/python in run_terminal for voice audio." : "Generated synthesized WAV clip.",
+    file: saved,
+    deliverArtifact: saved,
+  };
+}
+
+async function runGenerateImage(sessionId, args) {
+  const prompt = String(args?.prompt || "").trim();
+  const model = String(args?.model || "").trim();
+  const size = String(args?.size || "1024x1024").trim();
+  const rawName = String(args?.filename || `image_${Date.now()}.png`).trim();
+  const fileName = /\.(png|jpg|jpeg|webp)$/i.test(rawName) ? rawName : `${rawName.replace(/\.[^.]+$/, "")}.png`;
+
+  if (!prompt) return { error: "Missing prompt parameter" };
+  if (!model) {
+    return { error: "Pass a connected image generation model ID (e.g. openai/gpt-image-1), or use generate_svg for vector visuals." };
+  }
+
+  const port = process.env.PORT || 20127;
+  const res = await fetch(`http://127.0.0.1:${port}/api/v1/images/generations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, prompt, size, response_format: "b64_json" }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { error: data?.error?.message || data?.error || `Image generation failed (${res.status})` };
+  }
+  const item = data?.data?.[0];
+  let buf = null;
+  if (item?.b64_json) {
+    buf = Buffer.from(item.b64_json, "base64");
+  } else if (item?.url) {
+    await assertPublicUrlResolved(item.url);
+    const imgRes = await fetch(item.url);
+    if (imgRes.ok) buf = Buffer.from(await imgRes.arrayBuffer());
+  }
+  if (!buf) return { error: "Provider did not return image bytes" };
+  const saved = writeWorkspaceFile(sessionId, fileName, buf);
+  return { generated: true, file: saved, deliverArtifact: saved };
+}
+
+async function runGenerateVideo(sessionId, args) {
+  const rawName = String(args?.filename || `clip_${Date.now()}.mp4`).trim();
+  const fileName = /\.(mp4|webm)$/i.test(rawName) ? rawName : `${rawName.replace(/\.[^.]+$/, "")}.mp4`;
+  const duration = Math.min(15, Math.max(1, Number(args?.duration || 4)));
+  const color = /^[a-zA-Z0-9#]+$/.test(String(args?.background || "")) ? String(args.background) : "#111827";
+  const text = String(args?.text || "JakyRouter Agent").replace(/[:'\\"]/g, " ").slice(0, 80);
+
+  const cmd = `ffmpeg -y -f lavfi -i "color=c=${color}:s=854x480:d=${duration}:r=24" -f lavfi -i "sine=frequency=440:duration=${duration}" -vf "drawtext=text='${text}':fontcolor=white:fontsize=36:x=(w-text_w)/2:y=(h-text_h)/2" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "${fileName}" 2>&1 || ffmpeg -y -f lavfi -i "testsrc2=size=640x360:rate=24:duration=${duration}" -c:v libx264 -pix_fmt yuv420p "${fileName}" 2>&1`;
+  const execRes = await execInWorkspace(sessionId, cmd, 30000);
+  if (execRes.exitCode !== 0) {
+    return { error: "ffmpeg is not installed or failed to render video", details: execRes.stdout || execRes.stderr };
+  }
+  const entry = readWorkspaceFile(sessionId, fileName);
+  const saved = {
+    name: entry.name,
+    path: entry.path,
+    ext: entry.ext,
+    size: entry.size,
+    kind: entry.kind,
+    mimeType: entry.mimeType,
+    url: entry.url,
+    downloadUrl: entry.downloadUrl,
+  };
+  return { generated: true, file: saved, deliverArtifact: saved };
+}
+
+async function runHttpRequest(args) {
+  const url = String(args?.url || "").trim();
+  const method = String(args?.method || "GET").toUpperCase();
+  if (!url) return { error: "Missing url parameter" };
+  if (!["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].includes(method)) {
+    return { error: `Unsupported HTTP method: ${method}` };
+  }
+  await assertPublicUrlResolved(url);
+
+  const headers = { "User-Agent": "JakyRouterAgent/1.0", ...(args?.headers && typeof args.headers === "object" ? args.headers : {}) };
+  let body;
+  if (args?.body !== undefined && method !== "GET" && method !== "HEAD") {
+    body = typeof args.body === "string" ? args.body : JSON.stringify(args.body);
+    if (!Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) {
+      headers["Content-Type"] = "application/json";
+    }
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  const started = Date.now();
+  try {
+    const res = await fetch(url, { method, headers, body, signal: controller.signal });
+    const raw = await res.text();
+    const contentType = res.headers.get("content-type") || "";
+    const truncated = raw.length > MAX_FETCH_CHARS;
+    return {
+      url: res.url || url,
+      method,
+      status: res.status,
+      ok: res.ok,
+      durationMs: Date.now() - started,
+      contentType,
+      truncated,
+      body: truncated ? `${raw.slice(0, MAX_FETCH_CHARS)}...` : raw,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function runWebFetch(args) {
@@ -103,15 +549,9 @@ async function runWebSearch(args) {
       }
       const title = stripHtmlToText(m[2]);
       const snippet = stripHtmlToText(m[3] || m[4] || "");
-      if (title && href) {
-        results.push({ title, url: href, snippet });
-      }
+      if (title && href) results.push({ title, url: href, snippet });
     }
-    return {
-      query,
-      count: results.length,
-      results,
-    };
+    return { query, count: results.length, results };
   } finally {
     clearTimeout(timeout);
   }
@@ -185,6 +625,7 @@ function runReadFile(sessionId, args) {
     return {
       path: entry.path,
       size: entry.size,
+      kind: entry.kind,
       mimeType: entry.mimeType,
       note: "Binary media file; use send_file to attach it to the chat response.",
     };
@@ -256,11 +697,7 @@ function runGenerateSvg(sessionId, args) {
   return {
     created: true,
     file: saved,
-    deliverArtifact: {
-      ...saved,
-      caption: caption || null,
-      previewText: safeSvg,
-    },
+    deliverArtifact: { ...saved, caption: caption || null, previewText: safeSvg },
   };
 }
 
@@ -295,6 +732,8 @@ function runTransformData(args) {
 }
 
 export async function POST(request) {
+  const auth = await assertDashboardAdmin(request);
+  if (!auth.ok) return auth.response;
   try {
     const body = await request.json();
     const name = String(body?.name || "").trim();
@@ -302,7 +741,33 @@ export async function POST(request) {
     const sessionId = sanitizeSessionId(body?.sessionId);
 
     let result;
-    if (name === "web_search") {
+    if (name === "update_plan") {
+      result = runUpdatePlan(args);
+    } else if (name === "vps_info") {
+      result = await runVpsInfo(sessionId);
+    } else if (name === "save_memory") {
+      result = { saved: true, memory: saveMemory(args) };
+    } else if (name === "search_memory") {
+      result = { memories: args?.query ? searchMemories(args.query) : listMemories().slice(0, 25) };
+    } else if (name === "delete_memory") {
+      result = deleteMemory(args?.id || args?.key || "");
+    } else if (name === "run_terminal") {
+      result = await runTerminal(sessionId, args);
+    } else if (name === "install_package") {
+      result = await runInstallPackage(sessionId, args);
+    } else if (name === "run_tests") {
+      result = await runTests(sessionId, args);
+    } else if (name === "preview_web") {
+      result = runPreviewWeb(sessionId, args);
+    } else if (name === "generate_audio") {
+      result = await runGenerateAudio(sessionId, args);
+    } else if (name === "generate_image") {
+      result = await runGenerateImage(sessionId, args);
+    } else if (name === "generate_video") {
+      result = await runGenerateVideo(sessionId, args);
+    } else if (name === "http_request") {
+      result = await runHttpRequest(args);
+    } else if (name === "web_search") {
       result = await runWebSearch(args);
     } else if (name === "web_fetch") {
       result = await runWebFetch(args);
@@ -314,29 +779,44 @@ export async function POST(request) {
       result = runCurrentTime();
     } else if (name === "list_files") {
       result = runListFiles(sessionId);
+    } else if (name === "find_files") {
+      result = runFindFiles(sessionId, args);
+    } else if (name === "grep_search") {
+      result = runGrepSearch(sessionId, args);
     } else if (name === "read_file") {
       result = runReadFile(sessionId, args);
     } else if (name === "write_file") {
       result = runWriteFile(sessionId, args);
+    } else if (name === "patch_file") {
+      result = runPatchFile(sessionId, args);
     } else if (name === "delete_file") {
-      result = runDeleteFile(sessionId, args);
+      result = deleteWorkspaceFile(sessionId, args);
     } else if (name === "send_file") {
       result = runSendFile(sessionId, args);
     } else if (name === "generate_svg") {
       result = runGenerateSvg(sessionId, args);
     } else if (name === "transform_data") {
       result = runTransformData(args);
+    } else if (name === "list_skills") {
+      result = { skills: listAgentSkills() };
+    } else if (name === "read_skill") {
+      result = { skill: getAgentSkill(args?.slug || "") };
+    } else if (name === "install_skill") {
+      result = { installed: true, skill: await installAgentSkill(args) };
+    } else if (name === "delete_skill") {
+      result = deleteAgentSkill(args?.slug || "");
     } else {
       return NextResponse.json({ error: `Unknown tool: ${name}` }, { status: 400 });
     }
 
     const artifact = result?.deliverArtifact || null;
+    const plan = result?.plan || null;
     if (result && "deliverArtifact" in result) {
       const { deliverArtifact, ...rest } = result;
       result = rest;
     }
 
-    return NextResponse.json({ ok: !result?.error, name, result, artifact });
+    return NextResponse.json({ ok: !result?.error, name, result, artifact, plan });
   } catch (error) {
     return NextResponse.json(
       { ok: false, error: error?.message || "Tool execution failed" },

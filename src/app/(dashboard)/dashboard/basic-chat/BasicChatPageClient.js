@@ -44,28 +44,44 @@ import {
   Shapes,
   Download,
   Eye,
+  Terminal,
+  FlaskConical,
+  MonitorPlay,
+  Wand2,
+  ShieldAlert,
+  ShieldCheck,
+  Music,
+  Film,
+  Slash,
+  Brain,
+  Server,
+  ListChecks,
+  Package,
+  FileSearch,
+  FilePenLine,
+  Network,
 } from "lucide-react";
 import { Badge, Skeleton, ThemeToggle } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { getModelsByProviderId } from "@/shared/constants/models";
 import { isAnthropicCompatibleProvider, isOpenAICompatibleProvider } from "@/shared/constants/providers";
 import { getProviderIconSrc, getCustomProviderFaviconSrc, CUSTOM_PROVIDER_FALLBACK_ICON } from "@/shared/utils/providerIcon";
-import MarkdownContent from "./components/MarkdownContent";
+import MarkdownContent, { CustomCodeBlock } from "./components/MarkdownContent";
 import DocPreviewModal from "./components/DocPreviewModal";
 import WorkspaceDrawer from "./components/WorkspaceDrawer";
 
 const CHAT_STARTER_PROMPTS = [
   { title: "Test latency & streaming", text: "Reply with a short 3-bullet summary confirming you are online and ready." },
-  { title: "Write clean TypeScript", text: "Write a clean TypeScript debounce hook with cleanup on unmount and explain how it works." },
+  { title: "Write highlighted TypeScript", text: "Write a clean TypeScript debounce hook with cleanup on unmount and explain how it works." },
   { title: "Analyze a document", text: "Attach a PDF, DOCX, CSV, or code file and ask me to summarize key points or audit bugs." },
   { title: "Compare architectures", text: "Compare SSE streaming vs WebSockets for LLM gateways using a clean Markdown table." },
 ];
 
 const AGENT_STARTER_PROMPTS = [
-  { title: "Audit live router & write report", text: "Check my live router status, providers, and usage today, then save a clean Markdown report named router-report.md and send it to me." },
-  { title: "Search web & summarize", text: "Search the web for the latest Next.js release highlights and summarize the top 3 changes with source links." },
-  { title: "Create SVG visual diagram", text: "Create a sleek modern architecture SVG diagram showing Client -> JakyRouter -> Multi-Provider LLM and send it as media." },
-  { title: "Calculate & export CSV", text: "Calculate daily and monthly costs for 2.4M input tokens ($1.25/M) and 680K output tokens ($5/M), then save cost-breakdown.csv to workspace." },
+  { title: "Build & preview web app", text: "/frontend-studio Build a sleek interactive Pomodoro timer with dark/light glass styling and deliver a live preview." },
+  { title: "Code & run unit tests", text: "/code-architect Write a rate-limiter module in Node.js with unit tests and run tests to verify everything passes." },
+  { title: "Audit router & save report", text: "/router-ops Check live router status, providers, and usage today, then save router-audit.md and send it." },
+  { title: "Install a custom skill", text: "/skill-builder Create and install a new skill named api-tester that helps test REST APIs with curl in workspace." },
 ];
 
 const STORAGE_KEYS = {
@@ -76,67 +92,161 @@ const STORAGE_KEYS = {
   mode: "basic-chat.mode",
 };
 
+const ACCEPTED_MEDIA_TYPES = "image/*,audio/*,video/*";
 const ACCEPTED_DOC_TYPES = ".pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.html,.htm,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.go,.rs,.java,.c,.cpp,.h,.sh,.sql,.log,.ini,.toml,.env,.svg";
 
 const CODE_EXTENSIONS = new Set(["js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "go", "rs", "java", "c", "cpp", "h", "sh", "sql", "json", "xml", "yaml", "yml", "html", "htm", "css", "toml", "ini", "env", "svg"]);
 const SHEET_EXTENSIONS = new Set(["csv", "tsv"]);
 const EXTRACT_SERVER_EXTENSIONS = new Set(["pdf", "docx"]);
 
+const APPROVAL_REQUIRED_TOOLS = new Set([
+  "run_terminal",
+  "run_tests",
+  "install_package",
+  "write_file",
+  "patch_file",
+  "delete_file",
+  "install_skill",
+  "delete_skill",
+  "http_request",
+  "web_fetch",
+]);
+
+const ALWAYS_PROMPT_UNLESS_EXPLICIT = new Set([
+  "run_terminal",
+  "install_package",
+]);
+
 const AGENT_TOOLS_CATALOG = [
   {
-    id: "web_search",
-    label: "Web Search",
-    desc: "Live internet search",
-    icon: Globe,
+    id: "update_plan",
+    label: "Live Plan",
+    desc: "Show live step checklist",
+    icon: ListChecks,
     definition: {
       type: "function",
       function: {
-        name: "web_search",
-        description: "Search the live web for recent information, news, documentation, or facts.",
+        name: "update_plan",
+        description: "Publish or update a live multi-step execution checklist displayed to the user.",
         parameters: {
           type: "object",
           properties: {
-            query: { type: "string", description: "Search query string" },
-            max_results: { type: "number", description: "Maximum results (1-8)" },
+            steps: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  title: { type: "string" },
+                  status: { type: "string", enum: ["pending", "in_progress", "done", "failed"] },
+                },
+                required: ["title", "status"],
+              },
+            },
           },
-          required: ["query"],
+          required: ["steps"],
         },
       },
     },
   },
   {
-    id: "web_fetch",
-    label: "Web Fetch",
-    desc: "Read public webpages",
-    icon: Link2,
+    id: "run_terminal",
+    label: "VPS Terminal",
+    desc: "Run shell commands (asks approval)",
+    icon: Terminal,
+    requiresApproval: true,
     definition: {
       type: "function",
       function: {
-        name: "web_fetch",
-        description: "Fetch and read the text content of a public http/https webpage or JSON endpoint.",
+        name: "run_terminal",
+        description: "Execute a bash command on the VPS (defaults to session workspace, or specify cwd such as /root or /root/router). Always requires user approval first.",
         parameters: {
           type: "object",
           properties: {
-            url: { type: "string", description: "Full http or https URL to fetch" },
+            command: { type: "string", description: "Shell command to execute" },
+            cwd: { type: "string", description: "Optional working directory (default: workspace, or absolute VPS path like /root)" },
+            timeoutMs: { type: "number", description: "Optional timeout in ms (max 60000)" },
           },
-          required: ["url"],
+          required: ["command"],
         },
       },
     },
   },
   {
-    id: "router_status",
-    label: "Router Status",
-    desc: "Live gateway telemetry",
-    icon: Activity,
+    id: "vps_info",
+    label: "VPS Health",
+    desc: "CPU, RAM, disk & uptime",
+    icon: Server,
     definition: {
       type: "function",
       function: {
-        name: "router_status",
-        description: "Inspect live JakyRouter gateway status: active providers, connections, combos, and today's request/token/cost stats.",
+        name: "vps_info",
+        description: "Inspect read-only VPS hardware/OS telemetry: hostname, CPU load, memory usage, uptime, and root disk usage.",
+        parameters: { type: "object", properties: {} },
+      },
+    },
+  },
+  {
+    id: "install_package",
+    label: "Install Package",
+    desc: "npm / pip packages in workspace",
+    icon: Package,
+    requiresApproval: true,
+    definition: {
+      type: "function",
+      function: {
+        name: "install_package",
+        description: "Install npm or pip packages into the session workspace.",
         parameters: {
           type: "object",
-          properties: {},
+          properties: {
+            manager: { type: "string", enum: ["npm", "pip"] },
+            packages: { type: "array", items: { type: "string" }, description: "Package names to install" },
+          },
+          required: ["packages"],
+        },
+      },
+    },
+  },
+  {
+    id: "run_tests",
+    label: "Test Runner",
+    desc: "Run automated workspace tests",
+    icon: FlaskConical,
+    requiresApproval: true,
+    definition: {
+      type: "function",
+      function: {
+        name: "run_tests",
+        description: "Execute unit or integration tests in the workspace (auto-detects node --test, npm test, pytest/unittest, or runs custom command/file).",
+        parameters: {
+          type: "object",
+          properties: {
+            command: { type: "string", description: "Optional custom test command" },
+            file: { type: "string", description: "Optional specific test file path" },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "preview_web",
+    label: "Live Web Preview",
+    desc: "Render interactive HTML preview",
+    icon: MonitorPlay,
+    requiresApproval: false,
+    definition: {
+      type: "function",
+      function: {
+        name: "preview_web",
+        description: "Create or open an HTML/CSS/JS file in workspace and deliver an interactive live sandboxed web preview right inside the chat.",
+        parameters: {
+          type: "object",
+          properties: {
+            path: { type: "string", description: "Filename e.g. index.html" },
+            html: { type: "string", description: "Complete HTML content (omit to preview existing file)" },
+            title: { type: "string", description: "Preview title" },
+          },
+          required: ["path"],
         },
       },
     },
@@ -150,10 +260,46 @@ const AGENT_TOOLS_CATALOG = [
       type: "function",
       function: {
         name: "list_files",
-        description: "List all files currently stored in the current session's Agent Workspace.",
+        description: "List all files stored in the current session's Agent Workspace.",
+        parameters: { type: "object", properties: {} },
+      },
+    },
+  },
+  {
+    id: "find_files",
+    label: "Find Files",
+    desc: "Search files by filename",
+    icon: Search,
+    definition: {
+      type: "function",
+      function: {
+        name: "find_files",
+        description: "Find files in the workspace matching a substring or extension.",
         parameters: {
           type: "object",
-          properties: {},
+          properties: { pattern: { type: "string", description: "Filename/path filter" } },
+        },
+      },
+    },
+  },
+  {
+    id: "grep_search",
+    label: "Grep Search",
+    desc: "Search text/regex in files",
+    icon: FileSearch,
+    definition: {
+      type: "function",
+      function: {
+        name: "grep_search",
+        description: "Search for exact text or regex pattern across text/code files in the workspace.",
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "Text or regex pattern" },
+            isRegex: { type: "boolean" },
+            caseSensitive: { type: "boolean" },
+          },
+          required: ["query"],
         },
       },
     },
@@ -170,9 +316,7 @@ const AGENT_TOOLS_CATALOG = [
         description: "Read the text content of a file in the Agent Workspace.",
         parameters: {
           type: "object",
-          properties: {
-            path: { type: "string", description: "Relative file path in workspace, e.g. notes.md" },
-          },
+          properties: { path: { type: "string", description: "Relative file path in workspace" } },
           required: ["path"],
         },
       },
@@ -181,21 +325,46 @@ const AGENT_TOOLS_CATALOG = [
   {
     id: "write_file",
     label: "Write File",
-    desc: "Create & send docs/code",
+    desc: "Create & deliver docs/code",
     icon: FilePlus2,
+    requiresApproval: true,
     definition: {
       type: "function",
       function: {
         name: "write_file",
-        description: "Create or overwrite a document, code, CSV, JSON, HTML, or Markdown file in the Agent Workspace. Set deliver=true to attach it directly in chat.",
+        description: "Create or overwrite a document, code, CSV, JSON, HTML, or Markdown file in workspace. Set deliver=true to attach in chat.",
         parameters: {
           type: "object",
           properties: {
-            path: { type: "string", description: "Filename/path, e.g. report.md, data.csv, app.html" },
+            path: { type: "string", description: "Filename/path" },
             content: { type: "string", description: "Full file content" },
-            deliver: { type: "boolean", description: "Attach this file to the chat message (default true)" },
+            deliver: { type: "boolean", description: "Attach file card in chat (default true)" },
           },
           required: ["path", "content"],
+        },
+      },
+    },
+  },
+  {
+    id: "patch_file",
+    label: "Patch File",
+    desc: "Surgical search & replace",
+    icon: FilePenLine,
+    requiresApproval: true,
+    definition: {
+      type: "function",
+      function: {
+        name: "patch_file",
+        description: "Surgically replace an exact target text snippet inside an existing workspace file.",
+        parameters: {
+          type: "object",
+          properties: {
+            path: { type: "string" },
+            target: { type: "string" },
+            replacement: { type: "string" },
+            replaceAll: { type: "boolean" },
+          },
+          required: ["path", "target", "replacement"],
         },
       },
     },
@@ -205,6 +374,7 @@ const AGENT_TOOLS_CATALOG = [
     label: "Delete File",
     desc: "Remove workspace file",
     icon: Trash2,
+    requiresApproval: true,
     definition: {
       type: "function",
       function: {
@@ -212,9 +382,7 @@ const AGENT_TOOLS_CATALOG = [
         description: "Delete a file from the Agent Workspace.",
         parameters: {
           type: "object",
-          properties: {
-            path: { type: "string", description: "Relative file path to remove" },
-          },
+          properties: { path: { type: "string", description: "Relative file path to remove" } },
           required: ["path"],
         },
       },
@@ -222,14 +390,14 @@ const AGENT_TOOLS_CATALOG = [
   },
   {
     id: "send_file",
-    label: "Send File",
-    desc: "Deliver file/media to chat",
+    label: "Send Media / Doc",
+    desc: "Deliver doc, image, audio, video",
     icon: Send,
     definition: {
       type: "function",
       function: {
         name: "send_file",
-        description: "Send an existing workspace document or image/media file directly into the chat response for user preview and download.",
+        description: "Deliver any workspace document, image, audio (.mp3/.wav), or video (.mp4/.webm) file directly into the chat response with inline player/preview.",
         parameters: {
           type: "object",
           properties: {
@@ -242,24 +410,306 @@ const AGENT_TOOLS_CATALOG = [
     },
   },
   {
+    id: "save_memory",
+    label: "Save Memory",
+    desc: "Remember across sessions",
+    icon: Brain,
+    definition: {
+      type: "function",
+      function: {
+        name: "save_memory",
+        description: "Save a durable fact, user preference, or server detail to persistent cross-session memory.",
+        parameters: {
+          type: "object",
+          properties: {
+            key: { type: "string", description: "Short unique memory key" },
+            content: { type: "string", description: "Fact or preference to remember" },
+            tags: { type: "array", items: { type: "string" } },
+          },
+          required: ["key", "content"],
+        },
+      },
+    },
+  },
+  {
+    id: "search_memory",
+    label: "Search Memory",
+    desc: "Recall saved memories",
+    icon: Brain,
+    definition: {
+      type: "function",
+      function: {
+        name: "search_memory",
+        description: "Search or list persistent cross-session memories.",
+        parameters: {
+          type: "object",
+          properties: { query: { type: "string", description: "Optional search query" } },
+        },
+      },
+    },
+  },
+  {
+    id: "delete_memory",
+    label: "Delete Memory",
+    desc: "Forget a saved memory",
+    icon: Trash2,
+    definition: {
+      type: "function",
+      function: {
+        name: "delete_memory",
+        description: "Remove a memory entry by key or id.",
+        parameters: {
+          type: "object",
+          properties: { key: { type: "string" } },
+          required: ["key"],
+        },
+      },
+    },
+  },
+  {
+    id: "http_request",
+    label: "HTTP Client",
+    desc: "Test public REST APIs",
+    icon: Network,
+    requiresApproval: true,
+    definition: {
+      type: "function",
+      function: {
+        name: "http_request",
+        description: "Send a public HTTP GET/POST/PUT/PATCH/DELETE request to test an external API endpoint.",
+        parameters: {
+          type: "object",
+          properties: {
+            url: { type: "string" },
+            method: { type: "string", enum: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"] },
+            headers: { type: "object" },
+            body: { type: "string" },
+          },
+          required: ["url"],
+        },
+      },
+    },
+  },
+  {
+    id: "list_skills",
+    label: "List Skills",
+    desc: "Browse installed /skills",
+    icon: Wand2,
+    definition: {
+      type: "function",
+      function: {
+        name: "list_skills",
+        description: "List all available built-in and installed custom agent skills.",
+        parameters: { type: "object", properties: {} },
+      },
+    },
+  },
+  {
+    id: "read_skill",
+    label: "Read Skill",
+    desc: "Load SKILL.md instructions",
+    icon: FileText,
+    definition: {
+      type: "function",
+      function: {
+        name: "read_skill",
+        description: "Read the full SKILL.md instructions for an installed skill by slug.",
+        parameters: {
+          type: "object",
+          properties: { slug: { type: "string", description: "Skill slug e.g. frontend-studio" } },
+          required: ["slug"],
+        },
+      },
+    },
+  },
+  {
+    id: "install_skill",
+    label: "Install Skill",
+    desc: "Create or fetch SKILL.md",
+    icon: Plus,
+    requiresApproval: true,
+    definition: {
+      type: "function",
+      function: {
+        name: "install_skill",
+        description: "Install a new reusable slash skill either from a public SKILL.md URL or by authoring custom Markdown instructions.",
+        parameters: {
+          type: "object",
+          properties: {
+            slug: { type: "string", description: "Kebab-case slash trigger e.g. api-tester" },
+            name: { type: "string", description: "Human-readable skill title" },
+            description: { type: "string", description: "Short summary of when to use it" },
+            url: { type: "string", description: "Optional public raw SKILL.md URL to download" },
+            content: { type: "string", description: "Markdown instructions if creating directly" },
+          },
+          required: ["slug"],
+        },
+      },
+    },
+  },
+  {
+    id: "delete_skill",
+    label: "Delete Skill",
+    desc: "Uninstall custom skill",
+    icon: Trash2,
+    requiresApproval: true,
+    definition: {
+      type: "function",
+      function: {
+        name: "delete_skill",
+        description: "Uninstall a custom installed skill by slug.",
+        parameters: {
+          type: "object",
+          properties: { slug: { type: "string", description: "Skill slug to remove" } },
+          required: ["slug"],
+        },
+      },
+    },
+  },
+  {
     id: "generate_svg",
     label: "Generate SVG",
-    desc: "Create diagrams & visuals",
+    desc: "Create visual diagrams",
     icon: Shapes,
     definition: {
       type: "function",
       function: {
         name: "generate_svg",
-        description: "Generate a clean standalone SVG visual diagram, chart, or illustration, save it to workspace, and deliver it inline in chat.",
+        description: "Generate a clean standalone SVG diagram, chart, or graphic, save it to workspace, and deliver inline in chat.",
         parameters: {
           type: "object",
           properties: {
-            filename: { type: "string", description: "Filename ending in .svg, e.g. architecture.svg" },
-            svg: { type: "string", description: "Complete valid <svg xmlns='http://www.w3.org/2000/svg' viewBox='...'>...</svg> markup" },
+            filename: { type: "string", description: "Filename ending in .svg" },
+            svg: { type: "string", description: "Complete valid <svg>...</svg> markup" },
             caption: { type: "string", description: "Optional caption" },
           },
           required: ["filename", "svg"],
         },
+      },
+    },
+  },
+  {
+    id: "generate_image",
+    label: "Generate Image",
+    desc: "AI image via connected model",
+    icon: ImageIcon,
+    definition: {
+      type: "function",
+      function: {
+        name: "generate_image",
+        description: "Generate a raster PNG image using a connected image generation model and deliver it inline.",
+        parameters: {
+          type: "object",
+          properties: {
+            prompt: { type: "string" },
+            model: { type: "string" },
+            filename: { type: "string" },
+            size: { type: "string" },
+          },
+          required: ["prompt", "model"],
+        },
+      },
+    },
+  },
+  {
+    id: "generate_audio",
+    label: "Generate Audio",
+    desc: "TTS speech or WAV clip",
+    icon: Music,
+    definition: {
+      type: "function",
+      function: {
+        name: "generate_audio",
+        description: "Generate an audio file (via TTS if model provided, or synthesized WAV clip), save to workspace, and deliver inline audio player.",
+        parameters: {
+          type: "object",
+          properties: {
+            filename: { type: "string", description: "Filename e.g. voice.mp3 or tone.wav" },
+            text: { type: "string", description: "Text to speak via TTS" },
+            model: { type: "string", description: "Optional connected TTS model ID" },
+            voice: { type: "string", description: "Optional TTS voice name" },
+            frequency: { type: "number" },
+            duration: { type: "number" },
+          },
+          required: ["filename"],
+        },
+      },
+    },
+  },
+  {
+    id: "generate_video",
+    label: "Generate Video",
+    desc: "Render MP4 clip via ffmpeg",
+    icon: Film,
+    definition: {
+      type: "function",
+      function: {
+        name: "generate_video",
+        description: "Render a short MP4 video clip using ffmpeg in the workspace and deliver an inline video player.",
+        parameters: {
+          type: "object",
+          properties: {
+            filename: { type: "string", description: "Filename ending in .mp4" },
+            text: { type: "string", description: "Center title text" },
+            background: { type: "string", description: "Hex color e.g. #111827" },
+            duration: { type: "number", description: "Duration in seconds (1-15)" },
+          },
+          required: ["filename"],
+        },
+      },
+    },
+  },
+  {
+    id: "web_search",
+    label: "Web Search",
+    desc: "Live internet search",
+    icon: Globe,
+    definition: {
+      type: "function",
+      function: {
+        name: "web_search",
+        description: "Search the live web for recent information, news, documentation, or facts.",
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "Search query" },
+            max_results: { type: "number", description: "Max results (1-8)" },
+          },
+          required: ["query"],
+        },
+      },
+    },
+  },
+  {
+    id: "web_fetch",
+    label: "Web Fetch",
+    desc: "Read public webpages",
+    icon: Link2,
+    requiresApproval: true,
+    definition: {
+      type: "function",
+      function: {
+        name: "web_fetch",
+        description: "Fetch and read the text content of a public http/https webpage or JSON endpoint.",
+        parameters: {
+          type: "object",
+          properties: { url: { type: "string", description: "Full http/https URL" } },
+          required: ["url"],
+        },
+      },
+    },
+  },
+  {
+    id: "router_status",
+    label: "Router Status",
+    desc: "Live gateway telemetry",
+    icon: Activity,
+    definition: {
+      type: "function",
+      function: {
+        name: "router_status",
+        description: "Inspect live JakyRouter gateway status: active providers, connections, combos, and today's stats.",
+        parameters: { type: "object", properties: {} },
       },
     },
   },
@@ -293,12 +743,10 @@ const AGENT_TOOLS_CATALOG = [
       type: "function",
       function: {
         name: "calculator",
-        description: "Evaluate an exact mathematical expression (supports +, -, *, /, ^, parentheses, and Math.* functions).",
+        description: "Evaluate an exact mathematical expression.",
         parameters: {
           type: "object",
-          properties: {
-            expression: { type: "string", description: "Math expression to evaluate" },
-          },
+          properties: { expression: { type: "string", description: "Math expression" } },
           required: ["expression"],
         },
       },
@@ -314,16 +762,13 @@ const AGENT_TOOLS_CATALOG = [
       function: {
         name: "current_time",
         description: "Get the exact current date and time in ISO/UTC format.",
-        parameters: {
-          type: "object",
-          properties: {},
-        },
+        parameters: { type: "object", properties: {} },
       },
     },
   },
 ];
 
-const MAX_AGENT_STEPS = 8;
+const MAX_AGENT_STEPS = 20;
 
 function createId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -400,7 +845,7 @@ function makeSessionTitle(text = "", attachments = []) {
   }
   if (attachments.length > 0) {
     const first = attachments[0];
-    return first.kind === "image" ? "Image analysis" : makeSessionTitle(first.name || "Document");
+    return first.kind === "image" ? "Image analysis" : makeSessionTitle(first.name || "Attachment");
   }
   return "New chat";
 }
@@ -417,6 +862,8 @@ function buildUserContent(message) {
   for (const attachment of attachments) {
     if (attachment?.kind === "image" && attachment?.dataUrl) {
       imageParts.push({ type: "image_url", image_url: { url: attachment.dataUrl } });
+    } else if (attachment?.kind === "audio" || attachment?.kind === "video") {
+      docBlocks.push(`[Attached ${attachment.kind.toUpperCase()}: ${attachment.name} (${formatFileSize(attachment.size)}) saved in workspace if Agent mode is active]`);
     } else if (attachment?.kind === "document") {
       const ext = attachment.ext || getFileExtension(attachment.name);
       const docBody = attachment.extractedText || attachment.note || "[Empty document]";
@@ -433,9 +880,7 @@ function buildUserContent(message) {
   }
 
   const content = [];
-  if (combinedText) {
-    content.push({ type: "text", text: combinedText });
-  }
+  if (combinedText) content.push({ type: "text", text: combinedText });
   content.push(...imageParts);
   return content;
 }
@@ -561,10 +1006,7 @@ function normalizeLiveModel(model, connection, nodeMap) {
   const rawId = typeof model === "string" ? model : model?.id || model?.name || model?.model || "";
   if (!rawId) return null;
 
-  const displayName = typeof model === "string"
-    ? model
-    : model?.name || model?.displayName || rawId;
-
+  const displayName = typeof model === "string" ? model : model?.name || model?.displayName || rawId;
   const node = nodeMap?.get(connection.provider);
   const prefix = node?.prefix || connection.provider;
   const requestModel = rawId.includes("/") ? rawId : `${prefix}/${rawId}`;
@@ -614,20 +1056,28 @@ function AgentStepsList({ steps = [] }) {
   };
 
   return (
-    <div className="mb-3 space-y-1.5">
+    <div className="mt-3.5 space-y-2">
       {steps.map((step) => {
         const meta = getToolMeta(step.name);
         const ToolIcon = meta.icon;
         const isOpen = !!expandedIds[step.id];
-        const argSummary = step.arguments && Object.keys(step.arguments).length > 0
-          ? Object.values(step.arguments)
-              .map((v) => String(v))
-              .join(" · ")
-              .slice(0, 90)
-          : "";
+        const argSummary = step.name === "run_terminal" && step.arguments?.command
+          ? `$ ${step.arguments.command}`
+          : step.arguments && Object.keys(step.arguments).length > 0
+            ? Object.values(step.arguments).map((v) => String(v)).join(" · ").slice(0, 90)
+            : "";
+
+        const isTerminalLike = step.name === "run_terminal" || step.name === "run_tests";
+        const terminalText = isTerminalLike && step.output && typeof step.output === "object"
+          ? [
+              step.output.command ? `$ ${step.output.command}` : "",
+              step.output.stdout || "",
+              step.output.stderr ? `[stderr]\n${step.output.stderr}` : "",
+            ].filter(Boolean).join("\n")
+          : null;
 
         return (
-          <div key={step.id} className="rounded-2xl bg-black/[0.03] dark:bg-white/[0.04] border border-border/45 overflow-hidden backdrop-blur-md">
+          <div key={step.id} className="rounded-2xl bg-black/[0.03] dark:bg-white/[0.04] border border-border/50 overflow-hidden backdrop-blur-md">
             <button
               type="button"
               onClick={() => toggleStep(step.id)}
@@ -636,6 +1086,8 @@ function AgentStepsList({ steps = [] }) {
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 {step.status === "running" ? (
                   <Loader2 className="size-3.5 text-primary animate-spin shrink-0" />
+                ) : step.status === "rejected" ? (
+                  <ShieldAlert className="size-3.5 text-amber-500 shrink-0" />
                 ) : step.status === "error" ? (
                   <XCircle className="size-3.5 text-rose-500 shrink-0" />
                 ) : (
@@ -648,6 +1100,14 @@ function AgentStepsList({ steps = [] }) {
                 )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                {step.status === "rejected" && (
+                  <span className="text-[10px] font-semibold text-amber-500">Rejected</span>
+                )}
+                {isTerminalLike && typeof step.output?.exitCode === "number" && (
+                  <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${step.output.exitCode === 0 ? "bg-emerald-500/12 text-emerald-500" : "bg-rose-500/12 text-rose-500"}`}>
+                    exit {step.output.exitCode}
+                  </span>
+                )}
                 {typeof step.durationMs === "number" && (
                   <span className="text-[10px] font-mono text-text-muted tabular-nums">{step.durationMs}ms</span>
                 )}
@@ -655,21 +1115,27 @@ function AgentStepsList({ steps = [] }) {
               </div>
             </button>
             {isOpen && (
-              <div className="border-t border-border/40 px-3 py-2.5 space-y-2 bg-black/[0.02] dark:bg-black/25">
+              <div className="border-t border-border/45 px-3 py-2.5 space-y-2 bg-black/[0.015] dark:bg-black/25">
                 {step.arguments && Object.keys(step.arguments).length > 0 && (
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">Input</p>
-                    <pre className="text-[11px] font-mono text-text-main whitespace-pre-wrap break-all max-h-32 overflow-y-auto custom-scrollbar">
-                      {JSON.stringify(step.arguments, null, 2)}
-                    </pre>
+                    <CustomCodeBlock
+                      code={step.name === "run_terminal" && step.arguments.command ? step.arguments.command : JSON.stringify(step.arguments, null, 2)}
+                      lang={step.name === "run_terminal" ? "bash" : "json"}
+                      compact
+                      maxHeightClass="max-h-40"
+                    />
                   </div>
                 )}
                 {step.output !== undefined && (
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">Output</p>
-                    <pre className="text-[11px] font-mono text-text-muted whitespace-pre-wrap break-words max-h-48 overflow-y-auto custom-scrollbar">
-                      {typeof step.output === "string" ? step.output : JSON.stringify(step.output, null, 2)}
-                    </pre>
+                    <CustomCodeBlock
+                      code={terminalText || (typeof step.output === "string" ? step.output : JSON.stringify(step.output, null, 2))}
+                      lang={terminalText ? "bash" : "json"}
+                      compact
+                      maxHeightClass="max-h-60"
+                    />
                   </div>
                 )}
               </div>
@@ -692,6 +1158,15 @@ export default function BasicChatPageClient() {
   const [enabledTools, setEnabledTools] = useState(() =>
     AGENT_TOOLS_CATALOG.reduce((acc, t) => ({ ...acc, [t.id]: true }), {})
   );
+  const [autoApproveAll, setAutoApproveAll] = useState(false);
+  const [alwaysAllowedTools, setAlwaysAllowedTools] = useState({});
+  const [pendingApproval, setPendingApproval] = useState(null);
+  const approvalResolverRef = useRef(null);
+  const alwaysAllowedRef = useRef({});
+  const autoApproveRef = useRef(false);
+
+  const [skills, setSkills] = useState([]);
+  const [memories, setMemories] = useState([]);
   const [sessions, setSessions] = useState(() => {
     if (typeof window === "undefined") return [];
     try {
@@ -733,12 +1208,14 @@ export default function BasicChatPageClient() {
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [slashMenuForceOpen, setSlashMenuForceOpen] = useState(false);
 
   const [editingMsgId, setEditingMsgId] = useState("");
   const [editingMsgText, setEditingMsgText] = useState("");
   const [copiedMsgId, setCopiedMsgId] = useState("");
 
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [workspaceTab, setWorkspaceTab] = useState("files");
   const [workspaceFiles, setWorkspaceFiles] = useState([]);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
 
@@ -750,16 +1227,45 @@ export default function BasicChatPageClient() {
   const messagesEndRef = useRef(null);
   const searchInputRef = useRef(null);
   const composerControlsRef = useRef(null);
+  const textareaRef = useRef(null);
 
   useEffect(() => {
     setIsHydrated(true);
   }, []);
 
   useEffect(() => {
+    alwaysAllowedRef.current = alwaysAllowedTools;
+  }, [alwaysAllowedTools]);
+
+  useEffect(() => {
+    autoApproveRef.current = autoApproveAll;
+  }, [autoApproveAll]);
+
+  useEffect(() => {
     if (modelMenuOpen) {
       setTimeout(() => searchInputRef.current?.focus(), 40);
     }
   }, [modelMenuOpen]);
+
+  const refreshSkills = useCallback(async () => {
+    try {
+      const res = await fetch("/api/dashboard/chat/skills", { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.skills)) {
+        setSkills(data.skills);
+      }
+    } catch {}
+  }, []);
+
+  const refreshMemories = useCallback(async () => {
+    try {
+      const res = await fetch("/api/dashboard/chat/memory", { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.memories)) {
+        setMemories(data.memories);
+      }
+    } catch {}
+  }, []);
 
   const refreshWorkspace = useCallback(async (targetSessionId) => {
     const sid = targetSessionId || activeSessionId || "default";
@@ -775,6 +1281,11 @@ export default function BasicChatPageClient() {
       setWorkspaceLoading(false);
     }
   }, [activeSessionId]);
+
+  useEffect(() => {
+    refreshSkills();
+    refreshMemories();
+  }, [refreshSkills, refreshMemories]);
 
   useEffect(() => {
     if (mode === "agent" && activeSessionId) {
@@ -931,6 +1442,7 @@ export default function BasicChatPageClient() {
         setAttachMenuOpen(false);
         setModeMenuOpen(false);
         setToolsMenuOpen(false);
+        setSlashMenuForceOpen(false);
         setPreviewDoc(null);
       }
     };
@@ -939,6 +1451,7 @@ export default function BasicChatPageClient() {
         setAttachMenuOpen(false);
         setModeMenuOpen(false);
         setToolsMenuOpen(false);
+        setSlashMenuForceOpen(false);
       }
     };
 
@@ -980,12 +1493,49 @@ export default function BasicChatPageClient() {
 
   const currentSession = useMemo(() => sessions.find((session) => session.id === activeSessionId) || null, [sessions, activeSessionId]);
   const currentMessages = currentSession?.messages || [];
+  const lastUserMessageId = useMemo(() => {
+    for (let i = currentMessages.length - 1; i >= 0; i--) {
+      if (currentMessages[i].role === "user") return currentMessages[i].id;
+    }
+    return "";
+  }, [currentMessages]);
+  const lastAssistantMessageId = useMemo(() => {
+    for (let i = currentMessages.length - 1; i >= 0; i--) {
+      if (currentMessages[i].role === "assistant") return currentMessages[i].id;
+    }
+    return "";
+  }, [currentMessages]);
+
   const sessionItems = useMemo(() => [...sessions].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()), [sessions]);
   const filteredSessions = useMemo(() => {
     const q = sessionSearch.trim().toLowerCase();
     if (!q) return sessionItems;
     return sessionItems.filter((s) => s.title.toLowerCase().includes(q) || (s.modelName || "").toLowerCase().includes(q));
   }, [sessionItems, sessionSearch]);
+
+  const slashMatch = useMemo(() => {
+    const m = /^\/([a-z0-9-_]*)$/i.exec(draft);
+    if (m) return m[1].toLowerCase();
+    return null;
+  }, [draft]);
+
+  const showSlashMenu = slashMenuForceOpen || slashMatch !== null;
+  const slashItems = useMemo(() => {
+    const q = slashMatch || "";
+    const builtins = [
+      { slug: "files", name: "Open Workspace Files", description: "Manage uploaded & agent-created files", isAction: true },
+      { slug: "terminal", name: "Open VPS Terminal", description: "Run shell commands in workspace or VPS", isAction: true },
+      { slug: "skills", name: "Manage Skills", description: "Browse or install new skills", isAction: true },
+      { slug: "memory", name: "Agent Memory", description: "View & edit persistent memories", isAction: true },
+      { slug: "new", name: "New Session", description: "Start a fresh conversation", isAction: true },
+    ];
+    const all = [
+      ...skills.map((s) => ({ ...s, isAction: false })),
+      ...builtins,
+    ];
+    if (!q) return all;
+    return all.filter((item) => item.slug.toLowerCase().includes(q) || item.name.toLowerCase().includes(q));
+  }, [skills, slashMatch]);
 
   const hasPendingAttachments = attachments.some((a) => a.extracting);
   const canSend = !isSending && !hasPendingAttachments && !!activeModel && (draft.trim().length > 0 || attachments.length > 0);
@@ -1112,9 +1662,7 @@ export default function BasicChatPageClient() {
 
   const handleSaveRename = (sessionId) => {
     const clean = renameText.trim();
-    if (clean) {
-      updateSession(sessionId, (s) => ({ ...s, title: clean }));
-    }
+    if (clean) updateSession(sessionId, (s) => ({ ...s, title: clean }));
     setRenamingSessionId("");
     setRenameText("");
   };
@@ -1122,7 +1670,6 @@ export default function BasicChatPageClient() {
   const handleSelectModel = (modelId) => {
     const model = modelIndex.get(modelId);
     if (!model) return;
-
     const current = sessions.find((session) => session.id === activeSessionId);
     if (current) {
       setSessions((prev) => prev.map((item) => (item.id === current.id ? {
@@ -1139,10 +1686,38 @@ export default function BasicChatPageClient() {
         setActiveSessionId(session.id);
       }
     }
-
     setActiveProviderId(model.providerId);
     setActiveModelId(model.id);
     setModelMenuOpen(false);
+  };
+
+  const handleSelectSlashItem = (item) => {
+    setSlashMenuForceOpen(false);
+    if (item.isAction) {
+      setDraft("");
+      if (item.slug === "files") {
+        setWorkspaceTab("files");
+        setWorkspaceOpen(true);
+        refreshWorkspace(activeSessionId);
+      } else if (item.slug === "terminal") {
+        setWorkspaceTab("terminal");
+        setWorkspaceOpen(true);
+      } else if (item.slug === "skills") {
+        setWorkspaceTab("skills");
+        setWorkspaceOpen(true);
+        refreshSkills();
+      } else if (item.slug === "memory") {
+        setWorkspaceTab("memory");
+        setWorkspaceOpen(true);
+        refreshMemories();
+      } else if (item.slug === "new") {
+        handleNewChat();
+      }
+      return;
+    }
+    setMode("agent");
+    setDraft(`/${item.slug} `);
+    setTimeout(() => textareaRef.current?.focus(), 20);
   };
 
   const mirrorFileToWorkspace = async (file, targetSessionId) => {
@@ -1165,22 +1740,24 @@ export default function BasicChatPageClient() {
     for (const file of files) {
       const id = createId();
       const isImage = file.type.startsWith("image/");
+      const isAudio = file.type.startsWith("audio/");
+      const isVideo = file.type.startsWith("video/");
       const ext = getFileExtension(file.name);
 
       if (mode === "agent") {
         mirrorFileToWorkspace(file, sid);
       }
 
-      if (isImage) {
+      if (isImage || isAudio || isVideo) {
         try {
-          const dataUrl = await fileToDataUrl(file);
+          const dataUrl = isImage ? await fileToDataUrl(file) : URL.createObjectURL(file);
           setAttachments((prev) => [
             ...prev,
             {
               id,
-              kind: "image",
+              kind: isImage ? "image" : isAudio ? "audio" : "video",
               name: file.name,
-              ext: ext || "img",
+              ext: ext || (isImage ? "img" : isAudio ? "mp3" : "mp4"),
               type: file.type,
               size: file.size,
               dataUrl,
@@ -1188,7 +1765,7 @@ export default function BasicChatPageClient() {
             },
           ]);
         } catch {
-          setLoadError(`Failed to read image ${file.name}`);
+          setLoadError(`Failed to read media ${file.name}`);
         }
       } else {
         setAttachments((prev) => [
@@ -1213,10 +1790,7 @@ export default function BasicChatPageClient() {
           if (EXTRACT_SERVER_EXTENSIONS.has(ext) || file.type === "application/pdf") {
             const fd = new FormData();
             fd.append("file", file);
-            const res = await fetch("/api/dashboard/chat/extract-file", {
-              method: "POST",
-              body: fd,
-            });
+            const res = await fetch("/api/dashboard/chat/extract-file", { method: "POST", body: fd });
             const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.error || "Extraction failed");
             extractedText = data.text || "";
@@ -1229,11 +1803,7 @@ export default function BasicChatPageClient() {
           }
 
           setAttachments((prev) =>
-            prev.map((item) =>
-              item.id === id
-                ? { ...item, extractedText, note, extracting: false }
-                : item
-            )
+            prev.map((item) => (item.id === id ? { ...item, extractedText, note, extracting: false } : item))
           );
         } catch (err) {
           setAttachments((prev) => prev.filter((item) => item.id !== id));
@@ -1255,33 +1825,54 @@ export default function BasicChatPageClient() {
       .filter((item) => item.kind === "file")
       .map((item) => item.getAsFile())
       .filter(Boolean);
-    if (pastedFiles.length > 0) {
-      await processFiles(pastedFiles);
-    }
+    if (pastedFiles.length > 0) await processFiles(pastedFiles);
   };
 
   const handleDrop = async (event) => {
     event.preventDefault();
     setIsDragging(false);
-    if (event.dataTransfer?.files?.length) {
-      await processFiles(event.dataTransfer.files);
-    }
+    if (event.dataTransfer?.files?.length) await processFiles(event.dataTransfer.files);
   };
 
   const removeAttachment = (attachmentId) => {
     setAttachments((prev) => prev.filter((attachment) => attachment.id !== attachmentId));
   };
 
+  const requestToolApproval = (toolName, args) => {
+    if (!APPROVAL_REQUIRED_TOOLS.has(toolName)) {
+      return Promise.resolve("approve");
+    }
+    if (alwaysAllowedRef.current[toolName]) {
+      return Promise.resolve("approve");
+    }
+    if (autoApproveRef.current && !ALWAYS_PROMPT_UNLESS_EXPLICIT.has(toolName)) {
+      return Promise.resolve("approve");
+    }
+    return new Promise((resolve) => {
+      approvalResolverRef.current = resolve;
+      setPendingApproval({ id: createId(), toolName, args });
+    });
+  };
+
+  const handleApprovalDecision = (decision) => {
+    if (pendingApproval && decision === "always") {
+      setAlwaysAllowedTools((prev) => ({ ...prev, [pendingApproval.toolName]: true }));
+    }
+    const resolver = approvalResolverRef.current;
+    approvalResolverRef.current = null;
+    setPendingApproval(null);
+    if (resolver) resolver(decision);
+  };
+
   const handleStop = () => {
+    if (approvalResolverRef.current) {
+      handleApprovalDecision("reject");
+    }
     abortRef.current?.abort();
   };
 
   const streamSingleTurn = async ({ modelId, messages, tools, signal, onTextDelta }) => {
-    const payload = {
-      model: modelId,
-      messages,
-      stream: true,
-    };
+    const payload = { model: modelId, messages, stream: true };
     if (tools && tools.length > 0) {
       payload.tools = tools;
       payload.tool_choice = "auto";
@@ -1289,10 +1880,7 @@ export default function BasicChatPageClient() {
 
     const response = await fetch("/api/dashboard/chat/completions", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-      },
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify(payload),
       signal,
     });
@@ -1309,20 +1897,15 @@ export default function BasicChatPageClient() {
     const contentType = response.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
       const data = await response.json();
-      if (data?.error) {
-        throw new Error(textValue(data.error));
-      }
+      if (data?.error) throw new Error(textValue(data.error));
       const msgObj = data?.choices?.[0]?.message || {};
       const text = textValue(msgObj.content || data?.output_text || "");
       if (text && onTextDelta) onTextDelta(text);
-      const toolCalls = Array.isArray(msgObj.tool_calls) ? msgObj.tool_calls : [];
-      return { text, toolCalls };
+      return { text, toolCalls: Array.isArray(msgObj.tool_calls) ? msgObj.tool_calls : [] };
     }
 
     const reader = response.body?.getReader();
-    if (!reader) {
-      return { text: "", toolCalls: [] };
-    }
+    if (!reader) return { text: "", toolCalls: [] };
 
     const decoder = new TextDecoder();
     let buffer = "";
@@ -1346,13 +1929,9 @@ export default function BasicChatPageClient() {
           if (!dataStr || dataStr === "[DONE]") continue;
           const chunk = safeParse(dataStr, null);
           if (!chunk) continue;
-          if (chunk.error) {
-            throw new Error(textValue(chunk.error));
-          }
+          if (chunk.error) throw new Error(textValue(chunk.error));
           const deltaCalls = chunk.choices?.[0]?.delta?.tool_calls || chunk.choices?.[0]?.message?.tool_calls;
-          if (deltaCalls) {
-            mergeToolCallDeltas(toolCallsAcc, deltaCalls);
-          }
+          if (deltaCalls) mergeToolCallDeltas(toolCallsAcc, deltaCalls);
           const piece = readAssistantText(chunk);
           if (piece) {
             fullText += piece;
@@ -1360,9 +1939,7 @@ export default function BasicChatPageClient() {
           }
         } else if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
           const obj = safeParse(trimmed, null);
-          if (obj?.error) {
-            throw new Error(textValue(obj.error));
-          }
+          if (obj?.error) throw new Error(textValue(obj.error));
           const piece = readAssistantText(obj);
           if (piece) {
             fullText += piece;
@@ -1378,15 +1955,34 @@ export default function BasicChatPageClient() {
     };
   };
 
-  const executeConversationTurn = async ({ sessionId, model, baseMessages, titleSeed, seedAttachments }) => {
+  const executeConversationTurn = async ({ sessionId, model, baseMessages, titleSeed, seedAttachments, forceMode }) => {
+    const effectiveMode = forceMode || mode;
+    const isAgentMode = effectiveMode === "agent";
     const assistantMessageId = createId();
-    const isAgentMode = mode === "agent";
+
+    const lastUserText = textValue([...baseMessages].reverse().find((m) => m.role === "user")?.content || "").trim();
+    let activeSkillContext = "";
+    const invokedSlugMatch = /^\/([a-z0-9-_]+)(?:\s+([\s\S]*))?$/i.exec(lastUserText);
+    if (invokedSlugMatch) {
+      const slug = invokedSlugMatch[1].toLowerCase();
+      try {
+        const res = await fetch(`/api/dashboard/chat/skills?slug=${encodeURIComponent(slug)}`, { cache: "no-store" });
+        if (res.ok) {
+          const d = await res.json();
+          if (d?.skill?.content) {
+            activeSkillContext = `\n\n[ACTIVE INVOKED SKILL: /${d.skill.slug} (${d.skill.name})]\nFollow these skill instructions strictly:\n${d.skill.content}`;
+          }
+        }
+      } catch {}
+    }
+
     const assistantMessage = {
       id: assistantMessageId,
       role: "assistant",
-      mode,
+      mode: effectiveMode,
       modelName: model.name,
       content: "",
+      plan: [],
       steps: [],
       artifacts: [],
       createdAt: new Date().toISOString(),
@@ -1396,7 +1992,7 @@ export default function BasicChatPageClient() {
     const nextMessages = [...baseMessages, assistantMessage];
     setSessions((prev) => prev.map((item) => (item.id === sessionId ? {
       ...item,
-      mode,
+      mode: effectiveMode,
       providerId: model.providerId,
       providerName: model.providerName,
       modelId: model.id,
@@ -1421,12 +2017,19 @@ export default function BasicChatPageClient() {
       ? AGENT_TOOLS_CATALOG.filter((t) => enabledTools[t.id]).map((t) => t.definition)
       : [];
 
+    const availableSkillsSummary = skills.length > 0
+      ? `\nInstalled skills (use read_skill): ${skills.map((s) => `/${s.slug}`).join(", ")}. You can install new skills via install_skill.`
+      : "";
+    const memorySummary = memories.length > 0
+      ? `\nSaved persistent memories:\n${memories.slice(0, 8).map((m) => `- [${m.key}]: ${m.content}`).join("\n")}`
+      : "";
+
     const workingMessages = isAgentMode
       ? [
           {
             role: "system",
             content:
-              "You are an autonomous AI Agent operating inside JakyRouter Playground with a dedicated workspace file manager. You have live tools to search the web, fetch webpages, inspect router status, read/write/delete/list workspace files, send documents or media directly to the chat, create SVG visual diagrams/charts, parse JSON/CSV data, compute math, and check current time. When creating reports, code exports, datasets, or diagrams, save them via write_file or generate_svg so the user receives previewable & downloadable files directly in chat. Format answers with clean rich Markdown.",
+              `You are a full autonomous AGY/Hermes-class AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd, always asks user approval first), VPS health telemetry (vps_info), automated test runner (run_tests), package installer (install_package), live execution checklist (update_plan), persistent cross-session memory (save_memory, search_memory, delete_memory), surgical workspace code tools (list_files, find_files, grep_search, read_file, write_file, patch_file, delete_file, send_file), interactive live web preview (preview_web), rich media tools (generate_svg, generate_image, generate_audio, generate_video), HTTP REST API client (http_request), live web_search & web_fetch, skills manager (list_skills, read_skill, install_skill, delete_skill), router_status, calculator, and clock.${availableSkillsSummary}${memorySummary}${activeSkillContext}\n\nAct independently end-to-end: for complex multi-step tasks call update_plan first, write/patch files, run tests or terminal commands (awaiting user approval), verify outputs, and deliver docs, live previews, SVG, audio, or video directly in chat. Format answers with rich Markdown (supports LaTeX math/physics via $...$ and $$...$$, Mermaid diagrams, tables, callouts, and code blocks).`,
           },
           ...conversationMessages,
         ]
@@ -1434,6 +2037,7 @@ export default function BasicChatPageClient() {
 
     const stepsList = [];
     const artifactsList = [];
+    let currentPlan = [];
     let finalAssistantText = "";
 
     const patchAssistant = (patch) => {
@@ -1485,9 +2089,39 @@ export default function BasicChatPageClient() {
         });
 
         let workspaceDirty = false;
+        let skillsDirty = false;
+        let memoryDirty = false;
         for (const tc of toolCalls) {
           const toolName = tc.function?.name || "";
           const parsedArgs = safeParse(tc.function?.arguments || "{}", {});
+
+          const decision = await requestToolApproval(toolName, parsedArgs);
+
+          if (decision === "reject") {
+            const rejectedStep = {
+              id: tc.id || createId(),
+              name: toolName,
+              arguments: parsedArgs,
+              status: "rejected",
+              output: { rejected: true, reason: "User rejected tool execution" },
+              durationMs: 0,
+            };
+            stepsList.push(rejectedStep);
+            patchAssistant({
+              content: finalAssistantText,
+              steps: [...stepsList],
+              artifacts: [...artifactsList],
+              status: "streaming",
+            });
+            workingMessages.push({
+              role: "tool",
+              tool_call_id: tc.id || rejectedStep.id,
+              name: toolName,
+              content: JSON.stringify(rejectedStep.output),
+            });
+            continue;
+          }
+
           const stepRecord = {
             id: tc.id || createId(),
             name: toolName,
@@ -1522,8 +2156,17 @@ export default function BasicChatPageClient() {
               if (existsIdx >= 0) artifactsList[existsIdx] = toolData.artifact;
               else artifactsList.push(toolData.artifact);
             }
-            if (["write_file", "delete_file", "generate_svg"].includes(toolName)) {
+            if (Array.isArray(toolData.plan)) {
+              currentPlan = toolData.plan;
+            }
+            if (["write_file", "patch_file", "delete_file", "generate_svg", "generate_image", "generate_audio", "generate_video", "preview_web", "run_terminal", "install_package"].includes(toolName)) {
               workspaceDirty = true;
+            }
+            if (["install_skill", "delete_skill"].includes(toolName)) {
+              skillsDirty = true;
+            }
+            if (["save_memory", "delete_memory"].includes(toolName)) {
+              memoryDirty = true;
             }
           } catch (toolErr) {
             if (toolErr.name === "AbortError") throw toolErr;
@@ -1536,6 +2179,7 @@ export default function BasicChatPageClient() {
           stepRecord.durationMs = Date.now() - started;
           patchAssistant({
             content: finalAssistantText,
+            plan: [...currentPlan],
             steps: [...stepsList],
             artifacts: [...artifactsList],
             status: "streaming",
@@ -1549,9 +2193,9 @@ export default function BasicChatPageClient() {
           });
         }
 
-        if (workspaceDirty) {
-          refreshWorkspace(sessionId);
-        }
+        if (workspaceDirty) refreshWorkspace(sessionId);
+        if (skillsDirty) refreshSkills();
+        if (memoryDirty) refreshMemories();
 
         finalAssistantText = "";
         setStreamingText("");
@@ -1585,6 +2229,8 @@ export default function BasicChatPageClient() {
       setIsSending(false);
       setStreamingMessageId("");
       setStreamingText("");
+      setPendingApproval(null);
+      approvalResolverRef.current = null;
       abortRef.current = null;
     }
   };
@@ -1596,7 +2242,17 @@ export default function BasicChatPageClient() {
     const userText = draft.trim();
     if (!userText && attachments.length === 0) return;
 
+    const builtInAction = /^\/(files|terminal|skills|memory|new)$/i.exec(userText);
+    if (builtInAction && attachments.length === 0) {
+      handleSelectSlashItem({ slug: builtInAction[1].toLowerCase(), isAction: true });
+      return;
+    }
+
+    const forceAgentMode = /^\/[a-z0-9-_]+/i.test(userText) ? "agent" : mode;
+    if (forceAgentMode === "agent" && mode !== "agent") setMode("agent");
+
     setLoadError("");
+    setSlashMenuForceOpen(false);
     let sessionId = activeSessionId;
     let session = sessions.find((item) => item.id === sessionId);
     if (!session) {
@@ -1637,6 +2293,7 @@ export default function BasicChatPageClient() {
       baseMessages,
       titleSeed: userText,
       seedAttachments: snapshotAttachments,
+      forceMode: forceAgentMode,
     });
   };
 
@@ -1693,6 +2350,11 @@ export default function BasicChatPageClient() {
 
   const handleKeyDown = (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
+      if (showSlashMenu && slashMatch !== null && slashItems.length > 0 && !draft.includes(" ")) {
+        event.preventDefault();
+        handleSelectSlashItem(slashItems[0]);
+        return;
+      }
       event.preventDefault();
       if (canSend) sendMessage();
     }
@@ -1708,7 +2370,7 @@ export default function BasicChatPageClient() {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [currentMessages.length, streamingText]);
+  }, [currentMessages.length, streamingText, pendingApproval]);
 
   const filteredProviderGroups = useMemo(() => {
     const q = modelSearch.trim().toLowerCase();
@@ -1756,15 +2418,15 @@ export default function BasicChatPageClient() {
     >
       {isDragging && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-primary/10 backdrop-blur-md">
-          <div className="rounded-3xl glass-modal border-2 border-dashed border-primary px-8 py-6 text-center">
+          <div className="rounded-3xl glass-menu border-2 border-dashed border-primary px-8 py-6 text-center">
             <Paperclip className="size-8 text-primary mx-auto mb-2" />
-            <p className="text-sm font-semibold text-text-main">Drop photos, images, or documents</p>
-            <p className="text-xs text-text-muted mt-1">PNG, JPG, WEBP, PDF, DOCX, TXT, MD, CSV, JSON & code</p>
+            <p className="text-sm font-semibold text-text-main">Drop photos, audio, video, or documents</p>
+            <p className="text-xs text-text-muted mt-1">Images, MP3/WAV, MP4/WEBM, PDF, DOCX, TXT, MD, CSV, JSON & code</p>
           </div>
         </div>
       )}
 
-      <header className="sticky top-0 z-20 shrink-0 h-14 sm:h-16 px-3 sm:px-5 flex items-center justify-between gap-2 bg-bg/45 backdrop-blur-2xl border-b border-border/35">
+      <header className="sticky top-0 z-20 shrink-0 h-14 sm:h-16 px-3 sm:px-5 flex items-center justify-between gap-2 bg-bg/55 backdrop-blur-2xl border-b border-border/35">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
             type="button"
@@ -1778,7 +2440,7 @@ export default function BasicChatPageClient() {
           <button
             type="button"
             onClick={() => setModelMenuOpen(true)}
-            className="flex min-w-0 max-w-[240px] sm:max-w-[320px] items-center gap-2.5 rounded-2xl px-2.5 sm:px-3 h-10 bg-black/[0.03] dark:bg-white/[0.04] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] border border-transparent hover:border-border/50 text-left transition-all cursor-pointer"
+            className="flex min-w-0 max-w-[230px] sm:max-w-[320px] items-center gap-2.5 rounded-2xl px-2.5 sm:px-3 h-10 bg-black/[0.03] dark:bg-white/[0.04] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] border border-transparent hover:border-border/50 text-left transition-all cursor-pointer"
           >
             <div className="size-6 rounded-lg flex items-center justify-center shrink-0 overflow-hidden bg-black/[0.04] dark:bg-white/[0.06]">
               {activeModel?.providerId === "__combos__" ? (
@@ -1809,6 +2471,7 @@ export default function BasicChatPageClient() {
             <button
               type="button"
               onClick={() => {
+                setWorkspaceTab("files");
                 setWorkspaceOpen(true);
                 refreshWorkspace(activeSessionId);
               }}
@@ -1817,12 +2480,12 @@ export default function BasicChatPageClient() {
                   ? "border-primary/40 bg-primary/12 text-primary"
                   : "glass-pill hover:border-primary/35 text-text-main"
               }`}
-              title="Agent Workspace Files"
+              title="Workspace, Terminal & Skills"
             >
               <FolderOpen className="size-4 text-primary" />
-              <span className="hidden sm:inline">Files</span>
+              <span className="hidden sm:inline">Workspace</span>
               {workspaceFiles.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-primary/15 text-primary text-[10px] font-mono font-semibold">
+                <span className="px-1.5 rounded-full bg-primary/15 text-primary text-[10px] font-mono font-semibold">
                   {workspaceFiles.length}
                 </span>
               )}
@@ -1892,15 +2555,15 @@ export default function BasicChatPageClient() {
                 <div className="space-y-2.5 text-left">
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full glass-pill text-[11px] font-semibold text-primary">
                     {mode === "agent" ? <Bot className="size-3.5" /> : <Sparkles className="size-3.5" />}
-                    <span>{mode === "agent" ? "Agent Mode" : "Chat Mode"}</span>
+                    <span>{mode === "agent" ? "Agent Mode · Skills & Workspace" : "Chat Mode"}</span>
                   </div>
                   <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-text-main">
-                    {mode === "agent" ? "Research, build files & run tools." : "What would you like to build?"}
+                    {mode === "agent" ? "Build, test, preview & run skills." : "What can I help you with?"}
                   </h2>
                   <p className="text-xs sm:text-sm leading-relaxed text-text-muted max-w-lg">
                     {mode === "agent"
-                      ? "Autonomous multi-step agent with live web search, webpage fetch, router telemetry, SVG visuals, and a per-session workspace file manager."
-                      : "Stream directly through any connected provider or combo. Attach camera photos, images, or documents (PDF, DOCX, code, CSV)."}
+                      ? "Type / to invoke skills, approve terminal & test runs, preview live web apps, or let the agent deliver docs, SVG, audio & video."
+                      : "Direct streaming with full Markdown, Prism syntax highlighting, camera capture, images, audio, video, and document analysis."}
                   </p>
                 </div>
 
@@ -1931,9 +2594,12 @@ export default function BasicChatPageClient() {
                 const isStreaming = isAssistant && message.id === streamingMessageId && message.status === "streaming";
                 const content = textValue(message.content) || (isAssistant && isStreaming ? streamingText : "");
                 const imageAttachments = (message.attachments || []).filter((a) => a.kind === "image" && a.dataUrl);
+                const avAttachments = (message.attachments || []).filter((a) => (a.kind === "audio" || a.kind === "video") && a.dataUrl);
                 const docAttachments = (message.attachments || []).filter((a) => a.kind === "document");
                 const artifacts = Array.isArray(message.artifacts) ? message.artifacts : [];
                 const isEditing = editingMsgId === message.id;
+                const isLastUser = isUser && message.id === lastUserMessageId;
+                const isLastAssistant = isAssistant && message.id === lastAssistantMessageId;
 
                 if (isUser) {
                   return (
@@ -1955,6 +2621,20 @@ export default function BasicChatPageClient() {
                                 loading="lazy"
                               />
                             </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {avAttachments.length > 0 && (
+                        <div className="flex flex-wrap justify-end gap-2 max-w-[min(92%,38rem)]">
+                          {avAttachments.map((media) => (
+                            <div key={media.id} className="rounded-2xl overflow-hidden bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md p-2 max-w-xs">
+                              {media.kind === "video" ? (
+                                <video src={media.dataUrl} controls playsInline className="max-h-48 rounded-xl bg-black" />
+                              ) : (
+                                <audio src={media.dataUrl} controls className="w-64" />
+                              )}
+                            </div>
                           ))}
                         </div>
                       )}
@@ -1986,7 +2666,7 @@ export default function BasicChatPageClient() {
                       )}
 
                       {isEditing ? (
-                        <div className="w-full max-w-[min(96%,40rem)] rounded-2xl glass-modal p-3 space-y-2.5">
+                        <div className="w-full max-w-[min(96%,40rem)] rounded-2xl glass-menu p-3 space-y-2.5">
                           <textarea
                             value={editingMsgText}
                             onChange={(e) => setEditingMsgText(e.target.value)}
@@ -2029,15 +2709,17 @@ export default function BasicChatPageClient() {
                               {copiedMsgId === message.id ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => handleStartEditMessage(message)}
-                            disabled={isSending}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer disabled:opacity-40"
-                            title="Edit & resend"
-                          >
-                            <Pencil className="size-3.5" />
-                          </button>
+                          {isLastUser && (
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditMessage(message)}
+                              disabled={isSending}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer disabled:opacity-40"
+                              title="Edit last message"
+                            >
+                              <Pencil className="size-3.5" />
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -2076,8 +2758,34 @@ export default function BasicChatPageClient() {
                     </div>
 
                     <div className="w-full min-w-0 pl-0 sm:pl-8">
-                      {Array.isArray(message.steps) && message.steps.length > 0 && (
-                        <AgentStepsList steps={message.steps} />
+                      {Array.isArray(message.plan) && message.plan.length > 0 && (
+                        <div className="mb-3.5 rounded-2xl bg-black/[0.03] dark:bg-white/[0.04] border border-border/50 p-3 space-y-1.5 backdrop-blur-md">
+                          <div className="flex items-center justify-between gap-2 pb-1 border-b border-border/40">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                              <ListChecks className="size-3.5 text-primary" />
+                              Agent Plan
+                            </span>
+                            <span className="text-[10px] font-mono text-text-muted">
+                              {message.plan.filter((p) => p.status === "done").length}/{message.plan.length}
+                            </span>
+                          </div>
+                          {message.plan.map((p) => (
+                            <div key={p.id} className="flex items-center gap-2 text-xs">
+                              {p.status === "done" ? (
+                                <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0" />
+                              ) : p.status === "in_progress" ? (
+                                <Loader2 className="size-3.5 text-primary animate-spin shrink-0" />
+                              ) : p.status === "failed" ? (
+                                <XCircle className="size-3.5 text-rose-500 shrink-0" />
+                              ) : (
+                                <span className="size-3.5 rounded-full border border-border/80 shrink-0" />
+                              )}
+                              <span className={p.status === "done" ? "text-text-muted line-through" : "text-text-main"}>
+                                {p.title}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
                       )}
 
                       {content ? (
@@ -2088,98 +2796,193 @@ export default function BasicChatPageClient() {
                       ) : isStreaming ? (
                         <div className="inline-flex items-center gap-2 py-1 text-xs text-text-muted">
                           <Loader2 className="size-3.5 animate-spin text-primary" />
-                          <span>{message.steps?.some((s) => s.status === "running") ? "Executing tool..." : "Thinking..."}</span>
+                          <span>
+                            {pendingApproval
+                              ? "Waiting for your approval..."
+                              : message.steps?.some((s) => s.status === "running")
+                                ? "Executing tool..."
+                                : "Thinking..."}
+                          </span>
                         </div>
                       ) : null}
 
+                      {isStreaming && pendingApproval && (
+                        <div className="mt-3.5 rounded-2xl glass-menu border border-primary/40 p-4 space-y-3 scale-in">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="size-8 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                                <ShieldAlert className="size-4.5" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-text-main">
+                                  Permission Required · {getToolMeta(pendingApproval.toolName).label}
+                                </p>
+                                <p className="text-[11px] text-text-muted">
+                                  Agent wants to run <code className="font-mono text-primary">{pendingApproval.toolName}</code>
+                                  {pendingApproval.args?.cwd ? (
+                                    <> in <code className="font-mono text-amber-500">{pendingApproval.args.cwd}</code></>
+                                  ) : pendingApproval.toolName === "run_terminal" ? (
+                                    <> in <code className="font-mono text-text-main">workspace</code></>
+                                  ) : null}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+
+                          <CustomCodeBlock
+                            code={
+                              pendingApproval.toolName === "run_terminal" && pendingApproval.args?.command
+                                ? pendingApproval.args.command
+                                : JSON.stringify(pendingApproval.args || {}, null, 2)
+                            }
+                            lang={pendingApproval.toolName === "run_terminal" ? "bash" : "json"}
+                            compact
+                            maxHeightClass="max-h-44"
+                          />
+
+                          <div className="flex flex-wrap items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleApprovalDecision("reject")}
+                              className="h-8 px-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              Reject
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleApprovalDecision("always")}
+                              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl glass-pill hover:border-primary/40 text-xs font-semibold text-text-main transition-colors cursor-pointer"
+                            >
+                              <ShieldCheck className="size-3.5 text-emerald-500" />
+                              <span>Always Allow</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleApprovalDecision("approve")}
+                              className="h-8 px-3.5 rounded-xl bg-primary text-white hover:brightness-105 text-xs font-semibold transition-all cursor-pointer"
+                            >
+                              Approve
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
                       {artifacts.length > 0 && (
-                        <div className="mt-3.5 flex flex-wrap gap-2.5">
-                          {artifacts.map((art) => {
-                            if (art.kind === "image") {
-                              return (
-                                <div key={art.path} className="group/art relative overflow-hidden rounded-2xl border border-border/50 bg-white/80 dark:bg-zinc-900/70 max-w-sm shadow-sm">
-                                  <button
-                                    type="button"
-                                    onClick={() => setPreviewDoc(art)}
-                                    className="block w-full cursor-pointer"
-                                  >
-                                    <img
-                                      src={art.url}
-                                      alt={art.name}
-                                      className="max-h-64 w-auto object-contain mx-auto p-1"
-                                      loading="lazy"
+                        <div className="mt-3.5 space-y-3">
+                          <div className="flex flex-wrap gap-2.5">
+                            {artifacts.map((art) => {
+                              if (art.livePreview) {
+                                return (
+                                  <div key={art.path} className="w-full rounded-2xl overflow-hidden border border-border/60 bg-white dark:bg-zinc-950 shadow-sm">
+                                    <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border/50 bg-black/[0.03] dark:bg-white/[0.04]">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <MonitorPlay className="size-4 text-primary shrink-0" />
+                                        <span className="text-xs font-semibold text-text-main truncate">{art.title || art.name}</span>
+                                        <span className="text-[10px] font-mono text-text-muted uppercase">Live Preview</span>
+                                      </div>
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button type="button" onClick={() => setPreviewDoc(art)} className="px-2 py-1 rounded-lg glass-pill text-[11px] text-text-muted hover:text-text-main cursor-pointer">
+                                          Expand
+                                        </button>
+                                        <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1.5 rounded-lg text-text-muted hover:text-primary" title="Download">
+                                          <Download className="size-3.5" />
+                                        </a>
+                                      </div>
+                                    </div>
+                                    <iframe
+                                      title={art.title || art.name}
+                                      sandbox="allow-scripts"
+                                      srcDoc={art.previewText || ""}
+                                      src={!art.previewText ? art.url : undefined}
+                                      className="w-full h-80 border-0 bg-white"
                                     />
-                                  </button>
-                                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-border/40 bg-black/[0.03] dark:bg-white/[0.03]">
-                                    <span className="text-[11px] font-mono text-text-muted truncate">{art.name}</span>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      <button
-                                        type="button"
-                                        onClick={() => setPreviewDoc(art)}
-                                        className="p-1 rounded-lg text-text-muted hover:text-text-main cursor-pointer"
-                                        title="Preview"
-                                      >
-                                        <Eye className="size-3.5" />
-                                      </button>
-                                      <a
-                                        href={art.downloadUrl}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="p-1 rounded-lg text-text-muted hover:text-primary"
-                                        title="Download"
-                                      >
+                                  </div>
+                                );
+                              }
+
+                              if (art.kind === "video") {
+                                return (
+                                  <div key={art.path} className="w-full max-w-lg rounded-2xl overflow-hidden border border-border/50 bg-black/90 shadow-sm">
+                                    <video src={art.url} controls playsInline className="w-full max-h-80 bg-black" />
+                                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-zinc-900 text-zinc-300">
+                                      <span className="text-[11px] font-mono truncate">{art.name}</span>
+                                      <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 text-zinc-400 hover:text-white" title="Download">
                                         <Download className="size-3.5" />
                                       </a>
                                     </div>
                                   </div>
+                                );
+                              }
+
+                              if (art.kind === "audio") {
+                                return (
+                                  <div key={art.path} className="w-full max-w-md rounded-2xl bg-black/[0.035] dark:bg-white/[0.05] border border-border/50 p-3 space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <Music className="size-4 text-primary shrink-0" />
+                                        <span className="text-xs font-semibold text-text-main truncate">{art.name}</span>
+                                      </div>
+                                      <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary" title="Download">
+                                        <Download className="size-3.5" />
+                                      </a>
+                                    </div>
+                                    <audio src={art.url} controls className="w-full h-9" />
+                                  </div>
+                                );
+                              }
+
+                              if (art.kind === "image") {
+                                return (
+                                  <div key={art.path} className="group/art relative overflow-hidden rounded-2xl border border-border/50 bg-white/85 dark:bg-zinc-900/80 max-w-sm shadow-sm">
+                                    <button type="button" onClick={() => setPreviewDoc(art)} className="block w-full cursor-pointer">
+                                      <img src={art.url} alt={art.name} className="max-h-64 w-auto object-contain mx-auto p-1" loading="lazy" />
+                                    </button>
+                                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-border/40 bg-black/[0.03] dark:bg-white/[0.03]">
+                                      <span className="text-[11px] font-mono text-text-muted truncate">{art.name}</span>
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button type="button" onClick={() => setPreviewDoc(art)} className="p-1 rounded-lg text-text-muted hover:text-text-main cursor-pointer" title="Preview">
+                                          <Eye className="size-3.5" />
+                                        </button>
+                                        <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary" title="Download">
+                                          <Download className="size-3.5" />
+                                        </a>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              }
+
+                              const ArtIcon = getDocumentIcon(art.ext);
+                              return (
+                                <div key={art.path} className="flex items-center gap-2.5 rounded-2xl bg-black/[0.035] dark:bg-white/[0.045] border border-border/50 backdrop-blur-md pl-3 pr-2 py-2 max-w-[280px]">
+                                  <button type="button" onClick={() => setPreviewDoc(art)} className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer">
+                                    <div className="size-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+                                      <ArtIcon className="size-4.5" />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-xs font-semibold text-text-main truncate">{art.name}</p>
+                                      <p className="text-[10px] font-mono text-text-muted uppercase">
+                                        {(art.ext || "DOC")} · {formatFileSize(art.size)}
+                                      </p>
+                                    </div>
+                                  </button>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <button type="button" onClick={() => setPreviewDoc(art)} className="size-7 rounded-lg text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06] flex items-center justify-center cursor-pointer" title="Preview">
+                                      <Eye className="size-3.5" />
+                                    </button>
+                                    <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="size-7 rounded-lg text-text-muted hover:text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.06] flex items-center justify-center" title="Download">
+                                      <Download className="size-3.5" />
+                                    </a>
+                                  </div>
                                 </div>
                               );
-                            }
-
-                            const ArtIcon = getDocumentIcon(art.ext);
-                            return (
-                              <div
-                                key={art.path}
-                                className="flex items-center gap-2.5 rounded-2xl bg-black/[0.035] dark:bg-white/[0.045] border border-border/50 backdrop-blur-md pl-3 pr-2 py-2 max-w-[280px]"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewDoc(art)}
-                                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                                >
-                                  <div className="size-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
-                                    <ArtIcon className="size-4.5" />
-                                  </div>
-                                  <div className="min-w-0 flex-1">
-                                    <p className="text-xs font-semibold text-text-main truncate">{art.name}</p>
-                                    <p className="text-[10px] font-mono text-text-muted uppercase">
-                                      {(art.ext || "DOC")} · {formatFileSize(art.size)}
-                                    </p>
-                                  </div>
-                                </button>
-                                <div className="flex items-center gap-0.5 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => setPreviewDoc(art)}
-                                    className="size-7 rounded-lg text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06] flex items-center justify-center cursor-pointer"
-                                    title="Preview document"
-                                  >
-                                    <Eye className="size-3.5" />
-                                  </button>
-                                  <a
-                                    href={art.downloadUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="size-7 rounded-lg text-text-muted hover:text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.06] flex items-center justify-center"
-                                    title="Download file"
-                                  >
-                                    <Download className="size-3.5" />
-                                  </a>
-                                </div>
-                              </div>
-                            );
-                          })}
+                            })}
+                          </div>
                         </div>
+                      )}
+
+                      {Array.isArray(message.steps) && message.steps.length > 0 && (
+                        <AgentStepsList steps={message.steps} />
                       )}
 
                       {!isStreaming && (
@@ -2195,16 +2998,18 @@ export default function BasicChatPageClient() {
                               <span>{copiedMsgId === message.id ? "Copied" : "Copy"}</span>
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => handleRegenerateMessage(message)}
-                            disabled={isSending}
-                            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer disabled:opacity-40"
-                            title="Regenerate response"
-                          >
-                            <RotateCcw className="size-3.5" />
-                            <span>Retry</span>
-                          </button>
+                          {isLastAssistant && (
+                            <button
+                              type="button"
+                              onClick={() => handleRegenerateMessage(message)}
+                              disabled={isSending}
+                              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer disabled:opacity-40"
+                              title="Retry last response"
+                            >
+                              <RotateCcw className="size-3.5" />
+                              <span>Retry</span>
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -2217,7 +3022,7 @@ export default function BasicChatPageClient() {
         </div>
       </div>
 
-      <div className="shrink-0 px-3 sm:px-6 pb-3 sm:pb-5 pt-2 bg-gradient-to-t from-bg/70 via-bg/35 to-transparent backdrop-blur-xl">
+      <div className="shrink-0 px-3 sm:px-6 pb-3 sm:pb-5 pt-2 bg-gradient-to-t from-bg/75 via-bg/40 to-transparent backdrop-blur-xl">
         {attachments.length > 0 ? (
           <div className="mx-auto mb-2.5 flex w-full max-w-3xl flex-wrap items-end gap-2.5 px-1">
             {attachments.map((attachment) => {
@@ -2242,7 +3047,7 @@ export default function BasicChatPageClient() {
                 );
               }
 
-              const DocIcon = getDocumentIcon(attachment.ext);
+              const DocIcon = attachment.kind === "audio" ? Music : attachment.kind === "video" ? Film : getDocumentIcon(attachment.ext);
               return (
                 <div key={attachment.id} className="relative flex items-center gap-2.5 rounded-2xl bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md pl-2.5 pr-8 py-2 max-w-[230px] shrink-0">
                   <button
@@ -2251,18 +3056,12 @@ export default function BasicChatPageClient() {
                     className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                   >
                     <div className="size-9 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
-                      {attachment.extracting ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <DocIcon className="size-4" />
-                      )}
+                      {attachment.extracting ? <Loader2 className="size-4 animate-spin" /> : <DocIcon className="size-4" />}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-medium text-text-main truncate">{attachment.name}</p>
                       <p className="text-[10px] font-mono text-text-muted uppercase">
-                        {attachment.extracting
-                          ? "Reading..."
-                          : `${attachment.ext || "DOC"} · ${formatFileSize(attachment.size)}`}
+                        {attachment.extracting ? "Reading..." : `${attachment.ext || attachment.kind} · ${formatFileSize(attachment.size)}`}
                       </p>
                     </div>
                   </button>
@@ -2270,7 +3069,7 @@ export default function BasicChatPageClient() {
                     type="button"
                     onClick={() => removeAttachment(attachment.id)}
                     className="absolute top-1.5 right-1.5 size-5 rounded-full bg-black/15 dark:bg-white/15 text-text-muted hover:text-rose-500 flex items-center justify-center transition-colors cursor-pointer"
-                    aria-label="Remove document"
+                    aria-label="Remove attachment"
                   >
                     <X className="size-3" />
                   </button>
@@ -2282,7 +3081,53 @@ export default function BasicChatPageClient() {
 
         <div className="mx-auto w-full max-w-3xl" ref={composerControlsRef}>
           <div className="relative rounded-3xl glass-modal p-3 sm:p-3.5 transition-all focus-within:border-primary/45 focus-within:shadow-[var(--shadow-warm)]">
+            {showSlashMenu && slashItems.length > 0 && (
+              <div className="absolute left-0 right-0 bottom-[calc(100%+10px)] z-30 rounded-2xl glass-menu p-2 scale-in">
+                <div className="flex items-center justify-between px-2.5 py-1.5 mb-1 border-b border-border/50">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                    <Wand2 className="size-3.5 text-primary" />
+                    <span>Slash Skills & Commands</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSlashMenuForceOpen(false);
+                      setWorkspaceTab("skills");
+                      setWorkspaceOpen(true);
+                    }}
+                    className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    + Install Skill
+                  </button>
+                </div>
+                <div className="max-h-60 overflow-y-auto space-y-0.5 custom-scrollbar">
+                  {slashItems.map((item) => (
+                    <button
+                      key={item.slug}
+                      type="button"
+                      onClick={() => handleSelectSlashItem(item)}
+                      className="w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-xl text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <code className="text-xs font-mono font-bold text-primary">/{item.slug}</code>
+                          <span className="text-xs font-medium text-text-main truncate">{item.name}</span>
+                        </div>
+                        <p className="text-[11px] text-text-muted truncate mt-0.5">{item.description}</p>
+                      </div>
+                      {item.isAction ? (
+                        <span className="text-[10px] font-mono text-text-muted shrink-0">cmd</span>
+                      ) : !item.builtin ? (
+                        <span className="text-[10px] font-semibold text-emerald-500 shrink-0">custom</span>
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <textarea
+              ref={textareaRef}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={handleKeyDown}
@@ -2290,7 +3135,7 @@ export default function BasicChatPageClient() {
               placeholder={
                 activeModel
                   ? mode === "agent"
-                    ? `Ask ${activeModel.name} agent to research, create files, or run tools...`
+                    ? `Type / for skills or ask ${activeModel.name} agent to code, test, preview...`
                     : `Message ${activeModel.name}...`
                   : "Select a model to start chatting..."
               }
@@ -2299,7 +3144,7 @@ export default function BasicChatPageClient() {
             />
 
             <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFileInputChange} />
-            <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFileInputChange} />
+            <input ref={imageInputRef} type="file" accept={ACCEPTED_MEDIA_TYPES} multiple className="hidden" onChange={handleFileInputChange} />
             <input ref={docInputRef} type="file" accept={ACCEPTED_DOC_TYPES} multiple className="hidden" onChange={handleFileInputChange} />
 
             <div className="mt-2 pt-2 border-t border-border/40 flex items-center justify-between gap-2">
@@ -2311,6 +3156,7 @@ export default function BasicChatPageClient() {
                       setAttachMenuOpen((v) => !v);
                       setModeMenuOpen(false);
                       setToolsMenuOpen(false);
+                      setSlashMenuForceOpen(false);
                     }}
                     disabled={!activeModel || loadingData}
                     className={`inline-flex items-center justify-center size-9 rounded-xl border transition-all cursor-pointer disabled:opacity-40 ${
@@ -2318,18 +3164,18 @@ export default function BasicChatPageClient() {
                         ? "border-primary/40 bg-primary/12 text-primary"
                         : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"
                     }`}
-                    title="Attach photo, image, or file"
-                    aria-label="Attach photo, image, or file"
+                    title="Attach photo, media, or file"
+                    aria-label="Attach photo, media, or file"
                   >
                     <Paperclip className="size-4" />
                   </button>
 
                   {attachMenuOpen && (
-                    <div className="absolute left-0 bottom-[calc(100%+10px)] z-30 w-56 rounded-2xl glass-menu p-1.5 scale-in">
+                    <div className="absolute left-0 bottom-[calc(100%+10px)] z-30 w-60 rounded-2xl glass-menu p-1.5 scale-in">
                       <button
                         type="button"
                         onClick={() => { setAttachMenuOpen(false); cameraInputRef.current?.click(); }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
                       >
                         <Camera className="size-4 text-primary shrink-0" />
                         <div>
@@ -2340,18 +3186,18 @@ export default function BasicChatPageClient() {
                       <button
                         type="button"
                         onClick={() => { setAttachMenuOpen(false); imageInputRef.current?.click(); }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
                       >
                         <ImageIcon className="size-4 text-sky-500 shrink-0" />
                         <div>
-                          <p className="font-semibold">Tambahkan Gambar</p>
-                          <p className="text-[10px] text-text-muted">PNG, JPG, WEBP dari galeri</p>
+                          <p className="font-semibold">Tambahkan Media</p>
+                          <p className="text-[10px] text-text-muted">Gambar, Audio, atau Video</p>
                         </div>
                       </button>
                       <button
                         type="button"
                         onClick={() => { setAttachMenuOpen(false); docInputRef.current?.click(); }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
                       >
                         <FileText className="size-4 text-emerald-500 shrink-0" />
                         <div>
@@ -2370,6 +3216,7 @@ export default function BasicChatPageClient() {
                       setModeMenuOpen((v) => !v);
                       setAttachMenuOpen(false);
                       setToolsMenuOpen(false);
+                      setSlashMenuForceOpen(false);
                     }}
                     className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
                       mode === "agent"
@@ -2390,7 +3237,7 @@ export default function BasicChatPageClient() {
                         className={`w-full flex items-start gap-2.5 px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer ${
                           mode === "chat"
                             ? "bg-primary/12 text-primary"
-                            : "text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06]"
+                            : "text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
                         }`}
                       >
                         <MessageSquare className="size-4 mt-0.5 shrink-0" />
@@ -2408,7 +3255,7 @@ export default function BasicChatPageClient() {
                         className={`w-full flex items-start gap-2.5 px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer mt-0.5 ${
                           mode === "agent"
                             ? "bg-primary/12 text-primary"
-                            : "text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06]"
+                            : "text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
                         }`}
                       >
                         <Bot className="size-4 mt-0.5 shrink-0" />
@@ -2417,7 +3264,7 @@ export default function BasicChatPageClient() {
                             <p className="text-xs font-semibold">Agent Mode</p>
                             {mode === "agent" && <Check className="size-3.5" />}
                           </div>
-                          <p className="text-[10px] text-text-muted mt-0.5">Multi-step tools, workspace files, SVG media & live search.</p>
+                          <p className="text-[10px] text-text-muted mt-0.5">Terminal, tests, skills, workspace files, live preview & media.</p>
                         </div>
                       </button>
                     </div>
@@ -2425,66 +3272,126 @@ export default function BasicChatPageClient() {
                 </div>
 
                 {mode === "agent" && (
-                  <div className="relative">
+                  <>
                     <button
                       type="button"
                       onClick={() => {
-                        setToolsMenuOpen((v) => !v);
+                        setSlashMenuForceOpen((v) => !v);
                         setAttachMenuOpen(false);
                         setModeMenuOpen(false);
+                        setToolsMenuOpen(false);
                       }}
-                      className={`inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl border text-xs font-medium transition-all cursor-pointer ${
-                        toolsMenuOpen
+                      className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${
+                        showSlashMenu
                           ? "border-primary/40 bg-primary/12 text-primary"
                           : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"
                       }`}
-                      title="Configure Agent tools"
+                      title="Slash skills"
                     >
-                      <Wrench className="size-3.5" />
-                      <span className="hidden sm:inline">Tools</span>
-                      <span className="font-mono text-[10px] px-1.5 py-0.2 rounded-full bg-black/5 dark:bg-white/10">
-                        {enabledToolCount}
-                      </span>
+                      <Slash className="size-3.5" />
+                      <span className="hidden sm:inline">Skills</span>
                     </button>
 
-                    {toolsMenuOpen && (
-                      <div className="absolute left-0 sm:left-auto sm:right-0 bottom-[calc(100%+10px)] z-30 w-[min(320px,calc(100vw-2rem))] rounded-2xl glass-menu p-2 scale-in">
-                        <div className="flex items-center justify-between px-2 py-1.5 mb-1 border-b border-border/45">
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Agent Tools</span>
-                          <span className="text-[10px] font-mono text-text-muted">{enabledToolCount}/{AGENT_TOOLS_CATALOG.length} active</span>
-                        </div>
-                        <div className="max-h-64 overflow-y-auto space-y-0.5 custom-scrollbar">
-                          {AGENT_TOOLS_CATALOG.map((tool) => {
-                            const Icon = tool.icon;
-                            const active = !!enabledTools[tool.id];
-                            return (
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolsMenuOpen((v) => !v);
+                          setAttachMenuOpen(false);
+                          setModeMenuOpen(false);
+                          setSlashMenuForceOpen(false);
+                        }}
+                        className={`inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl border text-xs font-medium transition-all cursor-pointer ${
+                          toolsMenuOpen
+                            ? "border-primary/40 bg-primary/12 text-primary"
+                            : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"
+                        }`}
+                        title="Configure Agent tools & approvals"
+                      >
+                        <Wrench className="size-3.5" />
+                        <span className="hidden sm:inline">Tools</span>
+                        <span className="font-mono text-[10px] px-1.5 rounded-full bg-black/5 dark:bg-white/10">
+                          {enabledToolCount}
+                        </span>
+                      </button>
+
+                      {toolsMenuOpen && (
+                        <div className="absolute left-0 sm:left-auto sm:right-0 bottom-[calc(100%+10px)] z-30 w-[min(340px,calc(100vw-2rem))] rounded-2xl glass-menu p-2 scale-in">
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-2 mb-1.5 rounded-xl bg-black/[0.04] dark:bg-white/[0.05]">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <ShieldCheck className={`size-4 shrink-0 ${autoApproveAll ? "text-emerald-500" : "text-text-muted"}`} />
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-text-main">Auto-approve tools</p>
+                                <p className="text-[10px] text-text-muted">Skip Approve/Reject prompts</p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setAutoApproveAll((v) => !v)}
+                              className={`h-6 w-11 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                                autoApproveAll ? "bg-emerald-500" : "bg-black/20 dark:bg-white/20"
+                              }`}
+                            >
+                              <span
+                                className={`block size-5 rounded-full bg-white shadow transition-transform ${
+                                  autoApproveAll ? "translate-x-5" : "translate-x-0"
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between px-2 py-1 mb-1 border-b border-border/45">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">
+                              Agent Tools ({enabledToolCount}/{AGENT_TOOLS_CATALOG.length})
+                            </span>
+                            {Object.keys(alwaysAllowedTools).length > 0 && (
                               <button
-                                key={tool.id}
                                 type="button"
-                                onClick={() => setEnabledTools((prev) => ({ ...prev, [tool.id]: !prev[tool.id] }))}
-                                className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
+                                onClick={() => setAlwaysAllowedTools({})}
+                                className="text-[10px] font-medium text-amber-500 hover:underline cursor-pointer"
                               >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <Icon className={`size-3.5 shrink-0 ${active ? "text-primary" : "text-text-muted"}`} />
-                                  <div className="min-w-0">
-                                    <p className="text-xs font-medium text-text-main truncate">{tool.label}</p>
-                                    <p className="text-[10px] text-text-muted truncate">{tool.desc}</p>
-                                  </div>
-                                </div>
-                                <span
-                                  className={`size-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                                    active ? "bg-primary border-primary text-white" : "border-border/80"
-                                  }`}
-                                >
-                                  {active && <Check className="size-3" />}
-                                </span>
+                                Reset Always
                               </button>
-                            );
-                          })}
+                            )}
+                          </div>
+                          <div className="max-h-64 overflow-y-auto space-y-0.5 custom-scrollbar">
+                            {AGENT_TOOLS_CATALOG.map((tool) => {
+                              const Icon = tool.icon;
+                              const active = !!enabledTools[tool.id];
+                              return (
+                                <button
+                                  key={tool.id}
+                                  type="button"
+                                  onClick={() => setEnabledTools((prev) => ({ ...prev, [tool.id]: !prev[tool.id] }))}
+                                  className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <Icon className={`size-3.5 shrink-0 ${active ? "text-primary" : "text-text-muted"}`} />
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5">
+                                        <p className="text-xs font-medium text-text-main truncate">{tool.label}</p>
+                                        {alwaysAllowedTools[tool.id] && (
+                                          <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-500">Always</span>
+                                        )}
+                                      </div>
+                                      <p className="text-[10px] text-text-muted truncate">{tool.desc}</p>
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`size-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                                      active ? "bg-primary border-primary text-white" : "border-border/80"
+                                    }`}
+                                  >
+                                    {active && <Check className="size-3" />}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  </>
                 )}
               </div>
 
@@ -2523,11 +3430,11 @@ export default function BasicChatPageClient() {
 
       {modelMenuOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-6 bg-black/40 backdrop-blur-sm fade-in"
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-6 bg-black/45 backdrop-blur-sm fade-in"
           onClick={() => setModelMenuOpen(false)}
         >
           <div
-            className="w-full max-w-2xl max-h-[82vh] flex flex-col overflow-hidden rounded-3xl glass-modal scale-in"
+            className="w-full max-w-2xl max-h-[82vh] flex flex-col overflow-hidden rounded-3xl glass-menu scale-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="border-b border-border/60 p-4 flex flex-col gap-3 shrink-0">
@@ -2635,11 +3542,11 @@ export default function BasicChatPageClient() {
 
       {sessionsDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-xs fade-in"
+          className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs fade-in"
           onClick={() => setSessionsDrawerOpen(false)}
         >
           <div
-            className="w-full max-w-sm h-full flex flex-col glass-modal border-l border-border/60 rounded-none sm:rounded-l-3xl overflow-hidden"
+            className="w-full max-w-sm h-full flex flex-col glass-menu border-l border-border/60 rounded-none sm:rounded-l-3xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3.5 border-b border-border/60 flex items-center justify-between gap-2 shrink-0">
@@ -2697,16 +3604,11 @@ export default function BasicChatPageClient() {
                   <div
                     key={session.id}
                     className={`group rounded-2xl border p-3 transition-all ${
-                      isActive
-                        ? "border-primary/45 bg-primary/10"
-                        : "glass-subcard hover:border-primary/30"
+                      isActive ? "border-primary/45 bg-primary/10" : "glass-subcard hover:border-primary/30"
                     }`}
                   >
                     {isRenaming ? (
-                      <form
-                        onSubmit={(e) => { e.preventDefault(); handleSaveRename(session.id); }}
-                        className="flex items-center gap-1.5"
-                      >
+                      <form onSubmit={(e) => { e.preventDefault(); handleSaveRename(session.id); }} className="flex items-center gap-1.5">
                         <input
                           type="text"
                           value={renameText}
@@ -2720,11 +3622,7 @@ export default function BasicChatPageClient() {
                       </form>
                     ) : (
                       <div className="flex items-start gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectSession(session.id)}
-                          className="min-w-0 flex-1 text-left cursor-pointer"
-                        >
+                        <button type="button" onClick={() => handleSelectSession(session.id)} className="min-w-0 flex-1 text-left cursor-pointer">
                           <div className="flex items-center gap-1.5">
                             {session.mode === "agent" ? (
                               <Bot className="size-3.5 text-primary shrink-0" />
@@ -2772,15 +3670,25 @@ export default function BasicChatPageClient() {
 
       <WorkspaceDrawer
         isOpen={workspaceOpen}
+        initialTab={workspaceTab}
         sessionId={activeSessionId}
         files={workspaceFiles}
+        skills={skills}
+        memories={memories}
         loading={workspaceLoading}
         onClose={() => setWorkspaceOpen(false)}
         onRefresh={() => refreshWorkspace(activeSessionId)}
+        onRefreshSkills={refreshSkills}
+        onRefreshMemories={refreshMemories}
         onPreview={(file) => setPreviewDoc(file)}
         onAttachToChat={(file) => {
           setDraft((prev) => `${prev ? `${prev}\n` : ""}Please inspect workspace file \`${file.path}\`.`);
           setWorkspaceOpen(false);
+        }}
+        onInvokeSkill={(skill) => {
+          setMode("agent");
+          setDraft(`/${skill.slug} `);
+          setTimeout(() => textareaRef.current?.focus(), 20);
         }}
       />
 

@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 const WORKSPACE_ROOT = process.env.AGENT_WORKSPACE_DIR || "/var/lib/9router/agent-workspace";
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const MAX_FILES_PER_SESSION = 100;
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_FILES_PER_SESSION = 150;
 
 const MIME_BY_EXT = {
   png: "image/png",
@@ -12,6 +12,17 @@ const MIME_BY_EXT = {
   webp: "image/webp",
   gif: "image/gif",
   svg: "image/svg+xml",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  flac: "audio/flac",
+  opus: "audio/opus",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  mkv: "video/x-matroska",
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   md: "text/markdown; charset=utf-8",
@@ -37,6 +48,8 @@ const MIME_BY_EXT = {
 };
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg"]);
+const AUDIO_EXTS = new Set(["mp3", "wav", "ogg", "m4a", "aac", "flac", "opus"]);
+const VIDEO_EXTS = new Set(["mp4", "webm", "mov", "mkv"]);
 const TEXT_EXTS = new Set(["md", "markdown", "txt", "csv", "tsv", "json", "html", "htm", "css", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "go", "rs", "java", "c", "cpp", "h", "sh", "sql", "yaml", "yml", "xml", "log", "ini", "toml", "env", "svg"]);
 
 export function sanitizeSessionId(sessionId) {
@@ -65,8 +78,12 @@ export function getMimeType(filename = "") {
   return MIME_BY_EXT[getExtension(filename)] || "application/octet-stream";
 }
 
-export function isImageFile(filename = "") {
-  return IMAGE_EXTS.has(getExtension(filename));
+export function getMediaKind(filename = "") {
+  const ext = getExtension(filename);
+  if (IMAGE_EXTS.has(ext)) return "image";
+  if (AUDIO_EXTS.has(ext)) return "audio";
+  if (VIDEO_EXTS.has(ext)) return "video";
+  return "document";
 }
 
 export function isTextFile(filename = "") {
@@ -104,6 +121,7 @@ export function listWorkspaceFiles(sessionId) {
     if (!fs.existsSync(currentDir)) return;
     const entries = fs.readdirSync(currentDir, { withFileTypes: true });
     for (const entry of entries) {
+      if (entry.name === "node_modules" || entry.name === ".git") continue;
       if (results.length >= MAX_FILES_PER_SESSION) return;
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       const full = path.join(currentDir, entry.name);
@@ -117,7 +135,7 @@ export function listWorkspaceFiles(sessionId) {
           path: rel,
           ext,
           size: stat.size,
-          kind: isImageFile(entry.name) ? "image" : "document",
+          kind: getMediaKind(entry.name),
           mimeType: getMimeType(entry.name),
           updatedAt: stat.mtime.toISOString(),
           url: buildFileUrl(safeId, rel, false),
@@ -143,7 +161,7 @@ export function writeWorkspaceFile(sessionId, relPath, dataBufferOrString) {
     ? dataBufferOrString
     : Buffer.from(String(dataBufferOrString ?? ""), "utf8");
   if (buf.length > MAX_FILE_BYTES) {
-    throw new Error("File exceeds 10MB workspace limit");
+    throw new Error("File exceeds 25MB workspace limit");
   }
   fs.mkdirSync(path.dirname(fullPath), { recursive: true });
   fs.writeFileSync(fullPath, buf);
@@ -155,11 +173,11 @@ export function writeWorkspaceFile(sessionId, relPath, dataBufferOrString) {
     path: safeRel,
     ext,
     size: stat.size,
-    kind: isImageFile(name) ? "image" : "document",
+    kind: getMediaKind(name),
     mimeType: getMimeType(name),
     updatedAt: stat.mtime.toISOString(),
-    url: buildFileUrl(safeId, safeRel, false),
-    downloadUrl: buildFileUrl(safeId, safeRel, true),
+    url: buildFileUrl(safeId, relPath, false),
+    downloadUrl: buildFileUrl(safeId, relPath, true),
   };
 }
 
@@ -180,7 +198,7 @@ export function readWorkspaceFile(sessionId, relPath) {
     path: safeRel,
     ext,
     size: stat.size,
-    kind: isImageFile(name) ? "image" : "document",
+    kind: getMediaKind(name),
     mimeType: getMimeType(name),
     buffer,
     text: isTextFile(name) ? buffer.toString("utf8") : null,

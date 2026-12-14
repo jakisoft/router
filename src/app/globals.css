@@ -308,12 +308,133 @@ input, textarea {
   box-shadow: var(--glass-highlight), var(--glass-shadow-lg);
 }
 
-.glass-popover {
-  background: var(--glass-bg-strong);
-  backdrop-filter: saturate(180%) blur(22px);
-  -webkit-backdrop-filter: saturate(180%) blur(22px);
-  border: 1px solid var(--glass-hairline);
-  box-shadow: var(--glass-highlight), var(--glass-shadow-lg);
+.glass-popover,
+.glass-menu {
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 18px 42px -12px rgba(15, 23, 42, 0.22), 0 4px 12px -4px rgba(15, 23, 42, 0.08);
+}
+
+.dark .glass-popover,
+.dark .glass-menu {
+  background: rgba(22, 24, 30, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 22px 48px -12px rgba(0, 0, 0, 0.65), 0 6px 16px -4px rgba(0, 0, 0, 0.4);
+}
+
+.prism-code .token.comment,
+.prism-code .token.prolog,
+.prism-code .token.doctype,
+.prism-code .token.cdata {
+  color: #6b7280;
+  font-style: italic;
+}
+
+.prism-code .token.punctuation {
+  color: #64748b;
+}
+
+.prism-code .token.property,
+.prism-code .token.tag,
+.prism-code .token.constant,
+.prism-code .token.symbol,
+.prism-code .token.deleted {
+  color: #dc2626;
+}
+
+.prism-code .token.boolean,
+.prism-code .token.number {
+  color: #d97706;
+}
+
+.prism-code .token.selector,
+.prism-code .token.attr-name,
+.prism-code .token.string,
+.prism-code .token.char,
+.prism-code .token.builtin,
+.prism-code .token.inserted {
+  color: #059669;
+}
+
+.prism-code .token.operator,
+.prism-code .token.entity,
+.prism-code .token.url {
+  color: #0284c7;
+}
+
+.prism-code .token.atrule,
+.prism-code .token.attr-value,
+.prism-code .token.keyword {
+  color: #7c3aed;
+}
+
+.prism-code .token.function,
+.prism-code .token.class-name {
+  color: #2563eb;
+}
+
+.prism-code .token.regex,
+.prism-code .token.important,
+.prism-code .token.variable {
+  color: #ea580c;
+}
+
+.dark .prism-code .token.comment,
+.dark .prism-code .token.prolog,
+.dark .prism-code .token.doctype,
+.dark .prism-code .token.cdata {
+  color: #7c8594;
+}
+
+.dark .prism-code .token.punctuation {
+  color: #9ca3af;
+}
+
+.dark .prism-code .token.property,
+.dark .prism-code .token.tag,
+.dark .prism-code .token.constant,
+.dark .prism-code .token.symbol,
+.dark .prism-code .token.deleted {
+  color: #f87171;
+}
+
+.dark .prism-code .token.boolean,
+.dark .prism-code .token.number {
+  color: #fbbf24;
+}
+
+.dark .prism-code .token.selector,
+.dark .prism-code .token.attr-name,
+.dark .prism-code .token.string,
+.dark .prism-code .token.char,
+.dark .prism-code .token.builtin,
+.dark .prism-code .token.inserted {
+  color: #34d399;
+}
+
+.dark .prism-code .token.operator,
+.dark .prism-code .token.entity,
+.dark .prism-code .token.url {
+  color: #38bdf8;
+}
+
+.dark .prism-code .token.atrule,
+.dark .prism-code .token.attr-value,
+.dark .prism-code .token.keyword {
+  color: #c084fc;
+}
+
+.dark .prism-code .token.function,
+.dark .prism-code .token.class-name {
+  color: #60a5fa;
+}
+
+.dark .prism-code .token.regex,
+.dark .prism-code .token.important,
+.dark .prism-code .token.variable {
+  color: #fb923c;
 }
 
 .glass-pane-flow {
