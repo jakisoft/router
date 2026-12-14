@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolveDataDir } from "./dataDir";
 
-const MEMORY_FILE = process.env.AGENT_MEMORY_FILE || "/var/lib/9router/agent-memory.json";
+const MEMORY_FILE = process.env.AGENT_MEMORY_FILE || path.join(resolveDataDir(), "agent-memory.json");
 const MAX_MEMORIES = 200;
 
 function readStore() {

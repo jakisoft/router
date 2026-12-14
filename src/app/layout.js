@@ -15,8 +15,10 @@ const inter = Inter({
   variable: "--font-inter",
 });
 
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || process.env.BASE_URL || "http://localhost:20127";
+
 export const metadata = {
-  metadataBase: new URL("https://jakky.org"),
+  metadataBase: new URL(APP_URL),
   title: "JakyRouter - AI Infrastructure Management",
   description: "One endpoint for all your AI providers. Manage keys, monitor usage, and scale effortlessly.",
   icons: {
@@ -30,7 +32,7 @@ export const metadata = {
   openGraph: {
     title: "JakyRouter - AI Infrastructure Management",
     description: "One endpoint for all your AI providers. Manage keys, monitor usage, and scale effortlessly.",
-    url: "https://jakky.org",
+    url: APP_URL,
     siteName: "JakyRouter",
     images: [
       {
@@ -40,7 +42,7 @@ export const metadata = {
         alt: "JakyRouter AI Infrastructure",
       },
     ],
-    locale: "id_ID",
+    locale: "en_US",
     type: "website",
   },
   twitter: {
@@ -76,7 +78,7 @@ export default function RootLayout({ children }) {
             {children}
           </RuntimeI18nProvider>
         </ThemeProvider>
-        <GoogleAnalytics gaId={"G-LC959F603F"} />
+        {process.env.NEXT_PUBLIC_GA_ID ? <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID} /> : null}
       </body>
     </html>
   );

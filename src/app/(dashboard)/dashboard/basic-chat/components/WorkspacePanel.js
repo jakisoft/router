@@ -566,7 +566,7 @@ export default function WorkspacePanel({
   const prevIsMermaid = activePrevExt === "mermaid" || activePrevExt === "mmd";
   const prevIsMarkdown = activePrevExt === "md" || activePrevExt === "markdown";
   const liveProxyUrl = liveServer
-    ? `/api/dashboard/chat/preview-proxy/${liveServer.port}${!liveServer.path || liveServer.path === "/" ? "" : liveServer.path}`
+    ? `/api/dashboard/chat/preview-proxy/${encodeURIComponent(sessionId || "default")}/${liveServer.port}${!liveServer.path || liveServer.path === "/" ? "" : liveServer.path}`
     : "";
   const workspaceSiteUrl = activePrevItem?.path && sessionId ? `/api/dashboard/chat/workspace/site/${encodeURIComponent(sessionId)}/${activePrevItem.path.split("/").map(encodeURIComponent).join("/")}` : "";
   const activePreviewLabel = liveServer
@@ -1693,42 +1693,35 @@ export default function WorkspacePanel({
             <div className="space-y-1">
               <p className={`text-sm font-semibold ${strongTxt}`}>Live Web Preview</p>
               <p className={`text-xs leading-relaxed ${mutedTxt}`}>
-                Connect to any web server running on the VPS (Next.js, Vite, Express, Python) or build an HTML/web app in workspace.
+                Start a web server in this session&apos;s Console (Next.js, Vite, Express, Fastify, Python) or build an HTML/web app in workspace. Only active session ports can be previewed.
               </p>
             </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSubmitPreviewAddress(addressDraft);
-              }}
-              className="flex items-center gap-2"
-            >
-              <input
-                type="text"
-                value={addressDraft}
-                onChange={(e) => setAddressDraft(e.target.value)}
-                placeholder="localhost:3000"
-                className={`flex-1 h-9 px-3 rounded-xl text-xs font-mono focus:outline-none focus:border-primary/60 ${inputStyle}`}
-              />
-              <button type="submit" className="h-9 px-3.5 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer shrink-0">
-                Open
+            {detectedPorts.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {detectedPorts.map((dp) => (
+                  <button
+                    key={dp.port}
+                    type="button"
+                    onClick={() => {
+                      setLiveServer({ port: dp.port, path: "/" });
+                      setPreviewNonce((n) => n + 1);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 h-8 rounded-xl border border-emerald-500/35 bg-emerald-500/12 text-xs font-mono font-semibold text-emerald-500 hover:bg-emerald-500/20 cursor-pointer"
+                  >
+                    <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>localhost:{dp.port}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCanvasMode("console")}
+                className="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer"
+              >
+                <Terminal className="size-3.5" /><span>Open Console</span>
               </button>
-            </form>
-            <div className="flex flex-wrap items-center justify-center gap-1.5">
-              {[3000, 5173, 8000, 8080].map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => {
-                    setLiveServer({ port: p, path: "/" });
-                    setPreviewNonce((n) => n + 1);
-                  }}
-                  className={`px-2.5 h-7 rounded-lg border ${borderCol} text-[11px] font-mono ${mutedTxt} hover:text-primary hover:border-primary/40 cursor-pointer`}
-                >
-                  :{p}
-                </button>
-              ))}
-            </div>
+            )}
             {files.length > 0 && (
               <button
                 type="button"
@@ -2187,12 +2180,10 @@ export default function WorkspacePanel({
         <>
           <div className="px-3.5 py-2 border-b border-white/10 bg-[#0e0e13] flex items-center gap-2 shrink-0">
             <Server className="size-3.5 text-zinc-400 shrink-0" />
-            <input type="text" value={termCwd} onChange={(e) => setTermCwd(e.target.value)} placeholder="workspace or /root/router" className="flex-1 min-w-0 h-7.5 px-2.5 rounded-lg bg-white/[0.05] border border-white/10 text-xs font-mono text-zinc-100 focus:outline-none focus:border-primary/60" />
-            {["workspace", "/root", "/root/router"].map((opt) => (
-              <button key={opt} type="button" onClick={() => setTermCwd(opt)} className={`hidden sm:inline-flex px-2.5 h-7.5 rounded-lg text-[11px] font-mono items-center cursor-pointer ${termCwd === opt ? "bg-primary text-white font-semibold" : "bg-white/[0.06] text-zinc-400 hover:text-zinc-200"}`}>
-                {opt === "workspace" ? "WS" : opt}
-              </button>
-            ))}
+            <input type="text" value={termCwd} onChange={(e) => setTermCwd(e.target.value)} placeholder={t("workspace or subdirectory")} className="flex-1 min-w-0 h-7.5 px-2.5 rounded-lg bg-white/[0.05] border border-white/10 text-xs font-mono text-zinc-100 focus:outline-none focus:border-primary/60" />
+            <button type="button" onClick={() => setTermCwd("workspace")} className={`hidden sm:inline-flex px-2.5 h-7.5 rounded-lg text-[11px] font-mono items-center cursor-pointer ${termCwd === "workspace" ? "bg-primary text-white font-semibold" : "bg-white/[0.06] text-zinc-400 hover:text-zinc-200"}`}>
+              workspace
+            </button>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-3 font-mono text-xs custom-scrollbar">

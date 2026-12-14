@@ -32,4 +32,5 @@ export function getDataDir() {
   }
 }
 
+export const resolveDataDir = getDataDir;
 export const DATA_DIR = getDataDir();

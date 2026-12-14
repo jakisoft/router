@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolveDataDir } from "./dataDir";
 
-const AUDIT_FILE = process.env.ADMIN_AUDIT_FILE || "/var/lib/9router/admin-audit.json";
+const AUDIT_FILE = process.env.ADMIN_AUDIT_FILE || path.join(resolveDataDir(), "admin-audit.json");
 const MAX_AUDIT_ENTRIES = 500;
 
 function readEntries() {

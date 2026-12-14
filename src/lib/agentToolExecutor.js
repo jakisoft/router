@@ -238,7 +238,14 @@ function resolveExecCwd(sessionId, requestedCwd) {
   const { dir } = getSessionDir(sessionId);
   const raw = String(requestedCwd || "").trim();
   if (!raw || raw === "workspace") return dir;
-  const resolved = path.resolve(raw);
+  const allowHostCwd = String(process.env.AGENT_ALLOW_HOST_CWD || "").toLowerCase() === "true";
+  const resolved = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(dir, raw);
+  if (!allowHostCwd) {
+    const insideWorkspace = resolved === dir || resolved.startsWith(`${dir}${path.sep}`);
+    if (!insideWorkspace) {
+      throw new Error("Host filesystem access is disabled. Stay inside workspace or set AGENT_ALLOW_HOST_CWD=true.");
+    }
+  }
   if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
     throw new Error(`Directory not found: ${resolved}`);
   }
@@ -868,9 +875,33 @@ function runSuggestAgentMode(args) {
   };
 }
 
+export function getSessionActivePorts(sessionId) {
+  const safeId = sanitizeSessionId(sessionId);
+  const procs = listBackgroundProcesses(safeId, false).filter((p) => p.status === "running" && p.alive && p.pid);
+  const ports = new Set();
+  for (const proc of procs) {
+    for (const p of detectLivePortsForPid(proc.pid)) {
+      ports.add(p);
+    }
+  }
+  return Array.from(ports);
+}
+
 async function runPreviewWeb(sessionId, args) {
+  const safeId = sanitizeSessionId(sessionId);
   const livePort = args?.port !== undefined && args?.port !== null ? Number.parseInt(String(args.port), 10) : NaN;
   if (Number.isInteger(livePort) && livePort >= 1024 && livePort <= 65535 && livePort !== 20127 && livePort !== 20128) {
+    const sessionPorts = getSessionActivePorts(safeId);
+    if (!sessionPorts.includes(livePort)) {
+      return {
+        previewReady: false,
+        port: livePort,
+        activeSessionPorts: sessionPorts,
+        error: sessionPorts.length > 0
+          ? `Port ${livePort} is not owned by a running process in this workspace session. Active session port(s): ${sessionPorts.join(", ")}.`
+          : `Port ${livePort} is not running in this workspace session. Start the server with run_terminal(background=true), verify alive=true and detectedPorts, then call preview_web({ port }).`,
+      };
+    }
     const probe = await probeLocalPort(livePort, 1500);
     if (!probe.reachable) {
       return {
@@ -881,7 +912,7 @@ async function runPreviewWeb(sessionId, args) {
     }
     const rawUrlPath = String(args?.urlPath || "/").trim();
     const urlPath = rawUrlPath.startsWith("/") ? rawUrlPath : `/${rawUrlPath}`;
-    const proxyUrl = `/api/dashboard/chat/preview-proxy/${livePort}${urlPath}`;
+    const proxyUrl = `/api/dashboard/chat/preview-proxy/${encodeURIComponent(safeId)}/${livePort}${urlPath === "/" ? "" : urlPath}`;
     const title = String(args?.title || `localhost:${livePort}${urlPath === "/" ? "" : urlPath}`).trim();
     return {
       previewReady: true,

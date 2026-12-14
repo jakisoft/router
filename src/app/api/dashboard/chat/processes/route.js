@@ -59,9 +59,9 @@ function detectListeningPortsForPids(pidToProc) {
   return results;
 }
 
-function extractDetectedPorts(processes = []) {
+function extractDetectedPorts(sessionId, processes = []) {
   const found = new Map();
-  const runningProcs = processes.filter((p) => p.status === "running");
+  const runningProcs = processes.filter((p) => p.status === "running" && p.alive);
 
   const pidToProc = new Map();
   for (const proc of runningProcs) {
@@ -76,33 +76,8 @@ function extractDetectedPorts(processes = []) {
         processId: proc.processId,
         command: proc.command,
         liveSocket: true,
-        proxyUrl: `/api/dashboard/chat/preview-proxy/${port}/`,
+        proxyUrl: `/api/dashboard/chat/preview-proxy/${encodeURIComponent(sessionId)}/${port}`,
       });
-    }
-  }
-
-  const patterns = [
-    /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d{4,5})/gi,
-    /(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d{4,5})/gi,
-    /(?:--port|-p|port\s*[=:]?\s*|http\.server\s+)(\d{4,5})/gi,
-  ];
-  for (const proc of runningProcs) {
-    const hay = `${proc.command || ""}\n${proc.outputTail || ""}`;
-    for (const re of patterns) {
-      let m;
-      re.lastIndex = 0;
-      while ((m = re.exec(hay)) !== null) {
-        const port = Number.parseInt(m[1], 10);
-        if (port >= 1024 && port <= 65535 && !SELF_PORTS.has(port) && !found.has(port)) {
-          found.set(port, {
-            port,
-            processId: proc.processId,
-            command: proc.command,
-            liveSocket: false,
-            proxyUrl: `/api/dashboard/chat/preview-proxy/${port}/`,
-          });
-        }
-      }
     }
   }
   return Array.from(found.values());
@@ -115,7 +90,7 @@ export async function GET(request) {
   const sessionId = sanitizeSessionId(searchParams.get("sessionId"));
   const includeTail = searchParams.get("tail") === "1";
   const processes = listBackgroundProcesses(sessionId, true);
-  const detectedPorts = extractDetectedPorts(processes);
+  const detectedPorts = extractDetectedPorts(sessionId, processes);
   const out = includeTail ? processes : processes.map(({ outputTail, ...rest }) => rest);
   return NextResponse.json({ sessionId, processes: out, detectedPorts });
 }

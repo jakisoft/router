@@ -110,6 +110,9 @@ function rpcLine(method, params, id) {
 }
 
 function resolveWorkspaceCwd(body, fallbackDir) {
+  if (String(process.env.CLI_MLAI_ALLOW_CUSTOM_CWD || "").toLowerCase() !== "true") {
+    return fallbackDir;
+  }
   const candidates = [
     body?.cwd,
     body?.working_directory,
@@ -130,6 +133,42 @@ function resolveWorkspaceCwd(body, fallbackDir) {
   }
 
   return fallbackDir;
+}
+
+function buildSafeMlaiEnv({ token, serverUrl, mlaiHome }) {
+  const safe = {};
+  const allowKeys = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SystemRoot",
+    "COMSPEC",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+  ];
+  for (const k of allowKeys) {
+    if (process.env[k] !== undefined) safe[k] = process.env[k];
+  }
+  safe.MLAI_TOKEN = token;
+  safe.MLAI_SERVER = serverUrl;
+  safe.MLAI_KEYCHAIN = "file";
+  safe.MLAI_HOME = mlaiHome;
+  safe.MLAI_NO_BROWSER = "1";
+  return safe;
 }
 
 function extractBase64Image(url) {
@@ -344,14 +383,7 @@ export class MlaiExecutor extends BaseExecutor {
     const defaultWork = resolveDefaultWorkspaceDir();
     const workspaceCwd = resolveWorkspaceCwd(body, defaultWork);
 
-    const childEnv = {
-      ...process.env,
-      MLAI_TOKEN: token,
-      MLAI_SERVER: serverUrl,
-      MLAI_KEYCHAIN: "file",
-      MLAI_HOME: mlaiHome,
-      MLAI_NO_BROWSER: "1",
-    };
+    const childEnv = buildSafeMlaiEnv({ token, serverUrl, mlaiHome });
 
     const sharedContext = {
       bin,

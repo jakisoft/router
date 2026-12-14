@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assertPublicUrlResolved } from "@/shared/utils/ssrfGuard";
+import { resolveDataDir } from "./dataDir";
 
-const SKILLS_DIR = process.env.AGENT_SKILLS_DIR || "/var/lib/9router/agent-skills";
+const SKILLS_DIR = process.env.AGENT_SKILLS_DIR || path.join(resolveDataDir(), "agent-skills");
 
 const BUILTIN_SKILLS = [
   {

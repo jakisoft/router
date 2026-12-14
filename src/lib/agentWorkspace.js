@@ -2,8 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
+import { resolveDataDir } from "./dataDir";
 
-const WORKSPACE_ROOT = process.env.AGENT_WORKSPACE_DIR || "/var/lib/9router/agent-workspace";
+const WORKSPACE_ROOT = process.env.AGENT_WORKSPACE_DIR || path.join(resolveDataDir(), "agent-workspace");
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_FILES_PER_SESSION = 400;
 const MAX_ZIP_TOTAL_BYTES = 80 * 1024 * 1024;

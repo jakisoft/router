@@ -8,7 +8,7 @@ export const APP_CONFIG = {
 
 export const GITHUB_CONFIG = {
   changelogUrl: "https://raw.githubusercontent.com/jakisoft/router/refs/heads/main/CHANGELOG.md",
-  donateUrl: "https://jakky.org/api/donate",
+  donateUrl: process.env.NEXT_PUBLIC_DONATE_URL || "https://github.com/sponsors/jakisoft",
 };
 
 export const UPDATER_CONFIG = {

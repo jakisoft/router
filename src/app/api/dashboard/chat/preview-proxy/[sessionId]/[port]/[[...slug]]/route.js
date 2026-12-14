@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { assertDashboardAdmin } from "@/lib/dashboardAuthCheck";
+import { getSessionActivePorts } from "@/lib/agentToolExecutor";
+import { sanitizeSessionId } from "@/lib/agentWorkspace";
 
 const SELF_PORTS = new Set([20127, 20128]);
 const SKIP_REQ_HEADERS = new Set(["host", "connection", "content-length", "accept-encoding", "cookie"]);
@@ -80,6 +82,24 @@ function rewriteJsForProxy(js, basePath) {
     );
 }
 
+function renderBlockedPortHtml({ sessionId, port, activePorts }) {
+  const links = activePorts
+    .map((p) => `<a href="/api/dashboard/chat/preview-proxy/${encodeURIComponent(sessionId)}/${p}" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:10px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.35);color:#34d399;font-family:ui-monospace,monospace;font-size:12px;font-weight:600;text-decoration:none">localhost:${p}</a>`)
+    .join("");
+  return `<!doctype html>
+<html>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0c0e14;color:#e4e4e7;font-family:system-ui,-apple-system,sans-serif;padding:24px">
+  <div style="max-width:440px;width:100%;text-align:center;border:1px solid rgba(255,255,255,0.1);background:#141720;border-radius:18px;padding:24px">
+    <div style="display:inline-flex;padding:4px 10px;border-radius:999px;background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.35);color:#fb7185;font-family:ui-monospace,monospace;font-size:11px;font-weight:700;margin-bottom:12px">WORKSPACE ISOLATION</div>
+    <h3 style="margin:0 0 8px;font-size:15px;color:#f4f4f5">Port ${port} is not active in this session</h3>
+    <p style="margin:0;font-size:12px;color:#a1a1aa;line-height:1.6">Live Preview only connects to servers started inside this workspace session. External host ports are blocked for security.</p>
+    ${activePorts.length > 0 ? `<div style="margin-top:16px"><p style="margin:0 0 8px;font-size:11px;color:#71717a">Active session ports:</p><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center">${links}</div></div>` : `<p style="margin:14px 0 0;font-size:11.5px;color:#71717a">Start a server in Console or ask the agent to launch one, then reload.</p>`}
+  </div>
+</body>
+</html>`;
+}
+
 function renderApiInspectorHtml({ port, subPath, search, status, statusText, contentType, bodyText, proxyBase }) {
   let formatted = bodyText;
   let isJson = false;
@@ -140,7 +160,7 @@ function renderApiInspectorHtml({ port, subPath, search, status, statusText, con
       <div class="quick">${quickButtons}</div>
       <pre>${escapeHtml(formatted || "(empty response body)")}</pre>
       <div class="meta">
-        <span>Live API response from localhost:${port}</span>
+        <span>Session live API response from localhost:${port}</span>
         <a href="${escapeHtml(rawHref)}">Raw</a>
       </div>
     </div>
@@ -172,15 +192,32 @@ async function handleProxy(request, context) {
   if (!auth.ok) return auth.response;
 
   const params = await context.params;
+  const sessionId = sanitizeSessionId(params?.sessionId);
   const port = Number.parseInt(String(params?.port || ""), 10);
   if (!Number.isInteger(port) || port < 1024 || port > 65535 || SELF_PORTS.has(port)) {
     return NextResponse.json({ error: "Invalid preview port (use 1024-65535)" }, { status: 400 });
   }
 
+  const activePorts = getSessionActivePorts(sessionId);
+  if (!activePorts.includes(port)) {
+    const acceptHeader = (request.headers.get("accept") || "").toLowerCase();
+    const secFetchDest = (request.headers.get("sec-fetch-dest") || "").toLowerCase();
+    if (secFetchDest === "iframe" || secFetchDest === "document" || acceptHeader.includes("text/html")) {
+      return new NextResponse(renderBlockedPortHtml({ sessionId, port, activePorts }), {
+        status: 403,
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+    return NextResponse.json(
+      { error: `Port ${port} is not owned by an active process in session ${sessionId}`, activePorts },
+      { status: 403 }
+    );
+  }
+
   const slugParts = Array.isArray(params?.slug) ? params.slug : [];
   const subPath = slugParts.map((s) => encodeURIComponent(s)).join("/");
   const incomingUrl = new URL(request.url);
-  const proxyBase = `/api/dashboard/chat/preview-proxy/${port}`;
+  const proxyBase = `/api/dashboard/chat/preview-proxy/${encodeURIComponent(sessionId)}/${port}`;
 
   const fwdHeaders = new Headers();
   request.headers.forEach((value, key) => {
@@ -270,8 +307,8 @@ async function handleProxy(request, context) {
 
     const buf = await upstream.arrayBuffer();
     return new NextResponse(buf, { status: upstream.status, headers: resHeaders });
-  } catch (err) {
-    const html = `<!doctype html><html><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0c0e14;color:#e4e4e7;font-family:system-ui,sans-serif;padding:24px"><div style="max-width:420px;text-align:center;border:1px solid #27272a;background:#141720;border-radius:16px;padding:24px"><h3 style="margin:0 0 8px;font-size:15px">No web server responding on port ${port}</h3><p style="margin:0;font-size:12px;color:#a1a1aa;line-height:1.6">Start a dev server in Console or ask the agent to run one (e.g. <code>npm run dev</code> or <code>python3 -m http.server ${port}</code>), then click Reload.</p></div></body></html>`;
+  } catch {
+    const html = `<!doctype html><html><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0c0e14;color:#e4e4e7;font-family:system-ui,sans-serif;padding:24px"><div style="max-width:420px;text-align:center;border:1px solid #27272a;background:#141720;border-radius:16px;padding:24px"><h3 style="margin:0 0 8px;font-size:15px">No web server responding on port ${port}</h3><p style="margin:0;font-size:12px;color:#a1a1aa;line-height:1.6">Start a dev server in Console or ask the agent to run one, then click Reload.</p></div></body></html>`;
     return new NextResponse(html, {
       status: 502,
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
