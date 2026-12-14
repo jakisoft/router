@@ -565,7 +565,9 @@ export default function WorkspacePanel({
   const prevIsSvg = activePrevExt === "svg";
   const prevIsMermaid = activePrevExt === "mermaid" || activePrevExt === "mmd";
   const prevIsMarkdown = activePrevExt === "md" || activePrevExt === "markdown";
-  const liveProxyUrl = liveServer ? `/api/dashboard/chat/preview-proxy/${liveServer.port}${liveServer.path || "/"}` : "";
+  const liveProxyUrl = liveServer
+    ? `/api/dashboard/chat/preview-proxy/${liveServer.port}${!liveServer.path || liveServer.path === "/" ? "" : liveServer.path}`
+    : "";
   const workspaceSiteUrl = activePrevItem?.path && sessionId ? `/api/dashboard/chat/workspace/site/${encodeURIComponent(sessionId)}/${activePrevItem.path.split("/").map(encodeURIComponent).join("/")}` : "";
   const activePreviewLabel = liveServer
     ? `localhost:${liveServer.port}${liveServer.path === "/" ? "" : liveServer.path}`
@@ -1743,10 +1745,10 @@ export default function WorkspacePanel({
 
     const frameClass =
       isMobile || viewport === "desktop"
-        ? "w-full h-full"
+        ? "flex-1 w-full h-full min-h-0 flex flex-col"
         : viewport === "tablet"
-        ? `w-[768px] max-w-[96%] h-[94%] rounded-2xl border ${borderCol} shadow-2xl overflow-hidden`
-        : "w-[390px] max-w-[94%] h-[94%] rounded-[28px] border-[6px] border-zinc-800 dark:border-zinc-700 shadow-2xl overflow-hidden";
+        ? `w-[768px] max-w-[96%] h-[94%] rounded-2xl border ${borderCol} shadow-2xl overflow-hidden flex flex-col`
+        : "w-[390px] max-w-[94%] h-[94%] rounded-[28px] border-[6px] border-zinc-800 dark:border-zinc-700 shadow-2xl overflow-hidden flex flex-col";
 
     const renderInner = () => {
       if (liveServer) {
@@ -1755,7 +1757,7 @@ export default function WorkspacePanel({
             key={`live-${liveServer.port}-${liveServer.path}-${previewNonce}`}
             title={`Live preview localhost:${liveServer.port}`}
             src={liveProxyUrl}
-            className="w-full h-full border-0 bg-white"
+            className="w-full h-full border-0 bg-[#0c0e14]"
           />
         );
       }
@@ -1935,7 +1937,7 @@ export default function WorkspacePanel({
             )}
           </div>
         )}
-        <div className={`flex-1 flex items-center justify-center min-h-0 overflow-hidden relative ${!isMobile && viewport !== "desktop" ? "p-4" : ""}`}>
+        <div className={`flex-1 flex flex-col items-center justify-center min-h-0 overflow-hidden relative ${!isMobile && viewport !== "desktop" ? "p-4" : ""}`}>
           {resizing && <div className="absolute inset-0 z-30" />}
           <div className={`transition-all duration-200 ${frameClass}`}>
             {renderInner()}
