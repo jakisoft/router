@@ -36,7 +36,8 @@ import {
     ANTI_LEAK_GUARDRAIL_TEXT,
     wrapResponseWithLeakGuard,
 } from "@/lib/promptGuard";
-export async function handleChat(request, clientRawRequest = null) {
+export async function handleChat(request, clientRawRequest = null, options = {}) {
+    const isInternalDashboard = options?.skipApiKeyCheck === true;
     let body;
     try {
         body = await request.json();
@@ -65,10 +66,10 @@ export async function handleChat(request, clientRawRequest = null) {
         log.debug("AUTH", `API Key: ${masked}`);
     }
     else {
-        log.debug("AUTH", "No API key provided (local mode)");
+        log.debug("AUTH", isInternalDashboard ? "Dashboard playground session" : "No API key provided (local mode)");
     }
     const settings = await getSettings();
-    if (settings.requireApiKey) {
+    if (!isInternalDashboard && settings.requireApiKey) {
         if (!apiKey) {
             log.warn("AUTH", "Missing API key (requireApiKey=true)");
             return errorResponse(HTTP_STATUS.UNAUTHORIZED, "Missing API key");
@@ -85,16 +86,20 @@ export async function handleChat(request, clientRawRequest = null) {
     }
     const clientIp = extractRequestIp(request);
     updateRecentIpLogModel(clientIp, clientRawRequest?.endpoint || "", modelStr).catch(() => {});
-    const keyLimitResult = await enforceApiKeyLimits(request, { countRequest: true });
+    const keyLimitResult = isInternalDashboard
+        ? { denied: null, release: () => {} }
+        : await enforceApiKeyLimits(request, { countRequest: true });
     if (keyLimitResult.denied)
         return keyLimitResult.denied;
     const releaseKeySlot = keyLimitResult.release || (() => {});
     try {
-        const keyAccess = await getKeyAccessContext(request);
-        const keyAccessDenied = await enforceKeyAccess(keyAccess, modelStr);
-        if (keyAccessDenied)
-            return keyAccessDenied;
-        const secCfg = await getSecurityConfigCached().catch(() => null);
+        const keyAccess = isInternalDashboard ? null : await getKeyAccessContext(request);
+        if (!isInternalDashboard) {
+            const keyAccessDenied = await enforceKeyAccess(keyAccess, modelStr);
+            if (keyAccessDenied)
+                return keyAccessDenied;
+        }
+        const secCfg = isInternalDashboard ? null : await getSecurityConfigCached().catch(() => null);
         if (secCfg && secCfg.promptGuardMode && secCfg.promptGuardMode !== "off") {
             const attack = detectPromptAttack(body);
             if (attack.detected) {

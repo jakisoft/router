@@ -73,6 +73,7 @@ const PROTECTED_API_PATHS = [
   "/api/translator",
   "/api/tunnel",
   "/api/ip-security",
+  "/api/dashboard",
 ];
 
 const LOCAL_ONLY_PATHS = [
