@@ -787,9 +787,16 @@ function runPatchFile(sessionId, args) {
   const entry = readWorkspaceFile(sessionId, filePath);
   if (entry.text === null) return { error: "Cannot patch binary file" };
   if (!entry.text.includes(target)) return { error: `Target snippet not found in ${filePath}` };
-  const updated = replaceAll ? entry.text.split(target).join(replacement) : entry.text.replace(target, replacement);
+  const parts = entry.text.split(target);
+  const matchCount = parts.length - 1;
+  if (!replaceAll && matchCount > 1) {
+    return {
+      error: `Target snippet matched ${matchCount} locations in ${filePath}. Include more surrounding lines in target to match uniquely, or set replaceAll: true.`,
+    };
+  }
+  const updated = replaceAll ? parts.join(replacement) : entry.text.replace(target, replacement);
   const saved = writeWorkspaceFile(sessionId, filePath, updated);
-  return { patched: true, file: saved };
+  return { patched: true, replacements: replaceAll ? matchCount : 1, file: saved };
 }
 
 function runCreateFolder(sessionId, args) {
@@ -1166,8 +1173,8 @@ function runReadFile(sessionId, args) {
     }
     return { path: entry.path, size: entry.size, kind: entry.kind, mimeType: entry.mimeType, note: "Binary media file; use send_file to deliver in chat." };
   }
-  const startLine = Number(args?.startLine || 0);
-  const endLine = Number(args?.endLine || 0);
+  const startLine = Number(args?.startLine || args?.line_start || 0);
+  const endLine = Number(args?.endLine || args?.line_end || 0);
   if (startLine > 0 || endLine > 0) {
     const lines = entry.text.split(/\r?\n/);
     const from = Math.max(1, startLine || 1);
