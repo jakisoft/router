@@ -131,15 +131,15 @@ export default function DashboardLayout({ children }) {
 
       <main className="flex flex-col flex-1 h-full min-w-0 relative transition-colors duration-300 isolate overflow-hidden">
         <div className="landing-grid absolute inset-0 pointer-events-none -z-10" aria-hidden="true" />
-        {pathname !== "/dashboard/basic-chat" && (
+        {!(pathname === "/dashboard/chat" || pathname.startsWith("/dashboard/chat/") || pathname === "/dashboard/basic-chat") && (
           <Header
             key={pathname}
             onMenuClick={() => setSidebarOpen(true)}
             onOpenCommand={() => setCommandOpen(true)}
           />
         )}
-        <div className={`flex-1 overflow-x-hidden custom-scrollbar ${pathname === "/dashboard/basic-chat" ? "flex flex-col overflow-hidden" : "overflow-y-auto p-3.5 pb-24 sm:p-5 sm:pb-24 lg:p-7 lg:pb-7"}`}>
-          <div className={`${pathname === "/dashboard/basic-chat" ? "flex-1 w-full h-full min-h-0 flex flex-col" : "max-w-[1440px] mx-auto"}`}>{children}</div>
+        <div className={`flex-1 overflow-x-hidden custom-scrollbar ${pathname === "/dashboard/chat" || pathname.startsWith("/dashboard/chat/") || pathname === "/dashboard/basic-chat" ? "flex flex-col overflow-hidden" : "overflow-y-auto p-3.5 pb-24 sm:p-5 sm:pb-24 lg:p-7 lg:pb-7"}`}>
+          <div className={`${pathname === "/dashboard/chat" || pathname.startsWith("/dashboard/chat/") || pathname === "/dashboard/basic-chat" ? "flex-1 w-full h-full min-h-0 flex flex-col" : "max-w-[1440px] mx-auto"}`}>{children}</div>
         </div>
         <MobileBottomNav onOpenMenu={() => setSidebarOpen(true)} />
       </main>

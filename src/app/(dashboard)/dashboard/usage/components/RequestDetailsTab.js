@@ -177,7 +177,7 @@ export default function RequestDetailsTab() {
         JSON.stringify({ model: targetModel, prompt: prompt || "" })
       );
     } catch {}
-    router.push("/dashboard/basic-chat");
+    router.push("/dashboard/chat");
   };
 
   const handlePageChange = (newPage) => {

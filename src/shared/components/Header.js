@@ -185,7 +185,7 @@ const getPageInfo = (pathname) => {
       icon: "analytics",
       breadcrumbs: [],
     };
-  if (pathname.includes("/basic-chat"))
+  if (pathname.includes("/chat") || pathname.includes("/basic-chat"))
     return {
       title: "Playground Chat",
       description: "Test and chat directly with connected models",

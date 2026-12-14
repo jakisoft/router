@@ -68,8 +68,8 @@ function UsageContent() {
 
       {activeTab === "overview" && (
         <Suspense fallback={<UsagePageSkeleton />}>
-          <HealthCircuitStrip />
           <UsageStats period={period} setPeriod={setPeriod} hidePeriodSelector />
+          <HealthCircuitStrip />
         </Suspense>
       )}
       {activeTab === "logs" && <RequestLogger />}

@@ -711,6 +711,17 @@ export default function IpSecurityPageClient() {
 
             <button
               type="button"
+              onClick={() => setActiveTab("audit")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === "audit" ? "bg-violet-500 text-white shadow-2xs" : "text-text-muted hover:text-text-main"
+              }`}
+            >
+              <ShieldCheck className="size-3.5" />
+              <span>Audit Log</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab("rules")}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === "rules" ? "bg-primary text-white shadow-2xs" : "text-text-muted hover:text-text-main"
@@ -721,7 +732,7 @@ export default function IpSecurityPageClient() {
             </button>
           </div>
 
-          {activeTab !== "rules" && (
+          {activeTab !== "rules" && activeTab !== "audit" && (
             <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
               {(activeTab === "web" || activeTab === "requests" || activeTab === "logins") && (
                 <div className="inline-flex items-center rounded-2xl glass-pill p-0.5">
@@ -1439,6 +1450,8 @@ export default function IpSecurityPageClient() {
           )
         )}
 
+        {activeTab === "audit" && <AdminAuditPanel embedded />}
+
         {activeTab === "rules" && configDraft && (
           <div className="flex flex-col gap-4">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -2099,8 +2112,6 @@ export default function IpSecurityPageClient() {
           </div>
         ) : null}
       </Modal>
-
-      <AdminAuditPanel />
 
       <ConfirmModal
         isOpen={Boolean(confirmState)}

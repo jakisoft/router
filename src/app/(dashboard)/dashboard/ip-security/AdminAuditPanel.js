@@ -13,7 +13,7 @@ const CATEGORY_META = {
   maintenance: { label: "Maintenance", icon: Wrench, cls: "text-rose-500" },
 };
 
-export default function AdminAuditPanel() {
+export default function AdminAuditPanel({ embedded = false }) {
   const [entries, setEntries] = useState([]);
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
@@ -45,43 +45,10 @@ export default function AdminAuditPanel() {
     } catch {}
   };
 
-  return (
-    <Card>
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-border/60">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="size-9 rounded-2xl bg-amber-500/12 text-amber-500 ring-1 ring-amber-500/20 flex items-center justify-center shrink-0">
-            <ShieldCheck className="size-4" />
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-text-main tracking-tight">Admin &amp; Agent Audit Timeline</h2>
-            <p className="text-xs text-text-muted">Tracks admin logins, VPS terminal runs, budget changes, and database snapshots</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={load}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl glass-pill text-xs font-medium text-text-main hover:border-primary/35 cursor-pointer"
-          >
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </button>
-          {entries.length > 0 && (
-            <button
-              type="button"
-              onClick={handleClear}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 text-xs font-medium cursor-pointer"
-            >
-              <Trash2 className="size-3.5" />
-              <span>Clear</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 mb-4">
-        <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar">
+  const inner = (
+    <div className="space-y-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-0.5">
           {Object.entries(CATEGORY_META).map(([key, meta]) => (
             <button
               key={key}
@@ -97,24 +64,46 @@ export default function AdminAuditPanel() {
             </button>
           ))}
         </div>
-        <div className="relative flex-1 min-w-[180px]">
-          <Search className="size-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter audit events..."
-            className="w-full h-8 pl-8 pr-3 rounded-xl glass-input text-xs text-text-main focus:outline-none"
-          />
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="size-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter audit events..."
+              className="w-full h-8 pl-8 pr-3 rounded-xl glass-input text-xs text-text-main focus:outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            className="inline-flex items-center justify-center size-8 rounded-xl glass-pill text-text-muted hover:text-text-main hover:border-primary/35 cursor-pointer shrink-0"
+            title="Refresh audit log"
+          >
+            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+          </button>
+          {entries.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClear}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 text-xs font-medium cursor-pointer shrink-0"
+            >
+              <Trash2 className="size-3.5" />
+              <span className="hidden sm:inline">Clear</span>
+            </button>
+          )}
         </div>
       </div>
 
       {entries.length === 0 ? (
-        <div className="py-10 text-center text-xs text-text-muted rounded-2xl border border-dashed border-border/60">
-          No audit events recorded yet.
+        <div className="py-12 text-center text-xs text-text-muted rounded-2xl border border-dashed border-border/60">
+          No admin or VPS agent audit events recorded yet.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[360px] overflow-y-auto pr-1 custom-scrollbar">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto pr-1 custom-scrollbar">
           {entries.map((entry) => {
             const meta = CATEGORY_META[entry.category] || CATEGORY_META.all;
             const Icon = meta.icon;
@@ -148,6 +137,23 @@ export default function AdminAuditPanel() {
           })}
         </div>
       )}
+    </div>
+  );
+
+  if (embedded) return inner;
+
+  return (
+    <Card>
+      <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-border/60">
+        <div className="size-9 rounded-2xl bg-amber-500/12 text-amber-500 ring-1 ring-amber-500/20 flex items-center justify-center shrink-0">
+          <ShieldCheck className="size-4" />
+        </div>
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-text-main tracking-tight">Admin &amp; Agent Audit Timeline</h2>
+          <p className="text-xs text-text-muted">Tracks admin logins, VPS terminal runs, budget changes, and database snapshots</p>
+        </div>
+      </div>
+      {inner}
     </Card>
   );
 }

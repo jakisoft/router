@@ -41,7 +41,7 @@ const ROUTE_ITEMS = [
   { id: "proxy-pools", label: "Proxy Pools", hint: "Outbound HTTP/SOCKS proxy pools", href: "/dashboard/proxy-pools", icon: Network, group: "System" },
   { id: "skills", label: "Agent Skills", hint: "Shareable skill links for AI agents", href: "/dashboard/skills", icon: Sparkles, group: "System" },
   { id: "web-media", label: "Web Fetch & Search", hint: "Media & web search providers", href: "/dashboard/media-providers/web", icon: Globe, group: "System" },
-  { id: "basic-chat", label: "Basic Chat", hint: "Test connected models directly", href: "/dashboard/basic-chat", icon: MessageSquare, group: "Tools" },
+  { id: "chat", label: "Playground Chat", hint: "Chat, Agent & Arena Compare", href: "/dashboard/chat", icon: MessageSquare, group: "Tools" },
   { id: "settings", label: "Settings & Profile", hint: "Auth, backup, Telegram & preferences", href: "/dashboard/profile", icon: Settings, group: "System" },
 ];
 

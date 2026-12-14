@@ -7,13 +7,13 @@ import { Layers, BarChart3, MessageSquare, ShieldBan, Menu } from "lucide-react"
 const TABS = [
   { href: "/dashboard/providers", label: "Providers", icon: Layers },
   { href: "/dashboard/usage", label: "Usage", icon: BarChart3 },
-  { href: "/dashboard/basic-chat", label: "Chat", icon: MessageSquare },
+  { href: "/dashboard/chat", label: "Chat", icon: MessageSquare },
   { href: "/dashboard/ip-security", label: "Security", icon: ShieldBan },
 ];
 
 export default function MobileBottomNav({ onOpenMenu }) {
   const pathname = usePathname();
-  if (pathname === "/dashboard/basic-chat") return null;
+  if (pathname === "/dashboard/chat" || pathname.startsWith("/dashboard/chat/") || pathname === "/dashboard/basic-chat") return null;
 
   return (
     <nav

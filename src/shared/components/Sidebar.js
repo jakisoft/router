@@ -45,7 +45,7 @@ const navItems = [
   { href: "/dashboard/combos", label: "Combos & Vision", Icon: Layers },
   { href: "/dashboard/usage", label: "Usage & Analytics", Icon: BarChart3 },
   { href: "/dashboard/quota", label: "Quota Tracker", Icon: Gauge },
-  { href: "/dashboard/basic-chat", label: "Playground Chat", Icon: MessageSquare },
+  { href: "/dashboard/chat", label: "Playground Chat", Icon: MessageSquare },
   { href: "/dashboard/prompt-injection", label: "Prompt Injection", Icon: ShieldAlert },
   { href: "/dashboard/ip-security", label: "IP Security", Icon: ShieldBan },
   { href: "/dashboard/token-saver", label: "Token Saver", Icon: Zap },
