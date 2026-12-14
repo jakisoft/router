@@ -1,6 +1,10 @@
 import {
   ListChecks,
+  HelpCircle,
+  ClipboardCheck,
   Terminal,
+  ActivitySquare,
+  OctagonX,
   Server,
   Package,
   FlaskConical,
@@ -32,15 +36,93 @@ import {
 
 export const AGENT_TOOLS_CATALOG = [
   {
+    id: "ask_user",
+    label: "Ask User",
+    desc: "Interactive structured questions",
+    icon: HelpCircle,
+    definition: {
+      type: "function",
+      function: {
+        name: "ask_user",
+        description: "Pause and present one or more structured interactive multiple-choice questions to the user (with clickable options, optional descriptions, recommended badge, single or multi-select, and an Other custom input). Always prefer this over plain-text A/B lists when clarifying requirements or choices.",
+        parameters: {
+          type: "object",
+          properties: {
+            title: { type: "string", description: "Short header for the question card" },
+            questions: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  id: { type: "string" },
+                  question: { type: "string" },
+                  multiSelect: { type: "boolean" },
+                  allowOther: { type: "boolean" },
+                  options: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        label: { type: "string" },
+                        description: { type: "string" },
+                        recommended: { type: "boolean" },
+                      },
+                      required: ["label"],
+                    },
+                  },
+                },
+                required: ["question", "options"],
+              },
+            },
+          },
+          required: ["questions"],
+        },
+      },
+    },
+  },
+  {
+    id: "propose_plan",
+    label: "Propose Plan",
+    desc: "Submit plan for user approval",
+    icon: ClipboardCheck,
+    definition: {
+      type: "function",
+      function: {
+        name: "propose_plan",
+        description: "Present a detailed execution plan to the user and wait for explicit approval or revision feedback before executing write/terminal actions (especially in Plan Mode).",
+        parameters: {
+          type: "object",
+          properties: {
+            title: { type: "string" },
+            summary: { type: "string" },
+            steps: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  title: { type: "string" },
+                  note: { type: "string" },
+                  status: { type: "string", enum: ["pending", "in_progress", "done", "skipped", "failed"] },
+                },
+                required: ["title"],
+              },
+            },
+          },
+          required: ["title", "steps"],
+        },
+      },
+    },
+  },
+  {
     id: "update_plan",
     label: "Live Plan",
-    desc: "Show live step checklist",
+    desc: "Update live task checklist",
     icon: ListChecks,
     definition: {
       type: "function",
       function: {
         name: "update_plan",
-        description: "Publish or update a live multi-step execution checklist displayed to the user.",
+        description: "Publish or update a live multi-step task checklist displayed persistently to the user.",
         parameters: {
           type: "object",
           properties: {
@@ -50,7 +132,8 @@ export const AGENT_TOOLS_CATALOG = [
                 type: "object",
                 properties: {
                   title: { type: "string" },
-                  status: { type: "string", enum: ["pending", "in_progress", "done", "failed"] },
+                  status: { type: "string", enum: ["pending", "in_progress", "done", "skipped", "failed"] },
+                  note: { type: "string" },
                 },
                 required: ["title", "status"],
               },
@@ -64,22 +147,61 @@ export const AGENT_TOOLS_CATALOG = [
   {
     id: "run_terminal",
     label: "VPS Terminal",
-    desc: "Run shell commands (asks approval)",
+    desc: "Run shell & background jobs",
     icon: Terminal,
     requiresApproval: true,
     definition: {
       type: "function",
       function: {
         name: "run_terminal",
-        description: "Execute a bash command on the VPS (defaults to session workspace, or specify cwd such as /root or /root/router). Always requires user approval first.",
+        description: "Execute a bash command on the VPS (defaults to session workspace, or specify cwd). For long jobs (>60s like video render, builds, servers), set background=true to run detached with log streaming and check progress via process_status.",
         parameters: {
           type: "object",
           properties: {
             command: { type: "string", description: "Shell command to execute" },
-            cwd: { type: "string", description: "Optional working directory (default: workspace, or absolute VPS path like /root)" },
-            timeoutMs: { type: "number", description: "Optional timeout in ms (max 60000)" },
+            cwd: { type: "string", description: "Optional working directory (default: workspace, or absolute VPS path)" },
+            timeoutMs: { type: "number", description: "Optional foreground timeout in ms (default 60000, max 180000)" },
+            background: { type: "boolean", description: "Run detached in background and return processId immediately" },
           },
           required: ["command"],
+        },
+      },
+    },
+  },
+  {
+    id: "process_status",
+    label: "Process Status",
+    desc: "Inspect background job logs",
+    icon: ActivitySquare,
+    definition: {
+      type: "function",
+      function: {
+        name: "process_status",
+        description: "Check status, exit code, and recent log tail of a background process started via run_terminal(background=true), or list all session background processes.",
+        parameters: {
+          type: "object",
+          properties: {
+            processId: { type: "string" },
+            tailLines: { type: "number" },
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "stop_process",
+    label: "Stop Process",
+    desc: "Terminate background job",
+    icon: OctagonX,
+    definition: {
+      type: "function",
+      function: {
+        name: "stop_process",
+        description: "Terminate a running background process by processId.",
+        parameters: {
+          type: "object",
+          properties: { processId: { type: "string" } },
+          required: ["processId"],
         },
       },
     },
@@ -144,13 +266,13 @@ export const AGENT_TOOLS_CATALOG = [
   {
     id: "preview_web",
     label: "Live Web Preview",
-    desc: "Render interactive HTML preview",
+    desc: "Render interactive HTML artifact",
     icon: MonitorPlay,
     definition: {
       type: "function",
       function: {
         name: "preview_web",
-        description: "Create or open an HTML/CSS/JS file in workspace and deliver an interactive live sandboxed web preview right inside the chat.",
+        description: "Create or open an HTML/CSS/JS file in workspace and deliver an interactive live sandboxed web artifact right inside chat & Artifacts panel.",
         parameters: {
           type: "object",
           properties: {
@@ -216,14 +338,22 @@ export const AGENT_TOOLS_CATALOG = [
   {
     id: "read_file",
     label: "Read File",
-    desc: "Read workspace file",
+    desc: "Read workspace file or line range",
     icon: FileText,
     definition: {
       type: "function",
       function: {
         name: "read_file",
-        description: "Read the text content of a file in the Agent Workspace.",
-        parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+        description: "Read the text content of a file in the Agent Workspace (supports optional startLine and endLine).",
+        parameters: {
+          type: "object",
+          properties: {
+            path: { type: "string" },
+            startLine: { type: "number" },
+            endLine: { type: "number" },
+          },
+          required: ["path"],
+        },
       },
     },
   },
@@ -237,7 +367,7 @@ export const AGENT_TOOLS_CATALOG = [
       type: "function",
       function: {
         name: "write_file",
-        description: "Create or overwrite a document, code, CSV, JSON, HTML, or Markdown file in workspace. Set deliver=true to attach in chat.",
+        description: "Create or overwrite a document, code, CSV, JSON, HTML, or Markdown file in workspace. Set deliver=true to attach as an artifact in chat.",
         parameters: {
           type: "object",
           properties: {
@@ -292,16 +422,21 @@ export const AGENT_TOOLS_CATALOG = [
   {
     id: "send_file",
     label: "Send Media / Doc",
-    desc: "Deliver doc, image, audio, video",
+    desc: "Deliver workspace or VPS file",
     icon: Send,
     definition: {
       type: "function",
       function: {
         name: "send_file",
-        description: "Deliver any workspace document, image, audio, or video file directly into chat.",
+        description: "Deliver any workspace document, image, audio, video, or safely copied absolute VPS file directly into chat and the Artifacts panel.",
         parameters: {
           type: "object",
-          properties: { path: { type: "string" }, caption: { type: "string" } },
+          properties: {
+            path: { type: "string" },
+            title: { type: "string" },
+            caption: { type: "string" },
+            livePreview: { type: "boolean" },
+          },
           required: ["path"],
         },
       },

@@ -34,6 +34,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ShieldAlert,
+  PanelRightOpen,
 } from "lucide-react";
 
 marked.setOptions({ gfm: true, breaks: true });
@@ -227,7 +228,7 @@ function renderTextWithMathAndRichInline(text, keyPrefix, mathStore) {
   return parts.length > 0 ? parts : str;
 }
 
-export function CustomCodeBlock({ code = "", lang = "", compact = false, maxHeightClass = "" }) {
+export function CustomCodeBlock({ code = "", lang = "", compact = false, maxHeightClass = "", onOpenArtifact }) {
   const [copied, setCopied] = useState(false);
   const [wrapped, setWrapped] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -235,6 +236,7 @@ export function CustomCodeBlock({ code = "", lang = "", compact = false, maxHeig
   const normalizedLang = String(lang || "").trim().toLowerCase();
   const canPreview = normalizedLang === "html" || normalizedLang === "svg" || normalizedLang === "mermaid" || normalizedLang === "latex" || normalizedLang === "math";
   const lineCount = String(code || "").split("\n").length;
+  const canArtifact = Boolean(onOpenArtifact && !compact && (canPreview || lineCount >= 8));
 
   const highlightedHtml = useMemo(
     () => highlightWithPrism(code, normalizedLang),
@@ -296,6 +298,25 @@ export function CustomCodeBlock({ code = "", lang = "", compact = false, maxHeig
           </span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
+          {canArtifact && (
+            <button
+              type="button"
+              onClick={() => onOpenArtifact({
+                id: `code_${normalizedLang}_${lineCount}_${code.length}`,
+                name: `snippet.${normalizedLang || "txt"}`,
+                title: `${(normalizedLang || "code").toUpperCase()} Artifact`,
+                ext: normalizedLang || "txt",
+                kind: "document",
+                livePreview: normalizedLang === "html" || normalizedLang === "svg",
+                previewText: code,
+              })}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-text-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+              title="Open in Artifacts panel"
+            >
+              <PanelRightOpen className="size-3.5" />
+              <span className="hidden sm:inline">Artifact</span>
+            </button>
+          )}
           {canPreview && (
             <button
               type="button"
@@ -413,7 +434,7 @@ function renderInlineTokens(tokens, keyPrefix, onImageClick, mathStore) {
   });
 }
 
-function renderBlockTokens(tokens, keyPrefix, onImageClick, mathStore) {
+function renderBlockTokens(tokens, keyPrefix, onImageClick, mathStore, onOpenArtifact) {
   if (!Array.isArray(tokens)) return null;
   return tokens.map((token, idx) => {
     const key = `${keyPrefix}-${idx}`;
@@ -463,7 +484,7 @@ function renderBlockTokens(tokens, keyPrefix, onImageClick, mathStore) {
           </p>
         );
       case "code":
-        return <CustomCodeBlock key={key} code={token.text || ""} lang={token.lang || ""} />;
+        return <CustomCodeBlock key={key} code={token.text || ""} lang={token.lang || ""} onOpenArtifact={onOpenArtifact} />;
       case "blockquote": {
         const firstText = token.tokens?.[0]?.text || "";
         const alertMatch = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*\n?([\s\S]*)$/i.exec(firstText.trim());
@@ -483,7 +504,7 @@ function renderBlockTokens(tokens, keyPrefix, onImageClick, mathStore) {
                 {restFirst && (
                   <p className="my-1">{renderTextWithMathAndRichInline(restFirst, `${key}-af`, mathStore)}</p>
                 )}
-                {renderBlockTokens(remainingTokens, `${key}-ar`, onImageClick, mathStore)}
+                {renderBlockTokens(remainingTokens, `${key}-ar`, onImageClick, mathStore, onOpenArtifact)}
               </div>
             </div>
           );
@@ -493,7 +514,7 @@ function renderBlockTokens(tokens, keyPrefix, onImageClick, mathStore) {
             key={key}
             className="my-3 pl-4 pr-2 py-1 border-l-2 border-primary/55 bg-primary/[0.04] rounded-r-xl text-text-muted italic"
           >
-            {renderBlockTokens(token.tokens, key, onImageClick, mathStore)}
+            {renderBlockTokens(token.tokens, key, onImageClick, mathStore, onOpenArtifact)}
           </blockquote>
         );
       }
@@ -510,7 +531,7 @@ function renderBlockTokens(tokens, keyPrefix, onImageClick, mathStore) {
                 {item.task && (
                   <input type="checkbox" checked={!!item.checked} readOnly className="mr-2 accent-primary align-middle" />
                 )}
-                {item.tokens ? renderBlockTokens(item.tokens, `${key}-li-${itemIdx}`, onImageClick, mathStore) : item.text}
+                {item.tokens ? renderBlockTokens(item.tokens, `${key}-li-${itemIdx}`, onImageClick, mathStore, onOpenArtifact) : item.text}
               </li>
             ))}
           </ListTag>
@@ -565,7 +586,7 @@ function renderBlockTokens(tokens, keyPrefix, onImageClick, mathStore) {
   });
 }
 
-export default function MarkdownContent({ content = "", onImageClick }) {
+export default function MarkdownContent({ content = "", onImageClick, onOpenArtifact }) {
   const { tokens, mathStore } = useMemo(() => {
     const { masked, mathStore: store } = preprocessMarkdownMath(content);
     try {
@@ -580,7 +601,7 @@ export default function MarkdownContent({ content = "", onImageClick }) {
 
   return (
     <div className="text-sm sm:text-[15px] text-text-main min-w-0 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-      {renderBlockTokens(tokens, "md", onImageClick, mathStore)}
+      {renderBlockTokens(tokens, "md", onImageClick, mathStore, onOpenArtifact)}
     </div>
   );
 }

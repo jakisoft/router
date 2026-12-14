@@ -42,6 +42,10 @@ export async function PATCH(request, context) {
     ...(body?.modelId !== undefined ? { modelId: body.modelId } : {}),
     ...(body?.modelName !== undefined ? { modelName: body.modelName } : {}),
     ...(body?.compareModelId !== undefined ? { compareModelId: body.compareModelId } : {}),
+    ...(body?.planMode !== undefined ? { planMode: Boolean(body.planMode) } : {}),
+    ...(body?.thinkingEffort !== undefined ? { thinkingEffort: body.thinkingEffort } : {}),
+    ...(Array.isArray(body?.plan) ? { plan: body.plan } : {}),
+    ...(Array.isArray(body?.messages) ? { messages: body.messages } : {}),
     updatedAt: new Date().toISOString(),
   });
   return NextResponse.json({ session: updated });

@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,6 +12,7 @@ import {
   readWorkspaceFile,
   writeWorkspaceFile,
   deleteWorkspaceFile,
+  copyExternalFileToWorkspace,
   sanitizeSessionId,
   isTextFile,
 } from "@/lib/agentWorkspace";
@@ -29,9 +31,12 @@ import {
 import { recordAdminAudit } from "@/lib/adminAudit";
 
 const MAX_FETCH_CHARS = 14000;
-const MAX_READ_CHARS = 32000;
+const MAX_READ_CHARS = 36000;
 const MAX_CMD_OUTPUT = 24000;
-const TERMINAL_TIMEOUT_MS = 35000;
+const TERMINAL_TIMEOUT_MS = 60000;
+const TERMINAL_MAX_TIMEOUT_MS = 180000;
+
+const BG_PROCESSES = globalThis.__jaky_agent_bg_processes || (globalThis.__jaky_agent_bg_processes = new Map());
 
 const BLOCKED_CMD_PATTERNS = [
   /\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+\/(\s|$|\*)/i,
@@ -108,8 +113,8 @@ function execInWorkspace(sessionId, command, timeoutMs = TERMINAL_TIMEOUT_MS, re
       ["-lc", safeCmd],
       {
         cwd,
-        timeout: Math.min(60000, Math.max(2000, Number(timeoutMs) || TERMINAL_TIMEOUT_MS)),
-        maxBuffer: 2 * 1024 * 1024,
+        timeout: Math.min(TERMINAL_MAX_TIMEOUT_MS, Math.max(2000, Number(timeoutMs) || TERMINAL_TIMEOUT_MS)),
+        maxBuffer: 4 * 1024 * 1024,
         env: buildSafeExecEnv(workspaceDir),
       },
       (error, stdout, stderr) => {
@@ -130,9 +135,169 @@ function execInWorkspace(sessionId, command, timeoutMs = TERMINAL_TIMEOUT_MS, re
   });
 }
 
+function spawnBackgroundProcess(sessionId, command, requestedCwd = "") {
+  const safeCmd = assertSafeCommand(command);
+  const { safeId, dir: workspaceDir } = getSessionDir(sessionId);
+  const cwd = resolveExecCwd(sessionId, requestedCwd);
+  const processId = `bg_${crypto.randomUUID().slice(0, 8)}`;
+  const logsDir = path.join(workspaceDir, "logs");
+  fs.mkdirSync(logsDir, { recursive: true });
+  const logRelPath = `logs/${processId}.log`;
+  const logFullPath = path.join(workspaceDir, logRelPath);
+  const outFd = fs.openSync(logFullPath, "a");
+
+  const child = spawn("/bin/bash", ["-lc", safeCmd], {
+    cwd,
+    env: buildSafeExecEnv(workspaceDir),
+    detached: true,
+    stdio: ["ignore", outFd, outFd],
+  });
+
+  const record = {
+    processId,
+    sessionId: safeId,
+    pid: child.pid,
+    command: safeCmd,
+    cwd,
+    logPath: logRelPath,
+    logFullPath,
+    status: "running",
+    exitCode: null,
+    signal: null,
+    startedAt: Date.now(),
+    finishedAt: null,
+  };
+
+  BG_PROCESSES.set(processId, record);
+
+  child.on("exit", (code, signal) => {
+    record.status = code === 0 ? "done" : "failed";
+    record.exitCode = typeof code === "number" ? code : null;
+    record.signal = signal || null;
+    record.finishedAt = Date.now();
+    try { fs.closeSync(outFd); } catch {}
+  });
+
+  child.on("error", (err) => {
+    record.status = "failed";
+    record.exitCode = 1;
+    record.finishedAt = Date.now();
+    try { fs.appendFileSync(logFullPath, `\n[spawn error] ${err?.message || err}\n`); } catch {}
+    try { fs.closeSync(outFd); } catch {}
+  });
+
+  child.unref();
+
+  return {
+    started: true,
+    background: true,
+    processId,
+    pid: child.pid,
+    cwd,
+    logPath: logRelPath,
+    note: "Background process started. Call process_status with this processId to monitor output and completion.",
+  };
+}
+
+function readTailLines(filePath, maxLines = 80, maxChars = 12000) {
+  if (!fs.existsSync(filePath)) return "";
+  try {
+    const raw = fs.readFileSync(filePath, "utf8");
+    const lines = raw.split(/\r?\n/);
+    const tail = lines.slice(-Math.min(300, Math.max(10, maxLines))).join("\n");
+    return tail.length > maxChars ? tail.slice(-maxChars) : tail;
+  } catch {
+    return "";
+  }
+}
+
+function runProcessStatus(sessionId, args) {
+  const safeId = sanitizeSessionId(sessionId);
+  const processId = String(args?.processId || "").trim();
+  const tailLines = Number(args?.tailLines || 80);
+
+  if (!processId) {
+    const list = [];
+    for (const rec of BG_PROCESSES.values()) {
+      if (rec.sessionId !== safeId) continue;
+      list.push({
+        processId: rec.processId,
+        pid: rec.pid,
+        command: rec.command.slice(0, 120),
+        cwd: rec.cwd,
+        status: rec.status,
+        exitCode: rec.exitCode,
+        logPath: rec.logPath,
+        elapsedSec: Number((((rec.finishedAt || Date.now()) - rec.startedAt) / 1000).toFixed(1)),
+      });
+    }
+    return { count: list.length, processes: list };
+  }
+
+  const rec = BG_PROCESSES.get(processId);
+  if (!rec || rec.sessionId !== safeId) {
+    return { error: `Background process not found: ${processId}` };
+  }
+
+  let alive = rec.status === "running";
+  if (alive && rec.pid) {
+    try {
+      process.kill(rec.pid, 0);
+    } catch {
+      alive = false;
+      if (rec.status === "running") {
+        rec.status = "done";
+        rec.finishedAt = Date.now();
+      }
+    }
+  }
+
+  return {
+    processId: rec.processId,
+    pid: rec.pid,
+    command: rec.command,
+    cwd: rec.cwd,
+    status: rec.status,
+    alive,
+    exitCode: rec.exitCode,
+    signal: rec.signal,
+    logPath: rec.logPath,
+    elapsedSec: Number((((rec.finishedAt || Date.now()) - rec.startedAt) / 1000).toFixed(1)),
+    outputTail: readTailLines(rec.logFullPath, tailLines),
+  };
+}
+
+function runStopProcess(sessionId, args) {
+  const safeId = sanitizeSessionId(sessionId);
+  const processId = String(args?.processId || "").trim();
+  if (!processId) return { error: "Missing processId parameter" };
+  const rec = BG_PROCESSES.get(processId);
+  if (!rec || rec.sessionId !== safeId) {
+    return { error: `Background process not found: ${processId}` };
+  }
+  if (rec.pid && rec.status === "running") {
+    try { process.kill(-rec.pid, "SIGTERM"); } catch {
+      try { process.kill(rec.pid, "SIGTERM"); } catch {}
+    }
+    setTimeout(() => {
+      if (rec.status === "running" && rec.pid) {
+        try { process.kill(-rec.pid, "SIGKILL"); } catch {
+          try { process.kill(rec.pid, "SIGKILL"); } catch {}
+        }
+      }
+    }, 3000);
+  }
+  rec.status = "stopped";
+  rec.finishedAt = Date.now();
+  return { stopped: true, processId: rec.processId, pid: rec.pid };
+}
+
 async function runTerminal(sessionId, args) {
   const command = String(args?.command || "").trim();
   if (!command) return { error: "Missing command parameter" };
+  if (args?.background) {
+    return spawnBackgroundProcess(sessionId, command, args?.cwd);
+  }
   return await execInWorkspace(sessionId, command, args?.timeoutMs, args?.cwd);
 }
 
@@ -169,7 +334,7 @@ async function runInstallPackage(sessionId, args) {
     }
     cmd = `npm install --no-audit --no-fund ${pkgs.join(" ")}`;
   }
-  return await execInWorkspace(sessionId, cmd, 55000);
+  return await execInWorkspace(sessionId, cmd, 120000);
 }
 
 async function runTests(sessionId, args) {
@@ -194,7 +359,7 @@ async function runTests(sessionId, args) {
     }
   }
 
-  const res = await execInWorkspace(sessionId, cmd, args?.timeoutMs || 35000);
+  const res = await execInWorkspace(sessionId, cmd, args?.timeoutMs || 60000);
   return { passed: res.exitCode === 0 && !res.timedOut, ...res };
 }
 
@@ -256,10 +421,12 @@ function runPatchFile(sessionId, args) {
 
 function runUpdatePlan(args) {
   const rawSteps = Array.isArray(args?.steps) ? args.steps : [];
-  const steps = rawSteps.slice(0, 12).map((s, idx) => ({
+  const validStatuses = new Set(["pending", "in_progress", "done", "skipped", "failed"]);
+  const steps = rawSteps.slice(0, 20).map((s, idx) => ({
     id: `step_${idx}`,
     title: String(s?.title || s || "").trim(),
-    status: ["pending", "in_progress", "done", "failed"].includes(s?.status) ? s.status : "pending",
+    status: validStatuses.has(s?.status) ? s.status : "pending",
+    note: s?.note ? String(s.note).trim().slice(0, 180) : "",
   })).filter((s) => s.title);
   return { updated: true, plan: steps };
 }
@@ -293,7 +460,7 @@ function runPreviewWeb(sessionId, args) {
   return {
     previewReady: true,
     file: saved,
-    deliverArtifact: { ...saved, livePreview: true, title, previewText: previewText.slice(0, 80000) },
+    deliverArtifact: { ...saved, livePreview: true, title, previewText: previewText.slice(0, 120000) },
   };
 }
 
@@ -391,7 +558,7 @@ async function runGenerateVideo(sessionId, args) {
   const text = String(args?.text || "JakyRouter Agent").replace(/[:'\\"]/g, " ").slice(0, 80);
 
   const cmd = `ffmpeg -y -f lavfi -i "color=c=${color}:s=854x480:d=${duration}:r=24" -f lavfi -i "sine=frequency=440:duration=${duration}" -vf "drawtext=text='${text}':fontcolor=white:fontsize=36:x=(w-text_w)/2:y=(h-text_h)/2" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "${fileName}" 2>&1 || ffmpeg -y -f lavfi -i "testsrc2=size=640x360:rate=24:duration=${duration}" -c:v libx264 -pix_fmt yuv420p "${fileName}" 2>&1`;
-  const execRes = await execInWorkspace(sessionId, cmd, 30000);
+  const execRes = await execInWorkspace(sessionId, cmd, 60000);
   if (execRes.exitCode !== 0) {
     return { error: "ffmpeg is not installed or failed to render video", details: execRes.stdout || execRes.stderr };
   }
@@ -428,7 +595,7 @@ async function runHttpRequest(args) {
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const timeout = setTimeout(() => controller.abort(), 20000);
   const started = Date.now();
   try {
     const res = await fetch(url, { method, headers, body, signal: controller.signal });
@@ -459,7 +626,7 @@ async function runWebFetch(args) {
   await assertPublicUrlResolved(url);
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12000);
+  const timeout = setTimeout(() => controller.abort(), 15000);
   try {
     const res = await fetch(url, {
       redirect: "follow",
@@ -468,9 +635,19 @@ async function runWebFetch(args) {
     });
     const contentType = res.headers.get("content-type") || "";
     const raw = await res.text();
+    const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(raw);
+    const title = titleMatch ? stripHtmlToText(titleMatch[1]).slice(0, 120) : parsed.hostname;
     const text = contentType.includes("html") ? stripHtmlToText(raw) : raw.trim();
     const truncated = text.length > MAX_FETCH_CHARS;
-    return { url: res.url || url, status: res.status, contentType, truncated, content: truncated ? `${text.slice(0, MAX_FETCH_CHARS)}...` : text };
+    return {
+      url: res.url || url,
+      title,
+      status: res.status,
+      contentType,
+      truncated,
+      content: truncated ? `${text.slice(0, MAX_FETCH_CHARS)}...` : text,
+      sources: [{ title, url: res.url || url, snippet: text.slice(0, 180) }],
+    };
   } finally {
     clearTimeout(timeout);
   }
@@ -482,7 +659,7 @@ async function runWebSearch(args) {
   if (!query) return { error: "Missing query parameter" };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
     const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
     const res = await fetch(ddgUrl, {
@@ -508,7 +685,7 @@ async function runWebSearch(args) {
       const snippet = stripHtmlToText(m[3] || m[4] || "");
       if (title && href) results.push({ title, url: href, snippet });
     }
-    return { query, count: results.length, results };
+    return { query, count: results.length, results, sources: results };
   } finally {
     clearTimeout(timeout);
   }
@@ -570,6 +747,23 @@ function runReadFile(sessionId, args) {
   if (entry.text === null) {
     return { path: entry.path, size: entry.size, kind: entry.kind, mimeType: entry.mimeType, note: "Binary media file; use send_file to deliver in chat." };
   }
+  const startLine = Number(args?.startLine || 0);
+  const endLine = Number(args?.endLine || 0);
+  if (startLine > 0 || endLine > 0) {
+    const lines = entry.text.split(/\r?\n/);
+    const from = Math.max(1, startLine || 1);
+    const to = Math.min(lines.length, endLine || lines.length);
+    const sliced = lines.slice(from - 1, to).map((l, idx) => `${from + idx}: ${l}`).join("\n");
+    const truncated = sliced.length > MAX_READ_CHARS;
+    return {
+      path: entry.path,
+      size: entry.size,
+      totalLines: lines.length,
+      range: [from, to],
+      truncated,
+      content: truncated ? `${sliced.slice(0, MAX_READ_CHARS)}\n[Truncated]` : sliced,
+    };
+  }
   const truncated = entry.text.length > MAX_READ_CHARS;
   return { path: entry.path, size: entry.size, truncated, content: truncated ? `${entry.text.slice(0, MAX_READ_CHARS)}\n[Truncated]` : entry.text };
 }
@@ -580,16 +774,34 @@ function runWriteFile(sessionId, args) {
   const deliver = args?.deliver !== false;
   if (!filePath) return { error: "Missing path parameter" };
   const saved = writeWorkspaceFile(sessionId, filePath, content);
-  return { saved: true, file: saved, deliverArtifact: deliver ? { ...saved, previewText: content.slice(0, 60000) } : null };
+  return { saved: true, file: saved, deliverArtifact: deliver ? { ...saved, previewText: content.slice(0, 120000) } : null };
 }
 
 function runSendFile(sessionId, args) {
-  const filePath = String(args?.path || "").trim();
+  const rawPath = String(args?.path || "").trim();
   const caption = String(args?.caption || "").trim();
-  if (!filePath) return { error: "Missing path parameter" };
-  const entry = readWorkspaceFile(sessionId, filePath);
+  const title = String(args?.title || "").trim();
+  if (!rawPath) return { error: "Missing path parameter" };
+
+  const { dir: workspaceDir } = getSessionDir(sessionId);
+  let entry;
+  if (path.isAbsolute(rawPath)) {
+    const resolved = path.resolve(rawPath);
+    if (resolved.startsWith(`${workspaceDir}${path.sep}`)) {
+      const rel = path.relative(workspaceDir, resolved);
+      entry = readWorkspaceFile(sessionId, rel);
+    } else {
+      const copied = copyExternalFileToWorkspace(sessionId, resolved);
+      entry = readWorkspaceFile(sessionId, copied.path);
+    }
+  } else {
+    entry = readWorkspaceFile(sessionId, rawPath);
+  }
+
+  const isWebPreview = Boolean(args?.livePreview) && (entry.ext === "html" || entry.ext === "htm" || entry.ext === "svg");
   const artifact = {
     name: entry.name,
+    title: title || entry.name,
     path: entry.path,
     ext: entry.ext,
     size: entry.size,
@@ -597,10 +809,15 @@ function runSendFile(sessionId, args) {
     mimeType: entry.mimeType,
     url: entry.url,
     downloadUrl: entry.downloadUrl,
+    livePreview: isWebPreview,
     caption: caption || null,
-    previewText: entry.text ? entry.text.slice(0, 60000) : null,
+    previewText: entry.text ? entry.text.slice(0, 120000) : null,
   };
-  return { delivered: true, file: { name: entry.name, path: entry.path, kind: entry.kind, size: entry.size }, deliverArtifact: artifact };
+  return {
+    delivered: true,
+    file: { name: entry.name, path: entry.path, kind: entry.kind, size: entry.size, url: entry.url },
+    deliverArtifact: artifact,
+  };
 }
 
 function runGenerateSvg(sessionId, args) {
@@ -656,6 +873,8 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
   else if (cleanName === "search_memory") result = { memories: safeArgs?.query ? searchMemories(safeArgs.query) : listMemories().slice(0, 25) };
   else if (cleanName === "delete_memory") result = deleteMemory(safeArgs?.id || safeArgs?.key || "");
   else if (cleanName === "run_terminal") result = await runTerminal(safeSession, safeArgs);
+  else if (cleanName === "process_status") result = runProcessStatus(safeSession, safeArgs);
+  else if (cleanName === "stop_process") result = runStopProcess(safeSession, safeArgs);
   else if (cleanName === "install_package") result = await runInstallPackage(safeSession, safeArgs);
   else if (cleanName === "run_tests") result = await runTests(safeSession, safeArgs);
   else if (cleanName === "preview_web") result = runPreviewWeb(safeSession, safeArgs);
@@ -686,14 +905,15 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
 
   const artifact = result?.deliverArtifact || null;
   const plan = result?.plan || null;
-  if (result && "deliverArtifact" in result) {
-    const { deliverArtifact, ...rest } = result;
+  const sources = Array.isArray(result?.sources) ? result.sources : null;
+  if (result && ("deliverArtifact" in result || "sources" in result)) {
+    const { deliverArtifact, sources: _src, ...rest } = result;
     result = rest;
   }
 
-  if (["run_terminal", "install_package", "install_skill", "delete_skill", "delete_file"].includes(cleanName)) {
+  if (["run_terminal", "install_package", "install_skill", "delete_skill", "delete_file", "stop_process"].includes(cleanName)) {
     const detailText = cleanName === "run_terminal"
-      ? `[${safeArgs?.cwd || "workspace"}] ${String(safeArgs?.command || "").slice(0, 200)}`
+      ? `[${safeArgs?.cwd || "workspace"}${safeArgs?.background ? ":bg" : ""}] ${String(safeArgs?.command || "").slice(0, 200)}`
       : JSON.stringify(safeArgs || {}).slice(0, 200);
     recordAdminAudit({
       category: "agent",
@@ -704,5 +924,5 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
     });
   }
 
-  return { ok: !result?.error, name: cleanName, result, artifact, plan };
+  return { ok: !result?.error, name: cleanName, result, artifact, plan, sources };
 }

@@ -24,6 +24,8 @@ export async function POST(request) {
       compareModel: body.compareModel || null,
       tools: Array.isArray(body.tools) ? body.tools : [],
       sampling: body.sampling || {},
+      planMode: Boolean(body.planMode),
+      thinkingEffort: body.thinkingEffort || "auto",
       autoApproveAll: Boolean(body.autoApproveAll),
       alwaysAllowedTools: body.alwaysAllowedTools || {},
       ip: extractRequestIp(request),

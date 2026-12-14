@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import zlib from "node:zlib";
 import { assertDashboardAdmin } from "@/lib/dashboardAuthCheck";
 
-const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
-const MAX_OUTPUT_CHARS = 100000;
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_OUTPUT_CHARS = 120000;
 
 function decodeXmlEntities(value) {
   return String(value || "")
@@ -16,7 +16,55 @@ function decodeXmlEntities(value) {
     .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
 }
 
+function listZipEntries(buffer) {
+  const len = buffer.length;
+  const entries = [];
+  const eocdSig = 0x06054b50;
+  let eocd = -1;
+  for (let i = len - 22; i >= Math.max(0, len - 65558); i--) {
+    if (buffer.readUInt32LE(i) === eocdSig) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd === -1) return entries;
+  const cdOffset = buffer.readUInt32LE(eocd + 16);
+  const cdSize = buffer.readUInt32LE(eocd + 12);
+  let pos = cdOffset;
+  const cdEnd = Math.min(len, cdOffset + cdSize);
+  while (pos + 46 <= cdEnd) {
+    if (buffer.readUInt32LE(pos) !== 0x02014b50) break;
+    const compression = buffer.readUInt16LE(pos + 10);
+    const compSize = buffer.readUInt32LE(pos + 20);
+    const uncompSize = buffer.readUInt32LE(pos + 24);
+    const nameLen = buffer.readUInt16LE(pos + 28);
+    const extraLen = buffer.readUInt16LE(pos + 30);
+    const commentLen = buffer.readUInt16LE(pos + 32);
+    const localHeaderOffset = buffer.readUInt32LE(pos + 42);
+    const entryName = buffer.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
+    entries.push({ name: entryName, compression, compSize, uncompSize, localHeaderOffset });
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+function readZipEntryBuffer(buffer, entry) {
+  if (!entry || entry.localHeaderOffset + 30 > buffer.length) return null;
+  const localNameLen = buffer.readUInt16LE(entry.localHeaderOffset + 26);
+  const localExtraLen = buffer.readUInt16LE(entry.localHeaderOffset + 28);
+  const dataStart = entry.localHeaderOffset + 30 + localNameLen + localExtraLen;
+  const raw = buffer.subarray(dataStart, Math.min(buffer.length, dataStart + entry.compSize));
+  if (entry.compression === 0) return raw;
+  if (entry.compression === 8) {
+    try { return zlib.inflateRawSync(raw); } catch { return null; }
+  }
+  return null;
+}
+
 function extractZipEntry(buffer, targetName) {
+  const entries = listZipEntries(buffer);
+  const hit = entries.find((e) => e.name === targetName);
+  if (hit) return readZipEntryBuffer(buffer, hit);
   let offset = 0;
   const len = buffer.length;
   while (offset + 30 <= len) {
@@ -41,39 +89,6 @@ function extractZipEntry(buffer, targetName) {
       break;
     }
   }
-  const eocdSig = 0x06054b50;
-  let eocd = -1;
-  for (let i = len - 22; i >= Math.max(0, len - 65558); i--) {
-    if (buffer.readUInt32LE(i) === eocdSig) {
-      eocd = i;
-      break;
-    }
-  }
-  if (eocd === -1) return null;
-  const cdOffset = buffer.readUInt32LE(eocd + 16);
-  const cdSize = buffer.readUInt32LE(eocd + 12);
-  let pos = cdOffset;
-  const cdEnd = Math.min(len, cdOffset + cdSize);
-  while (pos + 46 <= cdEnd) {
-    if (buffer.readUInt32LE(pos) !== 0x02014b50) break;
-    const compression = buffer.readUInt16LE(pos + 10);
-    const compSize = buffer.readUInt32LE(pos + 20);
-    const nameLen = buffer.readUInt16LE(pos + 28);
-    const extraLen = buffer.readUInt16LE(pos + 30);
-    const commentLen = buffer.readUInt16LE(pos + 32);
-    const localHeaderOffset = buffer.readUInt32LE(pos + 42);
-    const entryName = buffer.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
-    if (entryName === targetName && localHeaderOffset + 30 <= len) {
-      const localNameLen = buffer.readUInt16LE(localHeaderOffset + 26);
-      const localExtraLen = buffer.readUInt16LE(localHeaderOffset + 28);
-      const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
-      const raw = buffer.subarray(dataStart, Math.min(len, dataStart + compSize));
-      if (compression === 0) return raw;
-      if (compression === 8) return zlib.inflateRawSync(raw);
-      return null;
-    }
-    pos += 46 + nameLen + extraLen + commentLen;
-  }
   return null;
 }
 
@@ -90,6 +105,106 @@ function extractDocxText(buffer) {
     .map((token) => (token === "\n" || token === "\t" ? token : decodeXmlEntities(token.replace(/<[^>]+>/g, ""))))
     .join("");
   return joined.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function extractXlsxText(buffer) {
+  const entries = listZipEntries(buffer);
+  const sharedEntry = entries.find((e) => e.name === "xl/sharedStrings.xml");
+  const sharedStrings = [];
+  if (sharedEntry) {
+    const sBuf = readZipEntryBuffer(buffer, sharedEntry);
+    if (sBuf) {
+      const sXml = sBuf.toString("utf8");
+      const siBlocks = sXml.match(/<si[^>]*>[\s\S]*?<\/si>/g) || [];
+      for (const blk of siBlocks) {
+        const tMatches = blk.match(/<t[^>]*>[\s\S]*?<\/t>/g) || [];
+        sharedStrings.push(tMatches.map((t) => decodeXmlEntities(t.replace(/<[^>]+>/g, ""))).join(""));
+      }
+    }
+  }
+  const sheetEntries = entries
+    .filter((e) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(e.name))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+  const sections = [];
+  for (const se of sheetEntries.slice(0, 12)) {
+    const buf = readZipEntryBuffer(buffer, se);
+    if (!buf) continue;
+    const xml = buf.toString("utf8");
+    const rowBlocks = xml.match(/<row[^>]*>[\s\S]*?<\/row>/g) || [];
+    const lines = [];
+    for (const row of rowBlocks.slice(0, 400)) {
+      const cellMatches = row.match(/<c\b[^>]*>[\s\S]*?<\/c>/g) || [];
+      const vals = [];
+      for (const cell of cellMatches) {
+        const typeMatch = /\bt="([^"]+)"/.exec(cell);
+        const cellType = typeMatch ? typeMatch[1] : "";
+        if (cellType === "inlineStr") {
+          const tMatches = cell.match(/<t[^>]*>[\s\S]*?<\/t>/g) || [];
+          vals.push(tMatches.map((t) => decodeXmlEntities(t.replace(/<[^>]+>/g, ""))).join(""));
+        } else {
+          const vMatch = /<v[^>]*>([\s\S]*?)<\/v>/.exec(cell);
+          const rawVal = vMatch ? decodeXmlEntities(vMatch[1]) : "";
+          if (cellType === "s") {
+            const idx = Number(rawVal);
+            vals.push(Number.isFinite(idx) && sharedStrings[idx] !== undefined ? sharedStrings[idx] : rawVal);
+          } else {
+            vals.push(rawVal);
+          }
+        }
+      }
+      if (vals.some((v) => v !== "")) {
+        lines.push(vals.map((v) => (v.includes(",") ? `"${v.replace(/"/g, "\"\"")}"` : v)).join(","));
+      }
+    }
+    if (lines.length > 0) {
+      const sheetName = se.name.replace(/^xl\/worksheets\//, "").replace(/\.xml$/i, "");
+      sections.push(`## ${sheetName}\n${lines.join("\n")}`);
+    }
+  }
+  return sections.join("\n\n").trim();
+}
+
+function extractPptxText(buffer) {
+  const entries = listZipEntries(buffer)
+    .filter((e) => /^ppt\/slides\/slide\d+\.xml$/i.test(e.name))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const slides = [];
+  for (const se of entries.slice(0, 80)) {
+    const buf = readZipEntryBuffer(buffer, se);
+    if (!buf) continue;
+    const xml = buf.toString("utf8");
+    const tMatches = xml.match(/<a:t[^>]*>[\s\S]*?<\/a:t>/g) || [];
+    const text = tMatches.map((t) => decodeXmlEntities(t.replace(/<[^>]+>/g, ""))).join(" ").replace(/\s+/g, " ").trim();
+    if (text) {
+      const slideNum = se.name.match(/slide(\d+)/i)?.[1] || "";
+      slides.push(`### Slide ${slideNum}\n${text}`);
+    }
+  }
+  return slides.join("\n\n").trim();
+}
+
+function extractZipSummary(buffer) {
+  const entries = listZipEntries(buffer);
+  if (entries.length === 0) return "";
+  const lines = [`ZIP Archive (${entries.length} entries):`];
+  for (const e of entries.slice(0, 200)) {
+    lines.push(`- ${e.name} (${e.uncompSize} B)`);
+  }
+  const textExts = new Set(["md", "txt", "json", "js", "ts", "py", "html", "css", "csv", "yaml", "yml", "xml", "sh", "sql"]);
+  let previewBudget = 24000;
+  for (const e of entries) {
+    if (previewBudget <= 0) break;
+    if (e.name.endsWith("/") || e.uncompSize > 16000) continue;
+    const ext = e.name.includes(".") ? e.name.split(".").pop().toLowerCase() : "";
+    if (!textExts.has(ext)) continue;
+    const raw = readZipEntryBuffer(buffer, e);
+    if (!raw) continue;
+    const snippet = raw.toString("utf8").slice(0, Math.min(4000, previewBudget));
+    previewBudget -= snippet.length;
+    lines.push(`\n--- ${e.name} ---\n${snippet}`);
+  }
+  return lines.join("\n").trim();
 }
 
 function decodePdfLiteral(raw) {
@@ -202,7 +317,7 @@ export async function POST(request) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
     if (file.size > MAX_UPLOAD_BYTES) {
-      return NextResponse.json({ error: "File exceeds 12MB limit" }, { status: 413 });
+      return NextResponse.json({ error: "File exceeds 25MB limit" }, { status: 413 });
     }
     const name = String(file.name || "document");
     const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
@@ -213,6 +328,15 @@ export async function POST(request) {
     if (ext === "docx") {
       text = extractDocxText(buffer);
       if (!text) note = "Could not extract text from DOCX file.";
+    } else if (ext === "xlsx") {
+      text = extractXlsxText(buffer);
+      if (!text) note = "Could not extract sheets from XLSX file.";
+    } else if (ext === "pptx") {
+      text = extractPptxText(buffer);
+      if (!text) note = "Could not extract slide text from PPTX file.";
+    } else if (ext === "zip") {
+      text = extractZipSummary(buffer);
+      if (!text) note = "Empty or unreadable ZIP archive.";
     } else if (ext === "pdf" || file.type === "application/pdf") {
       text = extractPdfText(buffer);
       if (!text) {

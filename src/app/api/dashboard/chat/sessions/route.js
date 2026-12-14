@@ -13,6 +13,9 @@ export async function GET(request) {
       isRunning: Boolean(active),
       activeRunId: active?.runId || null,
       hasPendingApproval: Boolean(active?.pendingApproval),
+      hasPendingQuestion: Boolean(active?.pendingQuestion),
+      hasPendingPlanApproval: Boolean(active?.pendingPlanApproval),
+      turnCount: active?.turnCount || 0,
     };
   });
   return NextResponse.json({ sessions });
@@ -32,6 +35,9 @@ export async function POST(request) {
       modelId: body?.modelId || "",
       modelName: body?.modelName || "",
       compareModelId: body?.compareModelId || "",
+      planMode: Boolean(body?.planMode),
+      thinkingEffort: body?.thinkingEffort || "auto",
+      plan: Array.isArray(body?.plan) ? body.plan : [],
       messages: Array.isArray(body?.messages) ? body.messages : [],
     });
     return NextResponse.json({ session: created });

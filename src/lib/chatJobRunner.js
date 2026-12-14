@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { handleChat } from "@/sse/handlers/chat.js";
 import { initTranslators } from "open-sse/translator/index.js";
 import { executeAgentTool } from "@/lib/agentToolExecutor";
+import { getSessionDir, listWorkspaceFiles, readWorkspaceFile } from "@/lib/agentWorkspace";
 import { getChatSession, saveChatSession, createUuidV4, isValidUuidV4 } from "@/lib/chatSessionsStore";
 import { listAgentSkills, getAgentSkill } from "@/lib/agentSkills";
 import { listMemories } from "@/lib/agentMemory";
@@ -10,6 +11,10 @@ import { listMemories } from "@/lib/agentMemory";
 const RUNS_MAP = globalThis.__jaky_chat_runs || (globalThis.__jaky_chat_runs = new Map());
 const SESSION_ACTIVE_RUN = globalThis.__jaky_session_active_run || (globalThis.__jaky_session_active_run = new Map());
 let translatorsReady = false;
+
+const STREAM_STALL_TIMEOUT_MS = 120000;
+const MAX_TRANSIENT_RETRIES = 3;
+const COMPACTION_CHAR_THRESHOLD = 175000;
 
 const APPROVAL_REQUIRED_TOOLS = new Set([
   "run_terminal",
@@ -37,6 +42,18 @@ function safeParse(str, fallback) {
   try { return JSON.parse(str); } catch { return fallback; }
 }
 
+function parseToolArgsStrict(rawStr) {
+  const s = String(rawStr ?? "").trim();
+  if (!s) return { ok: true, value: {} };
+  try {
+    const parsed = JSON.parse(s);
+    if (parsed && typeof parsed === "object") return { ok: true, value: parsed };
+    return { ok: false, error: "Tool arguments must be a JSON object" };
+  } catch (err) {
+    return { ok: false, error: err?.message || "Invalid JSON arguments" };
+  }
+}
+
 function textValue(value) {
   if (typeof value === "string") return value;
   if (value == null) return "";
@@ -57,7 +74,70 @@ function formatFileSize(bytes = 0) {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function buildUserContent(message) {
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      const err = new Error("Aborted");
+      err.name = "AbortError";
+      reject(err);
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      const err = new Error("Aborted");
+      err.name = "AbortError";
+      reject(err);
+    };
+    signal?.addEventListener?.("abort", onAbort, { once: true });
+  });
+}
+
+function isRetryableError(error) {
+  if (!error) return false;
+  if (error.isStallTimeout) return true;
+  if (typeof error.httpStatus === "number" && (error.httpStatus === 429 || error.httpStatus === 408 || (error.httpStatus >= 500 && error.httpStatus <= 599))) {
+    return true;
+  }
+  const msg = String(error.message || "").toLowerCase();
+  return (
+    msg.includes("econnreset") ||
+    msg.includes("etimedout") ||
+    msg.includes("econnrefused") ||
+    msg.includes("socket hang up") ||
+    msg.includes("fetch failed") ||
+    msg.includes("network") ||
+    msg.includes("rate limit") ||
+    msg.includes("overloaded") ||
+    msg.includes("temporarily unavailable") ||
+    msg.includes("bad gateway") ||
+    msg.includes("service unavailable") ||
+    msg.includes("gateway timeout") ||
+    msg.includes("terminated") ||
+    msg.includes("empty stream")
+  );
+}
+
+function resolveAttachmentImageDataUrl(attachment, sessionId) {
+  if (attachment?.dataUrl && String(attachment.dataUrl).startsWith("data:")) {
+    return attachment.dataUrl;
+  }
+  if (attachment?.workspacePath && sessionId) {
+    try {
+      const entry = readWorkspaceFile(sessionId, attachment.workspacePath);
+      if (entry?.buffer && entry.buffer.length <= 15 * 1024 * 1024) {
+        const mime = entry.mimeType?.split(";")[0] || "image/png";
+        return `data:${mime};base64,${entry.buffer.toString("base64")}`;
+      }
+    } catch {}
+  }
+  return "";
+}
+
+function buildUserContent(message, sessionId) {
   const text = textValue(message?.content).trim();
   const attachments = Array.isArray(message?.attachments) ? message.attachments : [];
   if (attachments.length === 0) return text;
@@ -65,14 +145,28 @@ function buildUserContent(message) {
   const docBlocks = [];
   const imageParts = [];
   for (const attachment of attachments) {
-    if (attachment?.kind === "image" && attachment?.dataUrl) {
-      imageParts.push({ type: "image_url", image_url: { url: attachment.dataUrl } });
+    const wsNote = attachment?.workspacePath ? ` [workspace path: ${attachment.workspacePath}]` : "";
+    if (attachment?.kind === "image") {
+      const imgUrl = resolveAttachmentImageDataUrl(attachment, sessionId);
+      if (imgUrl) {
+        imageParts.push({ type: "image_url", image_url: { url: imgUrl } });
+      }
+      if (wsNote) {
+        docBlocks.push(`[Attached Image: ${attachment.name} (${formatFileSize(attachment.size)})${wsNote}]`);
+      }
     } else if (attachment?.kind === "audio" || attachment?.kind === "video") {
-      docBlocks.push(`[Attached ${attachment.kind.toUpperCase()}: ${attachment.name} (${formatFileSize(attachment.size)})]`);
+      docBlocks.push(`[Attached ${attachment.kind.toUpperCase()}: ${attachment.name} (${formatFileSize(attachment.size)})${wsNote}]`);
     } else if (attachment?.kind === "document") {
       const ext = attachment.ext || "text";
-      const docBody = attachment.extractedText || attachment.note || "[Empty document]";
-      docBlocks.push(`[Attached Document: ${attachment.name} (${ext.toUpperCase()}, ${formatFileSize(attachment.size)})]\n\`\`\`${ext}\n${docBody}\n\`\`\``);
+      let docBody = attachment.extractedText || "";
+      if (!docBody && attachment.workspacePath && sessionId) {
+        try {
+          const entry = readWorkspaceFile(sessionId, attachment.workspacePath);
+          if (entry?.text) docBody = entry.text.slice(0, 60000);
+        } catch {}
+      }
+      docBody = docBody || attachment.note || "[Binary document stored in workspace]";
+      docBlocks.push(`[Attached Document: ${attachment.name} (${ext.toUpperCase()}, ${formatFileSize(attachment.size)})${wsNote}]\n\`\`\`${ext}\n${docBody}\n\`\`\``);
     }
   }
   const combinedText = [text, ...docBlocks].filter(Boolean).join("\n\n");
@@ -81,6 +175,33 @@ function buildUserContent(message) {
   if (combinedText) content.push({ type: "text", text: combinedText });
   content.push(...imageParts);
   return content;
+}
+
+function buildPreviousAssistantContent(message) {
+  const baseText = textValue(message?.content).trim();
+  const steps = Array.isArray(message?.steps) ? message.steps : [];
+  const artifacts = Array.isArray(message?.artifacts) ? message.artifacts : [];
+  const plan = Array.isArray(message?.plan) ? message.plan : [];
+  if (steps.length === 0 && artifacts.length === 0 && plan.length === 0) {
+    return baseText;
+  }
+  const summaryParts = [];
+  if (steps.length > 0) {
+    const briefSteps = steps.slice(-16).map((s) => {
+      const argHint = s.name === "run_terminal"
+        ? String(s.arguments?.command || "").slice(0, 80)
+        : s.arguments?.path || s.arguments?.slug || s.arguments?.query || s.arguments?.processId || "";
+      return `${s.name}(${argHint})->${s.status}`;
+    });
+    summaryParts.push(`Tools executed (${steps.length} total): ${briefSteps.join("; ")}`);
+  }
+  if (artifacts.length > 0) {
+    summaryParts.push(`Delivered files: ${artifacts.map((a) => a.path || a.name).join(", ")}`);
+  }
+  if (plan.length > 0) {
+    summaryParts.push(`Plan state: ${plan.map((p) => `[${p.status}] ${p.title}`).join(" | ")}`);
+  }
+  return `${baseText}\n\n<previous_turn_context>\n${summaryParts.join("\n")}\n</previous_turn_context>`.trim();
 }
 
 function readAssistantText(chunk) {
@@ -167,7 +288,63 @@ function deriveFlatContentFromBlocks(blocks = []) {
     .join("\n\n");
 }
 
-async function runInternalChatTurn({ modelId, messages, tools, sampling, signal, onTextChunk, onReasoningChunk }) {
+function compactWorkingMessages(messages) {
+  let totalChars = 0;
+  for (const m of messages) {
+    totalChars += typeof m.content === "string" ? m.content.length : JSON.stringify(m.content || "").length;
+  }
+  if (totalChars <= COMPACTION_CHAR_THRESHOLD) return;
+
+  const toolIndices = [];
+  for (let i = 0; i < messages.length; i++) {
+    if (messages[i].role === "tool") toolIndices.push(i);
+  }
+  const keepRecentCount = 8;
+  const compactCount = Math.max(0, toolIndices.length - keepRecentCount);
+  for (let k = 0; k < compactCount; k++) {
+    const idx = toolIndices[k];
+    const msg = messages[idx];
+    if (typeof msg.content === "string" && msg.content.length > 700) {
+      msg.content = `${msg.content.slice(0, 600)}\n...[compacted older tool output; original ${msg.content.length} chars; re-run tool if needed]`;
+    }
+  }
+}
+
+function normalizeQuestionsPayload(args) {
+  const title = String(args?.title || "Quick question").trim();
+  const rawList = Array.isArray(args?.questions) ? args.questions : [];
+  const questions = rawList.slice(0, 6).map((q, idx) => {
+    const rawOpts = Array.isArray(q?.options) ? q.options : [];
+    const options = rawOpts.slice(0, 8).map((opt) => {
+      if (typeof opt === "string") return { label: opt.trim(), description: "", recommended: false };
+      return {
+        label: String(opt?.label || "").trim(),
+        description: String(opt?.description || "").trim(),
+        recommended: Boolean(opt?.recommended),
+      };
+    }).filter((o) => o.label);
+    return {
+      id: String(q?.id || `q_${idx}`).trim(),
+      question: String(q?.question || "").trim(),
+      multiSelect: Boolean(q?.multiSelect),
+      allowOther: q?.allowOther !== false,
+      options,
+    };
+  }).filter((q) => q.question && q.options.length > 0);
+  return { title, questions };
+}
+
+function normalizePlanSteps(rawSteps) {
+  const validStatuses = new Set(["pending", "in_progress", "done", "skipped", "failed"]);
+  return (Array.isArray(rawSteps) ? rawSteps : []).slice(0, 20).map((s, idx) => ({
+    id: `step_${idx}`,
+    title: String(s?.title || s || "").trim(),
+    status: validStatuses.has(s?.status) ? s.status : "pending",
+    note: s?.note ? String(s.note).trim().slice(0, 180) : "",
+  })).filter((s) => s.title);
+}
+
+async function runInternalChatTurn({ modelId, messages, tools, sampling, thinkingEffort, signal, onTextChunk, onReasoningChunk }) {
   await ensureTranslators();
   const payload = { model: modelId, messages, stream: true };
   if (sampling?.temperature !== "" && sampling?.temperature !== undefined && !Number.isNaN(Number(sampling.temperature))) {
@@ -179,102 +356,176 @@ async function runInternalChatTurn({ modelId, messages, tools, sampling, signal,
   if (sampling?.maxTokens !== "" && sampling?.maxTokens !== undefined && Number(sampling.maxTokens) > 0) {
     payload.max_tokens = parseInt(sampling.maxTokens, 10);
   }
+  if (thinkingEffort && thinkingEffort !== "auto" && thinkingEffort !== "off") {
+    payload.reasoning_effort = thinkingEffort;
+  }
   if (Array.isArray(tools) && tools.length > 0) {
     payload.tools = tools;
     payload.tool_choice = "auto";
   }
 
-  const fakeReq = new Request("http://127.0.0.1/api/dashboard/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify(payload),
-    signal,
-  });
+  const turnController = new AbortController();
+  let stallTimedOut = false;
+  let stallTimer = null;
 
-  const response = await handleChat(fakeReq, null, { skipApiKeyCheck: true });
+  const resetStallTimer = () => {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => {
+      stallTimedOut = true;
+      try { turnController.abort(); } catch {}
+    }, STREAM_STALL_TIMEOUT_MS);
+  };
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "");
-    const parsedErr = safeParse(errText, null);
-    const msg = parsedErr
-      ? textValue(parsedErr.error?.message || parsedErr.error || parsedErr.message)
-      : errText.slice(0, 300);
-    throw new Error(msg || `Request failed (HTTP ${response.status})`);
-  }
+  const onParentAbort = () => {
+    try { turnController.abort(); } catch {}
+  };
+  signal?.addEventListener?.("abort", onParentAbort, { once: true });
+  resetStallTimer();
 
-  const contentType = response.headers.get("content-type") || "";
-  if (contentType.includes("application/json")) {
-    const data = await response.json();
-    if (data?.error) throw new Error(textValue(data.error));
-    const msgObj = data?.choices?.[0]?.message || {};
-    const reasoning = textValue(msgObj.reasoning_content || "");
-    const text = textValue(msgObj.content || data?.output_text || "");
-    if (reasoning && onReasoningChunk) onReasoningChunk(reasoning, reasoning);
-    if (text && onTextChunk) onTextChunk(text, text);
-    return { text, reasoning, toolCalls: Array.isArray(msgObj.tool_calls) ? msgObj.tool_calls : [] };
-  }
+  try {
+    const fakeReq = new Request("http://127.0.0.1/api/dashboard/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(payload),
+      signal: turnController.signal,
+    });
 
-  const reader = response.body?.getReader();
-  if (!reader) return { text: "", reasoning: "", toolCalls: [] };
+    const response = await handleChat(fakeReq, null, { skipApiKeyCheck: true });
 
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let fullText = "";
-  let fullReasoning = "";
-  const toolCallsAcc = [];
-
-  while (true) {
-    if (signal?.aborted) {
-      try { await reader.cancel(); } catch {}
-      const err = new Error("Aborted");
-      err.name = "AbortError";
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      const parsedErr = safeParse(errText, null);
+      const msg = parsedErr
+        ? textValue(parsedErr.error?.message || parsedErr.error || parsedErr.message)
+        : errText.slice(0, 300);
+      const err = new Error(msg || `Request failed (HTTP ${response.status})`);
+      err.httpStatus = response.status;
       throw err;
     }
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop() || "";
 
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      if (trimmed.startsWith("data:")) {
-        const dataStr = trimmed.slice(5).trim();
-        if (!dataStr || dataStr === "[DONE]") continue;
-        const chunk = safeParse(dataStr, null);
-        if (!chunk) continue;
-        if (chunk.error) throw new Error(textValue(chunk.error));
-        const deltaCalls = chunk.choices?.[0]?.delta?.tool_calls || chunk.choices?.[0]?.message?.tool_calls;
-        if (deltaCalls) mergeToolCallDeltas(toolCallsAcc, deltaCalls);
-        const rPiece = readReasoningText(chunk);
-        if (rPiece) {
-          fullReasoning += rPiece;
-          if (onReasoningChunk) onReasoningChunk(rPiece, fullReasoning);
-        }
-        const piece = readAssistantText(chunk);
-        if (piece) {
-          fullText += piece;
-          if (onTextChunk) onTextChunk(piece, fullText);
-        }
-      } else if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-        const obj = safeParse(trimmed, null);
-        if (obj?.error) throw new Error(textValue(obj.error));
-        const rPiece = readReasoningText(obj);
-        if (rPiece) {
-          fullReasoning += rPiece;
-          if (onReasoningChunk) onReasoningChunk(rPiece, fullReasoning);
-        }
-        const piece = readAssistantText(obj);
-        if (piece) {
-          fullText += piece;
-          if (onTextChunk) onTextChunk(piece, fullText);
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      const data = await response.json();
+      if (data?.error) throw new Error(textValue(data.error));
+      const choice = data?.choices?.[0] || {};
+      const msgObj = choice.message || {};
+      const reasoning = textValue(msgObj.reasoning_content || "");
+      const text = textValue(msgObj.content || data?.output_text || "");
+      if (reasoning && onReasoningChunk) onReasoningChunk(reasoning, reasoning);
+      if (text && onTextChunk) onTextChunk(text, text);
+      return {
+        text,
+        reasoning,
+        toolCalls: Array.isArray(msgObj.tool_calls) ? msgObj.tool_calls : [],
+        finishReason: choice.finish_reason || "stop",
+        usage: data?.usage || null,
+      };
+    }
+
+    const reader = response.body?.getReader();
+    if (!reader) return { text: "", reasoning: "", toolCalls: [], finishReason: "stop", usage: null };
+
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let fullText = "";
+    let fullReasoning = "";
+    let finishReason = null;
+    let usage = null;
+    const toolCallsAcc = [];
+
+    while (true) {
+      if (signal?.aborted) {
+        try { await reader.cancel(); } catch {}
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        throw err;
+      }
+      const { value, done } = await reader.read();
+      resetStallTimer();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        if (trimmed.startsWith("data:")) {
+          const dataStr = trimmed.slice(5).trim();
+          if (!dataStr || dataStr === "[DONE]") continue;
+          const chunk = safeParse(dataStr, null);
+          if (!chunk) continue;
+          if (chunk.error) throw new Error(textValue(chunk.error));
+          if (chunk.usage) usage = chunk.usage;
+          const fr = chunk.choices?.[0]?.finish_reason;
+          if (fr) finishReason = fr;
+          const deltaCalls = chunk.choices?.[0]?.delta?.tool_calls || chunk.choices?.[0]?.message?.tool_calls;
+          if (deltaCalls) mergeToolCallDeltas(toolCallsAcc, deltaCalls);
+          const rPiece = readReasoningText(chunk);
+          if (rPiece) {
+            fullReasoning += rPiece;
+            if (onReasoningChunk) onReasoningChunk(rPiece, fullReasoning);
+          }
+          const piece = readAssistantText(chunk);
+          if (piece) {
+            fullText += piece;
+            if (onTextChunk) onTextChunk(piece, fullText);
+          }
+        } else if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+          const obj = safeParse(trimmed, null);
+          if (obj?.error) throw new Error(textValue(obj.error));
+          if (obj?.usage) usage = obj.usage;
+          const fr = obj?.choices?.[0]?.finish_reason;
+          if (fr) finishReason = fr;
+          const rPiece = readReasoningText(obj);
+          if (rPiece) {
+            fullReasoning += rPiece;
+            if (onReasoningChunk) onReasoningChunk(rPiece, fullReasoning);
+          }
+          const piece = readAssistantText(obj);
+          if (piece) {
+            fullText += piece;
+            if (onTextChunk) onTextChunk(piece, fullText);
+          }
         }
       }
     }
-  }
 
-  return { text: fullText, reasoning: fullReasoning, toolCalls: toolCallsAcc.filter((tc) => tc?.function?.name) };
+    if (buffer.trim().startsWith("data:")) {
+      const dataStr = buffer.trim().slice(5).trim();
+      if (dataStr && dataStr !== "[DONE]") {
+        const chunk = safeParse(dataStr, null);
+        if (chunk && !chunk.error) {
+          if (chunk.usage) usage = chunk.usage;
+          const deltaCalls = chunk.choices?.[0]?.delta?.tool_calls || chunk.choices?.[0]?.message?.tool_calls;
+          if (deltaCalls) mergeToolCallDeltas(toolCallsAcc, deltaCalls);
+          const piece = readAssistantText(chunk);
+          if (piece) {
+            fullText += piece;
+            if (onTextChunk) onTextChunk(piece, fullText);
+          }
+        }
+      }
+    }
+
+    return {
+      text: fullText,
+      reasoning: fullReasoning,
+      toolCalls: toolCallsAcc.filter((tc) => tc?.function?.name),
+      finishReason: finishReason || "stop",
+      usage,
+    };
+  } catch (err) {
+    if (stallTimedOut && !signal?.aborted) {
+      const timeoutErr = new Error(`Upstream stream stalled for ${Math.round(STREAM_STALL_TIMEOUT_MS / 1000)}s`);
+      timeoutErr.isStallTimeout = true;
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    if (stallTimer) clearTimeout(stallTimer);
+    signal?.removeEventListener?.("abort", onParentAbort);
+  }
 }
 
 export function getChatRun(runId) {
@@ -296,14 +547,23 @@ export function serializeRunSnapshot(run) {
     sessionId: run.sessionId,
     assistantMessageId: run.assistantMessageId,
     status: run.status,
+    statusNote: run.statusNote || "",
     mode: run.mode,
+    planMode: run.planMode,
+    turnCount: run.turnCount || 0,
+    startedAt: run.startedAt,
     content: run.content,
     blocks: run.blocks,
     plan: run.plan,
     steps: run.steps,
     artifacts: run.artifacts,
+    sources: run.sources,
+    usage: run.usage,
     compareResults: run.compareResults,
     pendingApproval: run.pendingApproval,
+    pendingQuestion: run.pendingQuestion,
+    pendingPlanApproval: run.pendingPlanApproval,
+    steerQueueCount: run.steerQueue?.length || 0,
     error: run.error,
     workspaceDirty: run.workspaceDirty,
     skillsDirty: run.skillsDirty,
@@ -321,19 +581,69 @@ export function approveRunTool(runId, decision) {
   const resolver = run.approvalResolver;
   run.approvalResolver = null;
   run.pendingApproval = null;
+  run.statusNote = "";
   run.emitter.emit("update", serializeRunSnapshot(run));
   resolver(clean);
   return { ok: true, decision: clean };
 }
 
+export function answerRunQuestion(runId, answers, skipped = false) {
+  const run = RUNS_MAP.get(runId);
+  if (!run || !run.questionResolver) return { ok: false, error: "No pending question" };
+  const resolver = run.questionResolver;
+  run.questionResolver = null;
+  run.pendingQuestion = null;
+  run.statusNote = "";
+  run.emitter.emit("update", serializeRunSnapshot(run));
+  resolver({ skipped: Boolean(skipped), answers: answers && typeof answers === "object" ? answers : {} });
+  return { ok: true };
+}
+
+export function decideRunPlan(runId, decision, feedback = "") {
+  const run = RUNS_MAP.get(runId);
+  if (!run || !run.planApprovalResolver) return { ok: false, error: "No pending plan approval" };
+  const clean = decision === "approve" ? "approve" : "revise";
+  const resolver = run.planApprovalResolver;
+  run.planApprovalResolver = null;
+  run.pendingPlanApproval = null;
+  run.statusNote = "";
+  run.emitter.emit("update", serializeRunSnapshot(run));
+  resolver({ decision: clean, feedback: String(feedback || "").trim() });
+  return { ok: true, decision: clean };
+}
+
+export function steerChatRun(runId, text) {
+  const run = RUNS_MAP.get(runId);
+  if (!run || run.status !== "running") return { ok: false, error: "Run is not active" };
+  const clean = String(text || "").trim();
+  if (!clean) return { ok: false, error: "Message is required" };
+  run.steerQueue.push({ id: createUuidV4(), text: clean, createdAt: new Date().toISOString() });
+  run.statusNote = "Guidance queued for next step";
+  run.emitter.emit("update", serializeRunSnapshot(run));
+  return { ok: true, queued: run.steerQueue.length };
+}
+
 export function stopChatRun(runId) {
   const run = RUNS_MAP.get(runId);
   if (!run) return { ok: false, error: "Run not found" };
+  run.userAborted = true;
   if (run.approvalResolver) {
     const r = run.approvalResolver;
     run.approvalResolver = null;
     run.pendingApproval = null;
     r("reject");
+  }
+  if (run.questionResolver) {
+    const r = run.questionResolver;
+    run.questionResolver = null;
+    run.pendingQuestion = null;
+    r({ skipped: true, aborted: true, answers: {} });
+  }
+  if (run.planApprovalResolver) {
+    const r = run.planApprovalResolver;
+    run.planApprovalResolver = null;
+    run.pendingPlanApproval = null;
+    r({ decision: "aborted", feedback: "" });
   }
   try { run.controller.abort(); } catch {}
   return { ok: true };
@@ -353,6 +663,8 @@ export function startChatRun({
   compareModel,
   tools = [],
   sampling = {},
+  planMode = false,
+  thinkingEffort = "auto",
   autoApproveAll = false,
   alwaysAllowedTools = {},
   ip = "",
@@ -364,6 +676,9 @@ export function startChatRun({
   const assistantMessageId = createUuidV4();
   const effectiveMode = ["chat", "agent", "compare"].includes(mode) ? mode : "chat";
   const isCompare = effectiveMode === "compare" && compareModel?.requestModel;
+
+  const existing = getChatSession(safeSessionId);
+  const carriedPlan = Array.isArray(existing?.plan) ? existing.plan : [];
 
   const initialCompare = isCompare
     ? [
@@ -379,20 +694,24 @@ export function startChatRun({
     modelName: isCompare ? `${model.name} vs ${compareModel.name}` : model.name,
     content: "",
     blocks: [],
-    plan: [],
+    plan: carriedPlan,
     steps: [],
     artifacts: [],
+    sources: [],
+    usage: null,
     compareResults: initialCompare,
     createdAt: new Date().toISOString(),
     status: "streaming",
   };
 
-  const existing = getChatSession(safeSessionId);
   const fullSession = saveChatSession({
     ...(existing || {}),
     ...(sessionMeta || {}),
     id: safeSessionId,
     mode: effectiveMode,
+    planMode: Boolean(planMode),
+    thinkingEffort,
+    plan: carriedPlan,
     providerId: model.providerId || existing?.providerId || "",
     providerName: model.providerName || existing?.providerName || "",
     modelId: model.id || existing?.modelId || "",
@@ -407,15 +726,27 @@ export function startChatRun({
     sessionId: safeSessionId,
     assistantMessageId,
     status: "running",
+    statusNote: "",
     mode: effectiveMode,
+    planMode: Boolean(planMode),
+    turnCount: 0,
+    startedAt: Date.now(),
+    userAborted: false,
     content: "",
     blocks: [],
-    plan: [],
+    plan: [...carriedPlan],
     steps: [],
     artifacts: [],
+    sources: [],
+    usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
     compareResults: initialCompare,
     pendingApproval: null,
     approvalResolver: null,
+    pendingQuestion: null,
+    questionResolver: null,
+    pendingPlanApproval: null,
+    planApprovalResolver: null,
+    steerQueue: [],
     alwaysAllowed: { ...(alwaysAllowedTools || {}) },
     autoApproveAll: Boolean(autoApproveAll),
     error: null,
@@ -426,7 +757,7 @@ export function startChatRun({
     emitter: new EventEmitter(),
     lastDiskSync: 0,
   };
-  run.emitter.setMaxListeners(30);
+  run.emitter.setMaxListeners(40);
   RUNS_MAP.set(runId, run);
   SESSION_ACTIVE_RUN.set(safeSessionId, runId);
 
@@ -445,12 +776,19 @@ export function startChatRun({
               plan: run.plan,
               steps: run.steps,
               artifacts: run.artifacts,
+              sources: run.sources,
+              usage: run.usage,
               compareResults: run.compareResults,
               status: run.status === "running" ? "streaming" : run.status,
             }
           : m
       );
-      saveChatSession({ ...latest, messages: updatedMsgs, updatedAt: new Date().toISOString() });
+      saveChatSession({
+        ...latest,
+        plan: run.plan,
+        messages: updatedMsgs,
+        updatedAt: new Date().toISOString(),
+      });
     } catch {}
   };
 
@@ -475,8 +813,91 @@ export function startChatRun({
     return new Promise((resolve) => {
       run.approvalResolver = resolve;
       run.pendingApproval = { id: createUuidV4(), toolName, args };
+      run.statusNote = `Waiting for approval: ${toolName}`;
       emitUpdate(true);
     });
+  };
+
+  const requestUserAnswers = (payload) => {
+    return new Promise((resolve) => {
+      run.questionResolver = resolve;
+      run.pendingQuestion = { id: createUuidV4(), ...payload };
+      run.statusNote = "Waiting for your answer";
+      emitUpdate(true);
+    });
+  };
+
+  const requestPlanApproval = (payload) => {
+    return new Promise((resolve) => {
+      run.planApprovalResolver = resolve;
+      run.pendingPlanApproval = { id: createUuidV4(), ...payload };
+      run.statusNote = "Waiting for plan approval";
+      emitUpdate(true);
+    });
+  };
+
+  const mergeSources = (incoming) => {
+    if (!Array.isArray(incoming) || incoming.length === 0) return;
+    const seen = new Set(run.sources.map((s) => s.url));
+    const added = [];
+    for (const item of incoming) {
+      if (item?.url && !seen.has(item.url)) {
+        seen.add(item.url);
+        added.push({
+          title: String(item.title || item.url).slice(0, 140),
+          url: String(item.url),
+          snippet: String(item.snippet || "").slice(0, 200),
+        });
+      }
+    }
+    if (added.length > 0) {
+      run.sources = [...run.sources, ...added].slice(0, 24);
+    }
+  };
+
+  const executeTurnWithRetry = async (params) => {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= MAX_TRANSIENT_RETRIES; attempt++) {
+      if (run.userAborted || run.controller.signal.aborted) {
+        const abortErr = new Error("Aborted");
+        abortErr.name = "AbortError";
+        throw abortErr;
+      }
+      try {
+        if (attempt > 1) {
+          run.statusNote = `Retrying upstream (${attempt}/${MAX_TRANSIENT_RETRIES})...`;
+          emitUpdate(false);
+        } else if (run.statusNote) {
+          run.statusNote = "";
+          emitUpdate(false);
+        }
+        const res = await runInternalChatTurn(params);
+        if (!res.text && !res.reasoning && (!res.toolCalls || res.toolCalls.length === 0) && attempt < MAX_TRANSIENT_RETRIES) {
+          const emptyErr = new Error("Empty stream response from upstream");
+          throw emptyErr;
+        }
+        if (res.usage) {
+          const pt = Number(res.usage.prompt_tokens || res.usage.input_tokens || 0);
+          const ct = Number(res.usage.completion_tokens || res.usage.output_tokens || 0);
+          run.usage = {
+            promptTokens: pt || run.usage.promptTokens,
+            completionTokens: (run.usage.completionTokens || 0) + ct,
+            totalTokens: (pt || run.usage.promptTokens) + ((run.usage.completionTokens || 0) + ct),
+          };
+        }
+        run.statusNote = "";
+        return res;
+      } catch (err) {
+        lastErr = err;
+        if (run.userAborted || run.controller.signal.aborted) throw err;
+        if (!isRetryableError(err) || attempt >= MAX_TRANSIENT_RETRIES) throw err;
+        const waitMs = attempt === 1 ? 2000 : attempt === 2 ? 5000 : 10000;
+        run.statusNote = `Upstream hiccup, retrying in ${Math.round(waitMs / 1000)}s (${attempt}/${MAX_TRANSIENT_RETRIES})...`;
+        emitUpdate(false);
+        await sleep(waitMs, run.controller.signal);
+      }
+    }
+    throw lastErr || new Error("Upstream request failed");
   };
 
   (async () => {
@@ -487,7 +908,7 @@ export function startChatRun({
           ...(sampling?.systemPrompt?.trim() ? [{ role: "system", content: sampling.systemPrompt.trim() }] : []),
           ...baseMessages.map((m) => ({
             role: m.role,
-            content: m.role === "user" ? buildUserContent(m) : textValue(m.content),
+            content: m.role === "user" ? buildUserContent(m, safeSessionId) : textValue(m.content),
           })),
         ];
 
@@ -495,11 +916,12 @@ export function startChatRun({
           pair.map(async (slotModel, idx) => {
             const started = Date.now();
             try {
-              const res = await runInternalChatTurn({
+              const res = await executeTurnWithRetry({
                 modelId: slotModel.requestModel || slotModel.id,
                 messages: convMsgs,
                 tools: [],
                 sampling,
+                thinkingEffort,
                 signal: run.controller.signal,
                 onTextChunk: (piece, partial) => {
                   if (run.compareResults[idx].ttftMs === null) {
@@ -529,6 +951,12 @@ export function startChatRun({
       }
 
       const isAgent = effectiveMode === "agent";
+      const { dir: workspaceDir } = getSessionDir(safeSessionId);
+      const workspaceFiles = isAgent ? listWorkspaceFiles(safeSessionId) : [];
+      const workspaceContext = isAgent
+        ? `\n\n<workspace_environment>\nSession Workspace Directory (absolute VPS path): ${workspaceDir}\nCurrent workspace files (${workspaceFiles.length}): ${workspaceFiles.length > 0 ? workspaceFiles.slice(0, 40).map((f) => `${f.path} (${formatFileSize(f.size)})`).join(", ") : "(empty)"}\nAll workspace tools (read_file, write_file, patch_file, list_files, send_file) operate relative to ${workspaceDir}. send_file also accepts absolute VPS paths to copy and deliver files safely into chat.\n</workspace_environment>`
+        : "";
+
       const lastUserMsg = [...baseMessages].reverse().find((m) => m.role === "user");
       const lastUserText = textValue(lastUserMsg?.content || "").trim();
       const explicitSkillMatch = /^\/([a-z0-9-_]+)(?:\s+([\s\S]*))?$/i.exec(lastUserText);
@@ -545,34 +973,52 @@ export function startChatRun({
       const skillsList = isAgent ? listAgentSkills() : [];
       const memList = isAgent ? listMemories() : [];
       const skillsCatalog = skillsList.length > 0
-        ? `\n\n<available_skills>\nProgressive Disclosure: Scan this catalog before starting a task. Whenever the user's request matches a skill's description, AUTOMATICALLY call read_skill(slug) first to load its full instructions on-demand and follow them — the user does NOT need to type /slug manually. You can also create/install new skills via install_skill.\n${skillsList.map((s) => `- ${s.slug} (${s.name}): ${s.description || "Custom agent skill"}`).join("\n")}\n</available_skills>`
+        ? `\n\n<available_skills>\nProgressive Disclosure: Scan this catalog before starting a task. Whenever the user's request matches a skill's description, AUTOMATICALLY call read_skill(slug) first to load its full instructions on-demand and follow them.\n${skillsList.map((s) => `- ${s.slug} (${s.name}): ${s.description || "Custom agent skill"}`).join("\n")}\n</available_skills>`
         : "";
       const memSummary = memList.length > 0
-        ? `\n\n<persistent_memory>\n${memList.slice(0, 8).map((m) => `- [${m.key}]: ${m.content}`).join("\n")}\n</persistent_memory>`
+        ? `\n\n<persistent_memory>\n${memList.slice(0, 12).map((m) => `- [${m.key}]: ${m.content}`).join("\n")}\n</persistent_memory>`
+        : "";
+      const activePlanSummary = isAgent && carriedPlan.length > 0
+        ? `\n\n<active_session_plan>\n${carriedPlan.map((p, i) => `${i + 1}. [${p.status}] ${p.title}${p.note ? ` (${p.note})` : ""}`).join("\n")}\n</active_session_plan>`
+        : "";
+      const planModePrompt = isAgent && run.planMode
+        ? `\n\n<plan_mode_active>\nPlan Mode is ON. Before making file modifications or running mutating/terminal actions, first inspect what you need with read-only tools, then call propose_plan(title, summary, steps) to present a clear execution plan and wait for the user's approval. Only execute after approval.\n</plan_mode_active>`
+        : "";
+      const thinkingHint = thinkingEffort === "off"
+        ? "\nRespond directly and concisely without verbose internal reasoning."
         : "";
       const customSys = sampling?.systemPrompt?.trim() ? `\n\nUser Custom System Instructions:\n${sampling.systemPrompt.trim()}` : "";
 
       const convMsgs = baseMessages.map((m) => ({
         role: m.role,
-        content: m.role === "user" ? buildUserContent(m) : textValue(m.content),
+        content: m.role === "user"
+          ? buildUserContent(m, safeSessionId)
+          : isAgent
+            ? buildPreviousAssistantContent(m)
+            : textValue(m.content),
       }));
 
       const workingMessages = isAgent
         ? [
             {
               role: "system",
-              content: `You are a Claude/AGY-class autonomous AI Agent inside JakyRouter Playground with VPS terminal access (run_terminal with optional cwd, always requires user approval), VPS health telemetry (vps_info), automated test runner (run_tests), package installer (install_package), live execution checklist (update_plan), persistent memory (save_memory, search_memory, delete_memory), workspace file tools (list_files, find_files, grep_search, read_file, write_file, patch_file, delete_file, send_file), interactive live web preview (preview_web), rich media tools (generate_svg, generate_image, generate_audio, generate_video), HTTP REST client (http_request), web_search & web_fetch, skills manager (list_skills, read_skill, install_skill, delete_skill), router_status, calculator, and clock.${skillsCatalog}${memSummary}${explicitSkillContext}${customSys}\n\nWork seamlessly end-to-end: check if any available skill matches the ask and load it via read_skill automatically; for multi-step work call tools cleanly, verify results, and deliver final answers with crisp Markdown (LaTeX math via $...$ and $$...$$, Mermaid diagrams, tables, callouts, and fenced code blocks). Keep intermediate narration brief and natural before calling tools.`,
+              content: `You are a Hermes/Claude-class autonomous AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd and background=true for >60s jobs), background job monitoring (process_status, stop_process), interactive clarifying questions (ask_user), plan proposals (propose_plan), live task checklist (update_plan), persistent memory (save_memory, search_memory, delete_memory), workspace file tools (list_files, find_files, grep_search, read_file, write_file, patch_file, delete_file, send_file), live web preview (preview_web), media tools (generate_svg, generate_image, generate_audio, generate_video), HTTP REST client (http_request), web_search & web_fetch, skills manager (list_skills, read_skill, install_skill, delete_skill), vps_info, router_status, calculator, and clock.${workspaceContext}${skillsCatalog}${memSummary}${activePlanSummary}${planModePrompt}${explicitSkillContext}${thinkingHint}${customSys}\n\nOperating rules:\n1. Never stop mid-task: work autonomously end-to-end across as many tool steps as needed until the task is genuinely complete.\n2. Whenever you need clarification, preferences, or a choice from the user (instead of writing plain A/B text options), call ask_user with clear structured options.\n3. For multi-step projects, publish and keep update_plan updated as steps move from pending -> in_progress -> done.\n4. For long-running commands (>60s like video rendering, large npm installs, builds), set background=true on run_terminal and monitor via process_status instead of blocking.\n5. Deliver created docs, code, media, and web previews with write_file/send_file/preview_web so they appear in chat and the Artifacts panel.\n6. Use crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Keep brief natural narration between tool phases.`,
             },
             ...convMsgs,
           ]
         : [
-            ...(sampling?.systemPrompt?.trim() ? [{ role: "system", content: sampling.systemPrompt.trim() }] : []),
+            ...(sampling?.systemPrompt?.trim() || thinkingHint
+              ? [{ role: "system", content: `${sampling?.systemPrompt?.trim() || ""}${thinkingHint}`.trim() }]
+              : []),
             ...convMsgs,
           ];
 
-      const maxTurns = isAgent && Array.isArray(tools) && tools.length > 0 ? 20 : 1;
+      let lengthContinuations = 0;
 
-      for (let stepIdx = 0; stepIdx < maxTurns; stepIdx++) {
+      while (!run.userAborted && !run.controller.signal.aborted) {
+        if (isAgent) compactWorkingMessages(workingMessages);
+        run.turnCount += 1;
+
         const turnThinkId = createUuidV4();
         const turnTextId = createUuidV4();
         let thinkBlock = null;
@@ -600,13 +1046,14 @@ export function startChatRun({
           return textBlock;
         };
 
-        const turnResult = await runInternalChatTurn({
+        const turnResult = await executeTurnWithRetry({
           modelId: model.requestModel || model.id,
           messages: workingMessages,
           tools: isAgent ? tools : [],
           sampling,
+          thinkingEffort,
           signal: run.controller.signal,
-          onReasoningChunk: (rPiece, fullR) => {
+          onReasoningChunk: (_rPiece, fullR) => {
             const tb = ensureThinkBlock();
             tb.content = fullR;
             tb.durationMs = Date.now() - thinkStartedAt;
@@ -655,10 +1102,29 @@ export function startChatRun({
         }
         run.content = deriveFlatContentFromBlocks(run.blocks);
 
-        if (!isAgent || toolCalls.length === 0 || stepIdx === maxTurns - 1) {
+        if (toolCalls.length === 0 && turnResult.finishReason === "length" && lengthContinuations < 4 && !run.userAborted) {
+          lengthContinuations += 1;
+          workingMessages.push({ role: "assistant", content: cleanTurnText || "" });
+          workingMessages.push({ role: "user", content: "Continue seamlessly from exactly where you left off without repeating previous text." });
+          emitUpdate(true);
+          continue;
+        }
+
+        if (!isAgent || toolCalls.length === 0) {
+          if (run.steerQueue.length > 0 && isAgent) {
+            const drained = run.steerQueue.splice(0, run.steerQueue.length);
+            const combinedSteer = drained.map((s) => s.text).join("\n");
+            workingMessages.push({ role: "assistant", content: cleanTurnText || "" });
+            workingMessages.push({ role: "user", content: combinedSteer });
+            run.blocks = [...run.blocks, { id: createUuidV4(), type: "steer", content: combinedSteer }];
+            emitUpdate(true);
+            continue;
+          }
           emitUpdate(true);
           break;
         }
+
+        lengthContinuations = 0;
 
         workingMessages.push({
           role: "assistant",
@@ -673,8 +1139,112 @@ export function startChatRun({
         }
 
         for (const tc of toolCalls) {
+          if (run.userAborted || run.controller.signal.aborted) break;
+
           const toolName = tc.function?.name || "";
-          const parsedArgs = safeParse(tc.function?.arguments || "{}", {});
+          const parsedCheck = parseToolArgsStrict(tc.function?.arguments);
+
+          if (!parsedCheck.ok) {
+            const badStep = {
+              id: tc.id || createUuidV4(),
+              name: toolName,
+              arguments: { raw: String(tc.function?.arguments || "").slice(0, 400) },
+              status: "error",
+              output: { error: `Invalid or truncated JSON arguments (${parsedCheck.error}). Please retry with valid JSON.` },
+              durationMs: 0,
+            };
+            activeToolBlock.steps = [...activeToolBlock.steps, badStep];
+            run.steps = [...run.steps, badStep];
+            run.blocks = [...run.blocks];
+            emitUpdate(true);
+            workingMessages.push({
+              role: "tool",
+              tool_call_id: tc.id || badStep.id,
+              name: toolName,
+              content: JSON.stringify(badStep.output),
+            });
+            continue;
+          }
+
+          const parsedArgs = parsedCheck.value;
+
+          if (toolName === "ask_user") {
+            const normalizedQ = normalizeQuestionsPayload(parsedArgs);
+            if (normalizedQ.questions.length === 0) {
+              workingMessages.push({
+                role: "tool",
+                tool_call_id: tc.id || createUuidV4(),
+                name: toolName,
+                content: JSON.stringify({ error: "Provide at least one question with options." }),
+              });
+              continue;
+            }
+            const qStep = {
+              id: tc.id || createUuidV4(),
+              name: toolName,
+              arguments: normalizedQ,
+              status: "running",
+              output: undefined,
+              durationMs: undefined,
+            };
+            activeToolBlock.steps = [...activeToolBlock.steps, qStep];
+            run.steps = [...run.steps, qStep];
+            run.blocks = [...run.blocks];
+            const qStart = Date.now();
+            const reply = await requestUserAnswers(normalizedQ);
+            qStep.status = reply.aborted ? "rejected" : "done";
+            qStep.output = reply;
+            qStep.durationMs = Date.now() - qStart;
+            activeToolBlock.steps = [...activeToolBlock.steps];
+            run.steps = [...run.steps];
+            run.blocks = [...run.blocks];
+            emitUpdate(true);
+            workingMessages.push({
+              role: "tool",
+              tool_call_id: tc.id || qStep.id,
+              name: toolName,
+              content: JSON.stringify(reply),
+            });
+            continue;
+          }
+
+          if (toolName === "propose_plan") {
+            const planSteps = normalizePlanSteps(parsedArgs?.steps);
+            const planPayload = {
+              title: String(parsedArgs?.title || "Execution Plan").trim(),
+              summary: String(parsedArgs?.summary || "").trim(),
+              steps: planSteps,
+            };
+            if (planSteps.length > 0) run.plan = planSteps;
+            const pStep = {
+              id: tc.id || createUuidV4(),
+              name: toolName,
+              arguments: planPayload,
+              status: "running",
+              output: undefined,
+              durationMs: undefined,
+            };
+            activeToolBlock.steps = [...activeToolBlock.steps, pStep];
+            run.steps = [...run.steps, pStep];
+            run.blocks = [...run.blocks];
+            const pStart = Date.now();
+            const reply = await requestPlanApproval(planPayload);
+            pStep.status = reply.decision === "approve" ? "done" : "rejected";
+            pStep.output = reply;
+            pStep.durationMs = Date.now() - pStart;
+            activeToolBlock.steps = [...activeToolBlock.steps];
+            run.steps = [...run.steps];
+            run.blocks = [...run.blocks];
+            emitUpdate(true);
+            workingMessages.push({
+              role: "tool",
+              tool_call_id: tc.id || pStep.id,
+              name: toolName,
+              content: JSON.stringify(reply),
+            });
+            continue;
+          }
+
           const decision = await requestApproval(toolName, parsedArgs);
 
           if (decision === "reject") {
@@ -730,7 +1300,8 @@ export function startChatRun({
               else run.artifacts = [...run.artifacts, out.artifact];
             }
             if (Array.isArray(out.plan)) run.plan = out.plan;
-            if (["write_file", "patch_file", "delete_file", "generate_svg", "generate_image", "generate_audio", "generate_video", "preview_web", "run_terminal", "install_package"].includes(toolName)) {
+            if (Array.isArray(out.sources)) mergeSources(out.sources);
+            if (["write_file", "patch_file", "delete_file", "send_file", "generate_svg", "generate_image", "generate_audio", "generate_video", "preview_web", "run_terminal", "install_package"].includes(toolName)) {
               run.workspaceDirty = true;
             }
             if (["install_skill", "delete_skill"].includes(toolName)) run.skillsDirty = true;
@@ -755,6 +1326,14 @@ export function startChatRun({
             content: typeof toolOutput === "string" ? toolOutput : JSON.stringify(toolOutput),
           });
         }
+
+        if (run.steerQueue.length > 0 && !run.userAborted) {
+          const drained = run.steerQueue.splice(0, run.steerQueue.length);
+          const combinedSteer = drained.map((s) => s.text).join("\n");
+          workingMessages.push({ role: "user", content: `[Live user guidance]: ${combinedSteer}` });
+          run.blocks = [...run.blocks, { id: createUuidV4(), type: "steer", content: combinedSteer }];
+          emitUpdate(true);
+        }
       }
 
       run.content = deriveFlatContentFromBlocks(run.blocks) || run.content;
@@ -763,19 +1342,21 @@ export function startChatRun({
         run.content = msg;
         run.blocks = [...run.blocks, { id: createUuidV4(), type: "text", content: msg }];
       } else if (!run.content) {
-        const msg = "(No response content)";
+        const msg = run.userAborted ? "(Stopped)" : "(No response content)";
         run.content = msg;
         run.blocks = [...run.blocks, { id: createUuidV4(), type: "text", content: msg }];
       }
       run.status = "done";
+      run.statusNote = "";
       emitUpdate(true);
     } catch (error) {
-      if (error?.name === "AbortError" || run.controller.signal.aborted) {
+      if (run.userAborted) {
         run.content = deriveFlatContentFromBlocks(run.blocks) || run.content || "(Stopped)";
         if (run.blocks.length === 0) {
           run.blocks = [{ id: createUuidV4(), type: "text", content: run.content }];
         }
         run.status = "done";
+        run.statusNote = "";
       } else {
         const errText = textValue(error?.message || error);
         run.error = errText;
@@ -784,6 +1365,7 @@ export function startChatRun({
           run.blocks = [{ id: createUuidV4(), type: "text", content: run.content }];
         }
         run.status = "error";
+        run.statusNote = "";
       }
       emitUpdate(true);
     } finally {
@@ -799,5 +1381,10 @@ export function startChatRun({
     }
   })();
 
-  return { runId, sessionId: safeSessionId, assistantMessageId, session: fullSession };
+  return {
+    runId,
+    sessionId: safeSessionId,
+    assistantMessageId,
+    session: fullSession,
+  };
 }

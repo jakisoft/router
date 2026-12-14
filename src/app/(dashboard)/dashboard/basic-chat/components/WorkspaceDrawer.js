@@ -27,6 +27,7 @@ import {
   XCircle,
   Brain,
   Server,
+  Archive,
 } from "lucide-react";
 
 function formatBytes(bytes = 0) {
@@ -437,7 +438,21 @@ export default function WorkspaceDrawer({
             <div className="p-3.5 border-b border-border/50 space-y-2.5 shrink-0">
               <div className="flex items-center justify-between text-[11px] font-mono text-text-muted px-0.5">
                 <span>Workspace · {files.length} files</span>
-                <span>{formatBytes(totalSize)}</span>
+                <div className="flex items-center gap-2">
+                  <span>{formatBytes(totalSize)}</span>
+                  {files.length > 0 && (
+                    <a
+                      href={`/api/dashboard/chat/workspace/archive?sessionId=${encodeURIComponent(sessionId || "default")}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg glass-pill text-[10.5px] font-sans font-semibold text-primary hover:border-primary/40"
+                      title="Download all files as ZIP"
+                    >
+                      <Archive className="size-3" />
+                      <span>ZIP</span>
+                    </a>
+                  )}
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -517,51 +532,7 @@ export default function WorkspaceDrawer({
                 </div>
               ) : filteredFiles.map((file) => {
                 const Icon = getIcon(file);
-                const handleSaveMemory = async (e) => {
-    e.preventDefault();
-    if (!memContent.trim()) return;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await fetch("/api/dashboard/chat/memory", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key: memKey.trim(), content: memContent.trim(), tags: memTags }),
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(d.error || "Failed to save memory");
-      }
-      setMemKey("");
-      setMemContent("");
-      setMemTags("");
-      setAddingMem(false);
-      onRefreshMemories?.();
-    } catch (err) {
-      setError(err?.message || "Save memory failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDeleteMemory = async (id) => {
-    setBusy(true);
-    setError("");
-    try {
-      const res = await fetch(`/api/dashboard/chat/memory?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(d.error || "Failed to delete memory");
-      }
-      onRefreshMemories?.();
-    } catch (err) {
-      setError(err?.message || "Delete memory failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
+                return (
                   <div
                     key={file.path}
                     className="flex items-center gap-3 rounded-2xl glass-subcard p-2.5 hover:border-primary/35 transition-colors"
