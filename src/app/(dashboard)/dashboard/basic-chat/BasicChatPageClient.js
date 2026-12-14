@@ -337,11 +337,11 @@ function ToolActivityThread({ steps = [], onOpenWorkspaceTarget, liveFilePaths }
       : `${steps.length} ${t("steps")} · ${formatNaturalToolStep(activeStep)}`;
 
   return (
-    <div className="my-2.5 space-y-2">
+    <div className="my-2 space-y-1.5">
       <button
         type="button"
         onClick={() => setGroupOpen((v) => !v)}
-        className="group/tl inline-flex items-center gap-2 max-w-full py-1 text-left text-xs text-text-muted hover:text-text-main transition-colors cursor-pointer"
+        className="group/tl inline-flex items-center gap-2 max-w-full py-0.5 text-left text-xs text-text-muted hover:text-text-main transition-colors cursor-pointer"
       >
         {runningStep ? (
           <Loader2 className="size-3.5 text-primary animate-spin shrink-0" />
@@ -359,113 +359,53 @@ function ToolActivityThread({ steps = [], onOpenWorkspaceTarget, liveFilePaths }
         <ChevronRight className={`size-3.5 text-text-muted/70 shrink-0 transition-transform ${groupOpen ? "rotate-90" : ""}`} />
       </button>
 
-      {workspaceChanges.length === 1 && (() => {
-        const ch = workspaceChanges[0];
-        const isLive = Boolean(ch.livePort || !liveFilePaths || !ch.path || liveFilePaths.has(ch.path) || ch.status === "running");
-        const isPreview = ch.toolName === "preview_web";
-        const isEdit = ch.toolName === "patch_file";
-        const BadgeIcon = isPreview ? MonitorPlay : getDocumentIcon(ch.ext);
-        const badgeStyle = isPreview
-          ? "bg-primary/14 text-primary"
-          : isEdit
-          ? "bg-amber-500/14 text-amber-500"
-          : "bg-emerald-500/14 text-emerald-500";
-        const tagText = ch.status === "running"
-          ? (isPreview ? "Starting..." : isEdit ? "Editing..." : "Writing...")
-          : !isLive
-          ? "Deleted"
-          : isPreview
-          ? (ch.livePort ? `Live :${ch.livePort}` : "Preview")
-          : isEdit
-          ? "Edited"
-          : "Created";
-        return (
-          <button
-            type="button"
-            disabled={!isLive || ch.status === "running"}
-            onClick={() => onOpenWorkspaceTarget?.(ch)}
-            className={`group/wf w-full sm:w-auto sm:min-w-[300px] sm:max-w-[440px] flex items-center gap-3 rounded-2xl glass-subcard px-3.5 py-2.5 text-left transition-all ${
-              isLive && ch.status !== "running"
-                ? "border-primary/25 hover:border-primary/55 hover:shadow-md cursor-pointer"
-                : "opacity-60 cursor-default"
-            }`}
-          >
-            <div className={`size-9 rounded-xl flex items-center justify-center shrink-0 ${badgeStyle}`}>
-              {ch.status === "running" ? <Loader2 className="size-4 animate-spin" /> : <BadgeIcon className="size-4" />}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <p data-i18n-skip="true" className="text-xs font-semibold font-mono text-text-main truncate group-hover/wf:text-primary transition-colors">
-                  {ch.title || ch.name}
-                </p>
-                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${badgeStyle}`}>
-                  {tagText}
+      {workspaceChanges.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pl-0.5">
+          {workspaceChanges.map((ch) => {
+            const isLive = Boolean(ch.livePort || !liveFilePaths || !ch.path || liveFilePaths.has(ch.path) || ch.status === "running");
+            const isPreview = ch.toolName === "preview_web";
+            const isEdit = ch.toolName === "patch_file";
+            const ChipIcon = isPreview ? MonitorPlay : getDocumentIcon(ch.ext);
+            const accent = isPreview ? "text-primary" : isEdit ? "text-amber-500" : "text-emerald-500";
+            const statusText = ch.status === "running"
+              ? (isPreview ? t("Starting...") : isEdit ? t("Editing...") : t("Writing..."))
+              : !isLive
+              ? t("Deleted")
+              : isPreview
+              ? (ch.livePort ? `:${ch.livePort}` : t("Preview"))
+              : isEdit
+              ? t("Edited")
+              : t("Created");
+            return (
+              <button
+                key={ch.key}
+                type="button"
+                disabled={!isLive || ch.status === "running"}
+                onClick={() => onOpenWorkspaceTarget?.(ch)}
+                title={isLive ? `${t("Open in Workspace")} · ${ch.path || ch.title || ch.name}` : t("Deleted")}
+                className={`group/chip inline-flex items-center gap-1.5 max-w-full h-6.5 px-2.5 rounded-full border text-[11px] transition-all ${
+                  isLive && ch.status !== "running"
+                    ? "glass-pill border-border/65 hover:border-primary/50 hover:text-primary cursor-pointer"
+                    : "border-border/40 bg-black/[0.02] dark:bg-white/[0.02] opacity-55 cursor-default"
+                }`}
+              >
+                {ch.status === "running" ? (
+                  <Loader2 className="size-3 text-primary animate-spin shrink-0" />
+                ) : (
+                  <ChipIcon className={`size-3 shrink-0 ${isLive ? accent : "text-text-muted"}`} />
+                )}
+                <span data-i18n-skip="true" className={`font-mono font-medium truncate max-w-[200px] sm:max-w-[260px] ${!isLive ? "line-through text-text-muted" : "text-text-main group-hover/chip:text-primary transition-colors"}`}>
+                  {ch.path || ch.title || ch.name}
                 </span>
-              </div>
-              {ch.path && (
-                <p data-i18n-skip="true" className="text-[11px] font-mono text-text-muted truncate mt-0.5">
-                  {ch.path}{ch.size ? ` · ${formatFileSize(ch.size)}` : ""}
-                </p>
-              )}
-            </div>
-            {isLive && ch.status !== "running" && (
-              <span className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-primary/12 text-primary group-hover/wf:bg-primary group-hover/wf:text-white text-[11px] font-semibold transition-colors shrink-0">
-                <PanelRightOpen className="size-3" />
-                <span>{isPreview ? "Preview" : "Code"}</span>
-              </span>
-            )}
-          </button>
-        );
-      })()}
-
-      {workspaceChanges.length > 1 && (
-        <div className="w-full max-w-md rounded-2xl glass-subcard border border-primary/20 overflow-hidden">
-          <div className="px-3.5 py-2 border-b border-border/45 flex items-center justify-between gap-2 bg-black/[0.02] dark:bg-white/[0.02]">
-            <div className="flex items-center gap-2">
-              <FolderOpen className="size-3.5 text-primary shrink-0" />
-              <span className="text-xs font-semibold text-text-main">Workspace Files</span>
-            </div>
-            <span className="text-[10.5px] font-mono text-text-muted">{workspaceChanges.length} {t("updated")}</span>
-          </div>
-          <div className="divide-y divide-border/35">
-            {workspaceChanges.map((ch) => {
-              const isLive = Boolean(ch.livePort || !liveFilePaths || !ch.path || liveFilePaths.has(ch.path) || ch.status === "running");
-              const isPreview = ch.toolName === "preview_web";
-              const isEdit = ch.toolName === "patch_file";
-              const RowIcon = isPreview ? MonitorPlay : getDocumentIcon(ch.ext);
-              const tagColor = isPreview ? "text-primary" : isEdit ? "text-amber-500" : "text-emerald-500";
-              return (
-                <button
-                  key={ch.key}
-                  type="button"
-                  disabled={!isLive || ch.status === "running"}
-                  onClick={() => onOpenWorkspaceTarget?.(ch)}
-                  className={`group/row w-full flex items-center justify-between gap-2.5 px-3.5 py-2 text-left transition-colors ${
-                    isLive && ch.status !== "running" ? "hover:bg-black/[0.03] dark:hover:bg-white/[0.04] cursor-pointer" : "opacity-55 cursor-default"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    {ch.status === "running" ? (
-                      <Loader2 className="size-3.5 text-primary animate-spin shrink-0" />
-                    ) : (
-                      <RowIcon className={`size-3.5 shrink-0 ${tagColor}`} />
-                    )}
-                    <span data-i18n-skip="true" className="text-xs font-mono text-text-main truncate group-hover/row:text-primary transition-colors">
-                      {ch.path || ch.title || ch.name}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className={`text-[10.5px] font-semibold ${!isLive ? "text-text-muted" : tagColor}`}>
-                      {ch.status === "running" ? "Writing" : !isLive ? "Deleted" : isPreview ? (ch.livePort ? `:${ch.livePort}` : "Preview") : isEdit ? "Edited" : "Created"}
-                    </span>
-                    {isLive && ch.status !== "running" && (
-                      <ChevronRight className="size-3.5 text-text-muted group-hover/row:text-primary transition-colors" />
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                <span className={`text-[10px] font-medium shrink-0 ${!isLive ? "text-text-muted" : accent}`}>
+                  {statusText}
+                </span>
+                {isLive && ch.status !== "running" && (
+                  <PanelRightOpen className="size-2.5 text-text-muted/70 group-hover/chip:text-primary shrink-0 transition-colors" />
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -477,6 +417,11 @@ function ToolActivityThread({ steps = [], onOpenWorkspaceTarget, liveFilePaths }
             const isOpen = !!expandedIds[step.id];
             const naturalLine = formatNaturalToolStep(step);
             const isTerminalLike = step.name === "run_terminal" || step.name === "run_tests" || step.name === "run_code";
+            const stepLivePort = step.name === "preview_web" && step.arguments?.port ? Number.parseInt(String(step.arguments.port), 10) : null;
+            const stepPath = step.output?.file?.path || step.arguments?.path || "";
+            const canJumpWorkspace = ["write_file", "patch_file", "preview_web", "read_file"].includes(step.name)
+              && step.status !== "running"
+              && Boolean(stepLivePort || (stepPath && (!liveFilePaths || liveFilePaths.has(stepPath))));
             const terminalText = isTerminalLike && step.output && typeof step.output === "object"
               ? [
                   step.output.command ? `$ ${step.output.command}` : "",
@@ -487,36 +432,59 @@ function ToolActivityThread({ steps = [], onOpenWorkspaceTarget, liveFilePaths }
 
             return (
               <div key={step.id || idx} className="min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setExpandedIds((prev) => ({ ...prev, [step.id]: !prev[step.id] }))}
-                  className="w-full flex items-center justify-between gap-2 py-1 px-1.5 -ml-1.5 rounded-lg text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    {step.status === "running" ? (
-                      <Loader2 className="size-3 text-primary animate-spin shrink-0" />
-                    ) : step.status === "rejected" ? (
-                      <ShieldAlert className="size-3 text-amber-500 shrink-0" />
-                    ) : step.status === "error" ? (
-                      <XCircle className="size-3 text-rose-500 shrink-0" />
-                    ) : (
-                      <ToolIcon className="size-3 text-text-muted shrink-0" />
-                    )}
-                    <span className="text-[11.5px] font-medium text-text-main truncate">{naturalLine}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {step.status === "rejected" && <span className="text-[10px] font-semibold text-amber-500">Rejected</span>}
-                    {isTerminalLike && typeof step.output?.exitCode === "number" && (
-                      <span className={`text-[10px] font-mono px-1 rounded ${step.output.exitCode === 0 ? "bg-emerald-500/12 text-emerald-500" : "bg-rose-500/12 text-rose-500"}`}>
-                        exit {step.output.exitCode}
-                      </span>
-                    )}
-                    {typeof step.durationMs === "number" && (
-                      <span className="text-[10px] font-mono text-text-muted/80 tabular-nums">{formatStepDuration(step.durationMs)}</span>
-                    )}
-                    <ChevronRight className={`size-3 text-text-muted/70 transition-transform ${isOpen ? "rotate-90" : ""}`} />
-                  </div>
-                </button>
+                <div className="flex items-center gap-1 -ml-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedIds((prev) => ({ ...prev, [step.id]: !prev[step.id] }))}
+                    className="flex-1 min-w-0 flex items-center justify-between gap-2 py-1 px-1.5 rounded-lg text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      {step.status === "running" ? (
+                        <Loader2 className="size-3 text-primary animate-spin shrink-0" />
+                      ) : step.status === "rejected" ? (
+                        <ShieldAlert className="size-3 text-amber-500 shrink-0" />
+                      ) : step.status === "error" ? (
+                        <XCircle className="size-3 text-rose-500 shrink-0" />
+                      ) : (
+                        <ToolIcon className="size-3 text-text-muted shrink-0" />
+                      )}
+                      <span className="text-[11.5px] font-medium text-text-main truncate">{naturalLine}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {step.status === "rejected" && <span className="text-[10px] font-semibold text-amber-500">Rejected</span>}
+                      {isTerminalLike && typeof step.output?.exitCode === "number" && (
+                        <span className={`text-[10px] font-mono px-1 rounded ${step.output.exitCode === 0 ? "bg-emerald-500/12 text-emerald-500" : "bg-rose-500/12 text-rose-500"}`}>
+                          exit {step.output.exitCode}
+                        </span>
+                      )}
+                      {typeof step.durationMs === "number" && (
+                        <span className="text-[10px] font-mono text-text-muted/80 tabular-nums">{formatStepDuration(step.durationMs)}</span>
+                      )}
+                      <ChevronRight className={`size-3 text-text-muted/70 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+                    </div>
+                  </button>
+                  {canJumpWorkspace && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenWorkspaceTarget?.({
+                          toolName: step.name,
+                          path: stepPath,
+                          name: step.output?.file?.name || (stepPath ? stepPath.split("/").pop() : `localhost:${stepLivePort}`),
+                          title: step.arguments?.title || "",
+                          ext: step.output?.file?.ext || getFileExtension(stepPath),
+                          livePort: stepLivePort,
+                          urlPath: step.arguments?.urlPath || "/",
+                          fileObj: step.output?.file || null,
+                        })
+                      }
+                      title={t("Open in Workspace")}
+                      className="size-6 rounded-md text-text-muted hover:text-primary hover:bg-primary/10 inline-flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <PanelRightOpen className="size-3" />
+                    </button>
+                  )}
+                </div>
                 {isOpen && (
                   <div className="mt-1 mb-2 space-y-2 pl-5">
                     {step.arguments && Object.keys(step.arguments).length > 0 && (
@@ -2867,10 +2835,20 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                           const visibleArtifacts = artifacts.filter((a) => !a.path || livePaths.has(a.path));
                           if (visibleArtifacts.length === 0) return null;
                           const mediaArts = visibleArtifacts.filter((a) => ["image", "video", "audio"].includes(a.kind));
-                          const workspaceArts = visibleArtifacts.filter((a) => !["image", "video", "audio"].includes(a.kind));
-                          const primaryWsArt = workspaceArts.find((a) => a.livePreview) || workspaceArts[workspaceArts.length - 1] || null;
+                          const stepPaths = new Set();
+                          const allMsgSteps = Array.isArray(message.blocks) && message.blocks.length > 0
+                            ? message.blocks.filter((b) => b.type === "tools").flatMap((b) => b.steps || [])
+                            : (Array.isArray(message.steps) ? message.steps : []);
+                          for (const s of allMsgSteps) {
+                            const sp = s.output?.file?.path || s.arguments?.path || "";
+                            if (sp) stepPaths.add(sp);
+                          }
+                          const extraPreviewArts = visibleArtifacts.filter(
+                            (a) => !["image", "video", "audio"].includes(a.kind) && a.livePreview && (!a.path || !stepPaths.has(a.path))
+                          );
+                          if (mediaArts.length === 0 && extraPreviewArts.length === 0) return null;
                           return (
-                            <div className="mt-3.5 space-y-2.5">
+                            <div className="mt-2.5 space-y-2">
                               {mediaArts.length > 0 && (
                                 <div className="flex flex-wrap gap-2.5">
                                   {mediaArts.map((art) => {
@@ -2879,7 +2857,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                                         <div key={art.path} className="w-full max-w-lg rounded-2xl overflow-hidden border border-border/50 bg-black/90 shadow-sm">
                                           <video src={art.url} controls playsInline className="w-full max-h-80 bg-black" />
                                           <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-zinc-900 text-zinc-300">
-                                            <span className="text-[11px] font-mono truncate">{art.name}</span>
+                                            <span data-i18n-skip="true" className="text-[11px] font-mono truncate">{art.name}</span>
                                             <div className="flex items-center gap-1 shrink-0">
                                               <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="p-1 text-zinc-400 hover:text-white cursor-pointer" title={t("Open in Workspace")}><PanelRightOpen className="size-3.5" /></button>
                                               <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 text-zinc-400 hover:text-white"><Download className="size-3.5" /></a>
@@ -2892,7 +2870,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                                       return (
                                         <div key={art.path} className="w-full max-w-md rounded-2xl glass-subcard p-3 space-y-2">
                                           <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2 min-w-0"><Music className="size-4 text-primary shrink-0" /><span className="text-xs font-semibold text-text-main truncate">{art.name}</span></div>
+                                            <div className="flex items-center gap-2 min-w-0"><Music className="size-4 text-primary shrink-0" /><span data-i18n-skip="true" className="text-xs font-semibold text-text-main truncate">{art.name}</span></div>
                                             <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary"><Download className="size-3.5" /></a>
                                           </div>
                                           <audio src={art.url} controls className="w-full h-9" />
@@ -2905,10 +2883,10 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                                           <img src={art.url} alt={art.name} className="max-h-64 w-auto object-contain mx-auto p-1" loading="lazy" />
                                         </button>
                                         <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-border/40 bg-black/[0.03] dark:bg-white/[0.03]">
-                                          <span className="text-[11px] font-mono text-text-muted truncate">{art.name}</span>
+                                          <span data-i18n-skip="true" className="text-[11px] font-mono text-text-muted truncate">{art.name}</span>
                                           <div className="flex items-center gap-1 shrink-0">
-                                            <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="p-1 rounded-lg text-text-muted hover:text-text-main cursor-pointer"><PanelRightOpen className="size-3.5" /></button>
-                                            <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary"><Download className="size-3.5" /></a>
+                                            <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="p-1 rounded-lg text-text-muted hover:text-text-main cursor-pointer" title={t("Open in Workspace")}><PanelRightOpen className="size-3.5" /></button>
+                                            <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary" title={t("Download")}><Download className="size-3.5" /></a>
                                           </div>
                                         </div>
                                       </div>
@@ -2917,28 +2895,24 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                                 </div>
                               )}
 
-                              {primaryWsArt && (
-                                <div className="w-full sm:w-auto sm:min-w-[300px] sm:max-w-[400px] inline-flex items-center gap-3 rounded-2xl glass-subcard hover:border-primary/45 px-3.5 py-2.5 transition-all">
-                                  <button type="button" onClick={() => openInWorkspaceArtifact(primaryWsArt)} className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer">
-                                    <div className="size-9 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
-                                      {primaryWsArt.livePreview ? <MonitorPlay className="size-4.5" /> : <FolderOpen className="size-4.5" />}
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-xs font-semibold text-text-main truncate">{primaryWsArt.title || primaryWsArt.name}</p>
-                                      <p className="text-[11px] text-text-muted truncate">
-                                        {primaryWsArt.livePreview ? t("Interactive preview") : (primaryWsArt.ext || "file").toUpperCase()}
-                                        {workspaceArts.length > 1 ? ` · +${workspaceArts.length - 1} ${t("more in Workspace")}` : ` · ${t("Open in Workspace")}`}
-                                      </p>
-                                    </div>
-                                  </button>
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    <button type="button" onClick={() => openInWorkspaceArtifact(primaryWsArt)} className="inline-flex items-center gap-1 h-7.5 px-2.5 rounded-lg bg-primary/14 text-primary hover:bg-primary/22 text-[11px] font-semibold cursor-pointer">
-                                      <span>Open</span>
+                              {extraPreviewArts.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {extraPreviewArts.map((art) => (
+                                    <button
+                                      key={art.path || art.id || art.name}
+                                      type="button"
+                                      onClick={() => openInWorkspaceArtifact({ ...art, _openMode: "preview" })}
+                                      title={t("Open in Workspace")}
+                                      className="group/chip inline-flex items-center gap-1.5 max-w-full h-6.5 px-2.5 rounded-full glass-pill border border-border/65 hover:border-primary/50 text-[11px] transition-all cursor-pointer"
+                                    >
+                                      <MonitorPlay className="size-3 text-primary shrink-0" />
+                                      <span data-i18n-skip="true" className="font-mono font-medium text-text-main group-hover/chip:text-primary truncate max-w-[220px]">
+                                        {art.title || art.path || art.name}
+                                      </span>
+                                      <span className="text-[10px] font-medium text-primary shrink-0">{t("Preview")}</span>
+                                      <PanelRightOpen className="size-2.5 text-text-muted/70 group-hover/chip:text-primary shrink-0" />
                                     </button>
-                                    {primaryWsArt.downloadUrl && (
-                                      <a href={primaryWsArt.downloadUrl} target="_blank" rel="noreferrer" className="size-7.5 rounded-lg text-text-muted hover:text-primary inline-flex items-center justify-center" title={t("Download")}><Download className="size-3.5" /></a>
-                                    )}
-                                  </div>
+                                  ))}
                                 </div>
                               )}
                             </div>
