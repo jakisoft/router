@@ -335,6 +335,20 @@ export function deleteWorkspaceFile(sessionId, relPath) {
   return { deleted: safeRel, type: isDir ? "folder" : "file" };
 }
 
+export function deleteSessionWorkspace(sessionId) {
+  const safeId = sanitizeSessionId(sessionId);
+  const root = path.resolve(WORKSPACE_ROOT);
+  const target = path.resolve(root, safeId);
+  if (!target.startsWith(`${root}${path.sep}`) || target === root) {
+    return { cleaned: false };
+  }
+  if (fs.existsSync(target)) {
+    fs.rmSync(target, { recursive: true, force: true });
+    return { cleaned: true, path: safeId };
+  }
+  return { cleaned: false };
+}
+
 export function buildWorkspaceZipBuffer(sessionId, filterPaths = null) {
   const files = listWorkspaceFiles(sessionId);
   const cleanFilters = Array.isArray(filterPaths) && filterPaths.length > 0

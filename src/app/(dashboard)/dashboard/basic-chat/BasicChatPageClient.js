@@ -450,7 +450,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const [runTurnCount, setRunTurnCount] = useState(0);
   const [runUsage, setRunUsage] = useState(null);
   const [connectionState, setConnectionState] = useState("idle");
-  const [queuedPrompt, setQueuedPrompt] = useState(null);
+  const [queuedPrompts, setQueuedPrompts] = useState([]);
   const [showScrollDown, setShowScrollDown] = useState(false);
 
   const [enabledTools, setEnabledTools] = useState(() =>
@@ -495,7 +495,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const reconnectAttemptRef = useRef(0);
   const activeRunTargetRef = useRef(null);
   const pendingVersionsMapRef = useRef(new Map());
-  const queuedPromptRef = useRef(null);
+  const queuedPromptsRef = useRef([]);
   const scrollContainerRef = useRef(null);
   const isNearBottomRef = useRef(true);
   const pendingDeltasRef = useRef([]);
@@ -513,6 +513,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const btwAbortRef = useRef(null);
   const [btwCard, setBtwCard] = useState(null);
   const [btwCopied, setBtwCopied] = useState(false);
+  const [dismissedModeHints, setDismissedModeHints] = useState({});
+  const [deleteConfirmSession, setDeleteConfirmSession] = useState(null);
+  const [deletingSession, setDeletingSession] = useState(false);
 
   useEffect(() => {
     sessionIdRef.current = sessionId;
@@ -523,8 +526,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   }, [messages]);
 
   useEffect(() => {
-    queuedPromptRef.current = queuedPrompt;
-  }, [queuedPrompt]);
+    queuedPromptsRef.current = queuedPrompts;
+  }, [queuedPrompts]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -688,11 +691,13 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         });
       }
 
-      if (queuedPromptRef.current && sendDirectRef.current) {
-        const nextJob = queuedPromptRef.current;
-        setQueuedPrompt(null);
+      if (queuedPromptsRef.current.length > 0 && sendDirectRef.current) {
+        const [nextJob, ...restJobs] = queuedPromptsRef.current;
+        queuedPromptsRef.current = restJobs;
+        setQueuedPrompts(restJobs);
         setTimeout(() => {
-          sendDirectRef.current?.(nextJob.text, nextJob.attachments || []);
+          if (nextJob.forceAgent) setMode("agent");
+          sendDirectRef.current?.(nextJob.text, nextJob.attachments || [], nextJob.forceAgent ? "agent" : null);
         }, 180);
       }
     };
@@ -761,6 +766,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           steps: snap.steps || [],
           artifacts: snap.artifacts || [],
           sources: snap.sources || [],
+          modeSwitchSuggestion: snap.modeSwitchSuggestion || null,
           usage: snap.usage || null,
           status: snap.status === "running" ? "streaming" : snap.status,
         };
@@ -912,7 +918,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       setRunUsage(null);
       setActiveArtifact(null);
       setCustomArtifacts([]);
-      setQueuedPrompt(null);
+      setQueuedPrompts([]);
       setLoadError("");
 
       if (!sid) {
@@ -1162,7 +1168,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     setActiveArtifact(null);
     setCustomArtifacts([]);
     setWorkspaceOpen(false);
-    setQueuedPrompt(null);
+    setQueuedPrompts([]);
     setDraft("");
     setAttachments([]);
     setEditingMsgId("");
@@ -1325,12 +1331,45 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     router.push(`/dashboard/chat/${sid}`);
   };
 
-  const handleDeleteSession = async (sid) => {
+  const handleConfirmDeleteSession = async () => {
+    const sid = deleteConfirmSession?.id;
+    if (!sid || deletingSession) return;
+    setDeletingSession(true);
     try {
       await fetch(`/api/dashboard/chat/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" });
       setSessionList((prev) => prev.filter((s) => s.id !== sid));
+      setDeleteConfirmSession(null);
       if (sid === sessionId) handleNewChat();
-    } catch {}
+    } catch {
+    } finally {
+      setDeletingSession(false);
+    }
+  };
+
+  const handleSwitchToAgentAndRun = async (msgId, suggestion) => {
+    setDismissedModeHints((prev) => ({ ...prev, [msgId]: true }));
+    setMode("agent");
+    if (sessionId) {
+      fetch(`/api/dashboard/chat/sessions/${encodeURIComponent(sessionId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "agent" }),
+      }).catch(() => {});
+    }
+    const idx = messagesRef.current.findIndex((m) => m.id === msgId);
+    let fallbackUserText = "";
+    if (idx > 0) {
+      for (let i = idx - 1; i >= 0; i--) {
+        if (messagesRef.current[i]?.role === "user") {
+          fallbackUserText = textValue(messagesRef.current[i].content);
+          break;
+        }
+      }
+    }
+    const nextPrompt = String(suggestion?.suggestedPrompt || fallbackUserText || "").trim();
+    if (nextPrompt && !isSending) {
+      await sendDirectMessage(nextPrompt, [], "agent");
+    }
   };
 
   const handleSaveRename = async (sid) => {
@@ -1601,7 +1640,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     }
   }, [activeModel, mode, enabledTools, chatWebSearch, sessionMeta.title, sampling, planMode, thinkingEffort, autoApproveAll, alwaysAllowedTools, refreshSessionsList, subscribeToRun]);
 
-  const sendDirectMessage = useCallback(async (rawText, rawAttachments) => {
+  const sendDirectMessage = useCallback(async (rawText, rawAttachments, explicitMode = null) => {
     if (!activeModel) return;
     const userText = String(rawText || "").trim();
     const listAtts = Array.isArray(rawAttachments) ? rawAttachments : [];
@@ -1614,7 +1653,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     }
 
     const slashSkillReq = /^\/([a-z0-9-_]+)/i.exec(userText);
-    let forceMode = mode;
+    let forceMode = explicitMode || mode;
     if (slashSkillReq && mode !== "agent") {
       const matchedSkill = skills.find((s) => s.slug.toLowerCase() === slashSkillReq[1].toLowerCase());
       const chatCompatible = !matchedSkill || !Array.isArray(matchedSkill.modes) || matchedSkill.modes.includes("chat");
@@ -1792,15 +1831,29 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     }
 
     const taskMatch = /^\/task\s+([\s\S]+)$/i.exec(userText);
+    const taskTitle = taskMatch ? taskMatch[1].trim() : "";
     const normalizedText = taskMatch
-      ? `Execute this as a tracked multi-step task: first break the work down with update_plan, mark each step in_progress/done as you go, verify every deliverable, and summarize what is complete.\n\nTask: ${taskMatch[1].trim()}`
+      ? `Execute this as a tracked multi-step task: first break the work down with update_plan, mark each step in_progress/done as you go, verify every deliverable, and summarize what is complete.\n\nTask: ${taskTitle}`
       : userText;
 
-    if (taskMatch && mode !== "agent") {
-      setMode("agent");
-    }
-
     if (isSending) {
+      if (taskMatch) {
+        setQueuedPrompts((prev) => [
+          ...prev,
+          {
+            id: createUuidV4(),
+            kind: "task",
+            label: taskTitle,
+            text: normalizedText,
+            attachments: [...attachments],
+            forceAgent: true,
+          },
+        ]);
+        setDraft("");
+        setAttachments([]);
+        setSlashMenuForceOpen(false);
+        return;
+      }
       if (activeRunId && attachments.length === 0) {
         const res = await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/steer`, {
           method: "POST",
@@ -1812,22 +1865,51 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           return;
         }
       }
-      setQueuedPrompt({ text: normalizedText, attachments: [...attachments] });
+      setQueuedPrompts((prev) => [
+        ...prev,
+        {
+          id: createUuidV4(),
+          kind: "message",
+          label: normalizedText,
+          text: normalizedText,
+          attachments: [...attachments],
+          forceAgent: false,
+        },
+      ]);
       setDraft("");
       setAttachments([]);
       return;
     }
 
+    if (taskMatch && mode !== "agent") {
+      setMode("agent");
+    }
+
     const currentAttachments = [...attachments];
     setDraft("");
     setAttachments([]);
-    await sendDirectMessage(normalizedText, currentAttachments);
+    await sendDirectMessage(normalizedText, currentAttachments, taskMatch ? "agent" : null);
   };
 
   const handleQueueCurrentDraft = () => {
     const userText = draft.trim();
     if (!userText && attachments.length === 0) return;
-    setQueuedPrompt({ text: userText, attachments: [...attachments] });
+    const taskMatch = /^\/task\s+([\s\S]+)$/i.exec(userText);
+    const taskTitle = taskMatch ? taskMatch[1].trim() : userText;
+    const normalizedText = taskMatch
+      ? `Execute this as a tracked multi-step task: first break the work down with update_plan, mark each step in_progress/done as you go, verify every deliverable, and summarize what is complete.\n\nTask: ${taskTitle}`
+      : userText;
+    setQueuedPrompts((prev) => [
+      ...prev,
+      {
+        id: createUuidV4(),
+        kind: taskMatch ? "task" : "message",
+        label: taskTitle,
+        text: normalizedText,
+        attachments: [...attachments],
+        forceAgent: Boolean(taskMatch),
+      },
+    ]);
     setDraft("");
     setAttachments([]);
   };
@@ -2016,7 +2098,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
   const handleStop = async () => {
     if (!activeRunId) return;
-    setQueuedPrompt(null);
+    setQueuedPrompts([]);
     await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/stop`, { method: "POST" }).catch(() => {});
   };
 
@@ -2247,7 +2329,10 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                   {sessionId && (
                     <button
                       type="button"
-                      onClick={() => { setMoreMenuOpen(false); handleDeleteSession(sessionId); }}
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setDeleteConfirmSession({ id: sessionId, title: sessionMeta.title || "this session" });
+                      }}
                       className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                     >
                       <Trash2 className="size-4" />
@@ -2586,92 +2671,130 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                           </div>
                         )}
 
-                        {artifacts.length > 0 && (
-                          <div className="mt-3.5 flex flex-wrap gap-2.5">
-                            {artifacts.map((art) => {
-                              if (art.livePreview) {
-                                return (
-                                  <div key={art.path} className="w-full sm:w-auto sm:min-w-[290px] sm:max-w-[360px] flex items-center gap-3 rounded-2xl bg-black/[0.035] dark:bg-white/[0.05] border border-border/55 hover:border-primary/45 px-3.5 py-3 transition-all">
-                                    <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer">
-                                      <div className="size-10 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
-                                        <MonitorPlay className="size-4.5" />
+                        {artifacts.length > 0 && (() => {
+                          const livePaths = new Set(workspaceFiles.map((f) => f.path));
+                          const visibleArtifacts = artifacts.filter((a) => !a.path || livePaths.has(a.path));
+                          if (visibleArtifacts.length === 0) return null;
+                          const mediaArts = visibleArtifacts.filter((a) => ["image", "video", "audio"].includes(a.kind));
+                          const workspaceArts = visibleArtifacts.filter((a) => !["image", "video", "audio"].includes(a.kind));
+                          const primaryWsArt = workspaceArts.find((a) => a.livePreview) || workspaceArts[workspaceArts.length - 1] || null;
+                          return (
+                            <div className="mt-3.5 space-y-2.5">
+                              {mediaArts.length > 0 && (
+                                <div className="flex flex-wrap gap-2.5">
+                                  {mediaArts.map((art) => {
+                                    if (art.kind === "video") {
+                                      return (
+                                        <div key={art.path} className="w-full max-w-lg rounded-2xl overflow-hidden border border-border/50 bg-black/90 shadow-sm">
+                                          <video src={art.url} controls playsInline className="w-full max-h-80 bg-black" />
+                                          <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-zinc-900 text-zinc-300">
+                                            <span className="text-[11px] font-mono truncate">{art.name}</span>
+                                            <div className="flex items-center gap-1 shrink-0">
+                                              <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="p-1 text-zinc-400 hover:text-white cursor-pointer" title="Open in Workspace"><PanelRightOpen className="size-3.5" /></button>
+                                              <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 text-zinc-400 hover:text-white"><Download className="size-3.5" /></a>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+                                    if (art.kind === "audio") {
+                                      return (
+                                        <div key={art.path} className="w-full max-w-md rounded-2xl glass-subcard p-3 space-y-2">
+                                          <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2 min-w-0"><Music className="size-4 text-primary shrink-0" /><span className="text-xs font-semibold text-text-main truncate">{art.name}</span></div>
+                                            <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary"><Download className="size-3.5" /></a>
+                                          </div>
+                                          <audio src={art.url} controls className="w-full h-9" />
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <div key={art.path} className="overflow-hidden rounded-2xl border border-border/50 bg-white/85 dark:bg-zinc-900/80 max-w-sm shadow-sm">
+                                        <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="block w-full cursor-pointer">
+                                          <img src={art.url} alt={art.name} className="max-h-64 w-auto object-contain mx-auto p-1" loading="lazy" />
+                                        </button>
+                                        <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-border/40 bg-black/[0.03] dark:bg-white/[0.03]">
+                                          <span className="text-[11px] font-mono text-text-muted truncate">{art.name}</span>
+                                          <div className="flex items-center gap-1 shrink-0">
+                                            <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="p-1 rounded-lg text-text-muted hover:text-text-main cursor-pointer"><PanelRightOpen className="size-3.5" /></button>
+                                            <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary"><Download className="size-3.5" /></a>
+                                          </div>
+                                        </div>
                                       </div>
-                                      <div className="min-w-0 flex-1">
-                                        <p className="text-xs font-semibold text-text-main truncate">{art.title || art.name}</p>
-                                        <p className="text-[11px] text-text-muted mt-0.5 truncate">Interactive preview · Click to open</p>
-                                      </div>
-                                    </button>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="inline-flex items-center gap-1 h-7.5 px-2.5 rounded-lg bg-primary/14 text-primary hover:bg-primary/22 text-[11px] font-semibold cursor-pointer">
-                                        <span>Open</span>
-                                      </button>
-                                      <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="size-7.5 rounded-lg text-text-muted hover:text-primary inline-flex items-center justify-center" title="Download"><Download className="size-3.5" /></a>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              {primaryWsArt && (
+                                <div className="w-full sm:w-auto sm:min-w-[300px] sm:max-w-[400px] inline-flex items-center gap-3 rounded-2xl glass-subcard hover:border-primary/45 px-3.5 py-2.5 transition-all">
+                                  <button type="button" onClick={() => openInWorkspaceArtifact(primaryWsArt)} className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer">
+                                    <div className="size-9 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+                                      {primaryWsArt.livePreview ? <MonitorPlay className="size-4.5" /> : <FolderOpen className="size-4.5" />}
                                     </div>
-                                  </div>
-                                );
-                              }
-                              if (art.kind === "video") {
-                                return (
-                                  <div key={art.path} className="w-full max-w-lg rounded-2xl overflow-hidden border border-border/50 bg-black/90 shadow-sm">
-                                    <video src={art.url} controls playsInline className="w-full max-h-80 bg-black" />
-                                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-zinc-900 text-zinc-300">
-                                      <span className="text-[11px] font-mono truncate">{art.name}</span>
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="p-1 text-zinc-400 hover:text-white cursor-pointer" title="Open in Workspace"><PanelRightOpen className="size-3.5" /></button>
-                                        <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 text-zinc-400 hover:text-white"><Download className="size-3.5" /></a>
-                                      </div>
-                                    </div>
-                                  </div>
-                                );
-                              }
-                              if (art.kind === "audio") {
-                                return (
-                                  <div key={art.path} className="w-full max-w-md rounded-2xl bg-black/[0.035] dark:bg-white/[0.05] border border-border/50 p-3 space-y-2">
-                                    <div className="flex items-center justify-between gap-2">
-                                      <div className="flex items-center gap-2 min-w-0"><Music className="size-4 text-primary shrink-0" /><span className="text-xs font-semibold text-text-main truncate">{art.name}</span></div>
-                                      <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary"><Download className="size-3.5" /></a>
-                                    </div>
-                                    <audio src={art.url} controls className="w-full h-9" />
-                                  </div>
-                                );
-                              }
-                              if (art.kind === "image") {
-                                return (
-                                  <div key={art.path} className="overflow-hidden rounded-2xl border border-border/50 bg-white/85 dark:bg-zinc-900/80 max-w-sm shadow-sm">
-                                    <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="block w-full cursor-pointer">
-                                      <img src={art.url} alt={art.name} className="max-h-64 w-auto object-contain mx-auto p-1" loading="lazy" />
-                                    </button>
-                                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-border/40 bg-black/[0.03] dark:bg-white/[0.03]">
-                                      <span className="text-[11px] font-mono text-text-muted truncate">{art.name}</span>
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="p-1 rounded-lg text-text-muted hover:text-text-main cursor-pointer"><PanelRightOpen className="size-3.5" /></button>
-                                        <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary"><Download className="size-3.5" /></a>
-                                      </div>
-                                    </div>
-                                  </div>
-                                );
-                              }
-                              const ArtIcon = getDocumentIcon(art.ext);
-                              return (
-                                <div key={art.path} className="flex items-center gap-2.5 rounded-2xl bg-black/[0.035] dark:bg-white/[0.045] border border-border/50 hover:border-primary/40 backdrop-blur-md pl-3 pr-2 py-2 max-w-[300px] transition-colors">
-                                  <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer">
-                                    <div className="size-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0"><ArtIcon className="size-4.5" /></div>
                                     <div className="min-w-0 flex-1">
-                                      <p className="text-xs font-semibold text-text-main truncate">{art.title || art.name}</p>
-                                      <p className="text-[10px] font-mono text-text-muted uppercase">{(art.ext || "DOC")} · {formatFileSize(art.size)}</p>
+                                      <p className="text-xs font-semibold text-text-main truncate">{primaryWsArt.title || primaryWsArt.name}</p>
+                                      <p className="text-[11px] text-text-muted truncate">
+                                        {primaryWsArt.livePreview ? "Interactive preview" : (primaryWsArt.ext || "file").toUpperCase()}
+                                        {workspaceArts.length > 1 ? ` · +${workspaceArts.length - 1} more in Workspace` : " · Open in Workspace"}
+                                      </p>
                                     </div>
                                   </button>
-                                  <div className="flex items-center gap-0.5 shrink-0">
-                                    <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="size-7 rounded-lg text-text-muted hover:text-primary flex items-center justify-center cursor-pointer" title="Open in Workspace"><PanelRightOpen className="size-3.5" /></button>
-                                    <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="size-7 rounded-lg text-text-muted hover:text-primary flex items-center justify-center" title="Download"><Download className="size-3.5" /></a>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button type="button" onClick={() => openInWorkspaceArtifact(primaryWsArt)} className="inline-flex items-center gap-1 h-7.5 px-2.5 rounded-lg bg-primary/14 text-primary hover:bg-primary/22 text-[11px] font-semibold cursor-pointer">
+                                      <span>Open</span>
+                                    </button>
+                                    {primaryWsArt.downloadUrl && (
+                                      <a href={primaryWsArt.downloadUrl} target="_blank" rel="noreferrer" className="size-7.5 rounded-lg text-text-muted hover:text-primary inline-flex items-center justify-center" title="Download"><Download className="size-3.5" /></a>
+                                    )}
                                   </div>
                                 </div>
-                              );
-                            })}
-                          </div>
-                        )}
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {!isStreaming && sources.length > 0 && <CitationsCluster sources={sources} />}
+
+                        {!isStreaming && mode === "chat" && message.modeSwitchSuggestion && !dismissedModeHints[message.id] && (
+                          <div className="mt-3.5 rounded-2xl glass-menu border border-primary/35 p-4 space-y-3 max-w-xl scale-in">
+                            <div className="flex items-start gap-3">
+                              <div className="size-9 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+                                <Bot className="size-4.5" />
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-1.5">
+                                <p className="text-xs font-semibold text-text-main">Butuh Mode Agent untuk melanjutkan</p>
+                                <p className="text-xs text-text-muted leading-relaxed">{message.modeSwitchSuggestion.reason}</p>
+                                {Array.isArray(message.modeSwitchSuggestion.capabilities) && message.modeSwitchSuggestion.capabilities.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                    {message.modeSwitchSuggestion.capabilities.map((cap, cIdx) => (
+                                      <span key={cIdx} className="px-2 py-0.5 rounded-lg glass-pill text-[10.5px] font-medium text-primary">
+                                        {cap}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setDismissedModeHints((prev) => ({ ...prev, [message.id]: true }))}
+                                className="h-8.5 px-3 rounded-xl glass-pill text-xs font-medium text-text-muted hover:text-text-main cursor-pointer"
+                              >
+                                Tetap di Chat
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSwitchToAgentAndRun(message.id, message.modeSwitchSuggestion)}
+                                className="inline-flex items-center gap-1.5 h-8.5 px-3.5 rounded-xl bg-primary text-white hover:brightness-105 text-xs font-semibold cursor-pointer"
+                              >
+                                <Bot className="size-3.5" />
+                                <span>Pindah ke Agent &amp; Jalankan</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         {!isStreaming && (
                           <div className={`mt-2.5 flex items-center gap-1 flex-wrap transition-opacity ${isLastAssistant ? "opacity-85 hover:opacity-100" : "opacity-65 sm:opacity-0 sm:group-hover:opacity-100"}`}>
@@ -2805,18 +2928,27 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
             </div>
           )}
 
-          {queuedPrompt && (
-            <div className="mx-auto mb-2 w-full max-w-3xl">
-              <div className="rounded-2xl bg-primary/10 border border-primary/30 px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Clock className="size-3.5 text-primary shrink-0" />
-                  <span className="font-semibold text-primary shrink-0">Queued next:</span>
-                  <span className="text-text-main truncate">{queuedPrompt.text || `${queuedPrompt.attachments?.length} attachment(s)`}</span>
+          {queuedPrompts.length > 0 && (
+            <div className="mx-auto mb-2 w-full max-w-3xl space-y-1.5">
+              {queuedPrompts.map((item, idx) => (
+                <div key={item.id || idx} className="rounded-2xl bg-primary/10 border border-primary/30 px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {item.kind === "task" ? <ListChecks className="size-3.5 text-primary shrink-0" /> : <Clock className="size-3.5 text-primary shrink-0" />}
+                    <span className="font-semibold text-primary shrink-0">
+                      {item.kind === "task" ? `Queued /task #${idx + 1}:` : `Queued #${idx + 1}:`}
+                    </span>
+                    <span className="text-text-main truncate">{item.label || item.text || `${item.attachments?.length} attachment(s)`}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQueuedPrompts((prev) => prev.filter((q) => q.id !== item.id))}
+                    className="p-1 rounded-lg text-text-muted hover:text-rose-500 cursor-pointer shrink-0"
+                    title="Remove from queue"
+                  >
+                    <X className="size-3.5" />
+                  </button>
                 </div>
-                <button type="button" onClick={() => setQueuedPrompt(null)} className="p-1 rounded-lg text-text-muted hover:text-rose-500 cursor-pointer shrink-0" title="Cancel queued message">
-                  <X className="size-3.5" />
-                </button>
-              </div>
+              ))}
             </div>
           )}
 
@@ -3100,6 +3232,16 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                         >
                           <MessageCircleQuestion className="size-3.5" />
                           <span>Ask /btw</span>
+                        </button>
+                      ) : /^\/task\s+/i.test(draft.trim()) ? (
+                        <button
+                          type="button"
+                          onClick={sendMessage}
+                          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-primary text-white hover:brightness-105 text-xs font-semibold cursor-pointer"
+                          title="Queue task to run right after current run finishes without interrupting"
+                        >
+                          <ListChecks className="size-3.5" />
+                          <span>Queue /task</span>
                         </button>
                       ) : (
                         <>
@@ -3448,13 +3590,54 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                         </button>
                         <div className="flex items-center gap-1 shrink-0">
                           <button type="button" onClick={() => { setRenamingSessionId(session.id); setRenameText(session.title); }} className="size-7 rounded-lg glass-pill text-text-muted hover:text-text-main flex items-center justify-center cursor-pointer" title="Rename"><Pencil className="size-3" /></button>
-                          <button type="button" onClick={() => handleDeleteSession(session.id)} className="size-7 rounded-lg bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 flex items-center justify-center cursor-pointer" title="Delete"><Trash2 className="size-3" /></button>
+                          <button type="button" onClick={() => setDeleteConfirmSession({ id: session.id, title: session.title || "this session" })} className="size-7 rounded-lg bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 flex items-center justify-center cursor-pointer" title="Delete"><Trash2 className="size-3" /></button>
                         </div>
                       </div>
                     )}
                   </div>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteConfirmSession && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm fade-in"
+          onClick={() => !deletingSession && setDeleteConfirmSession(null)}
+        >
+          <div className="w-full max-w-sm rounded-3xl glass-menu p-5 space-y-4 scale-in" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start gap-3">
+              <div className="size-10 rounded-2xl bg-rose-500/14 text-rose-500 flex items-center justify-center shrink-0">
+                <Trash2 className="size-5" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-sm font-semibold text-text-main">Hapus Sesi Ini?</p>
+                <p className="text-xs font-medium text-text-main truncate">{deleteConfirmSession.title}</p>
+                <p className="text-xs text-text-muted leading-relaxed pt-0.5">
+                  Semua server/port aktif, background process, dan file workspace di sesi ini akan otomatis dihentikan dan dibersihkan agar VPS tetap lega.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingSession}
+                onClick={() => setDeleteConfirmSession(null)}
+                className="h-9 px-3.5 rounded-xl glass-pill text-xs font-semibold text-text-muted hover:text-text-main cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingSession}
+                onClick={handleConfirmDeleteSession}
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-rose-500 text-white hover:bg-rose-600 text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {deletingSession ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                <span>{deletingSession ? "Membersihkan..." : "Hapus & Bersihkan"}</span>
+              </button>
             </div>
           </div>
         </div>

@@ -190,9 +190,33 @@ export const AGENT_TOOLS_CATALOG = [
     },
   },
   {
+    id: "suggest_agent_mode",
+    label: "Suggest Agent Mode",
+    desc: "Offer 1-click switch to Agent when Chat tools aren't enough",
+    icon: Bot,
+    chatSafe: true,
+    category: "interaction",
+    definition: {
+      type: "function",
+      function: {
+        name: "suggest_agent_mode",
+        description: "In Chat mode, when the user asks for something requiring Agent-only tools (VPS terminal, running a live frontend/backend dev server, installing packages, running code/tests, git, PM2/VPS services, or router status), call this to present a 1-click button asking the user to switch to Agent mode.",
+        parameters: {
+          type: "object",
+          properties: {
+            reason: { type: "string", description: "Short clear reason why Agent mode is needed (match user language)" },
+            capabilities: { type: "array", items: { type: "string" }, description: "2-4 short capability labels needed (e.g. 'VPS Terminal', 'Dev Server', 'Run Tests')" },
+            suggestedPrompt: { type: "string", description: "Optional exact prompt to run immediately once the user clicks Switch to Agent" },
+          },
+          required: ["reason"],
+        },
+      },
+    },
+  },
+  {
     id: "preview_web",
     label: "Live Web Preview",
-    desc: "Render interactive HTML artifact",
+    desc: "Render HTML artifact or live localhost server",
     icon: MonitorPlay,
     chatSafe: true,
     category: "artifacts",
@@ -200,15 +224,16 @@ export const AGENT_TOOLS_CATALOG = [
       type: "function",
       function: {
         name: "preview_web",
-        description: "Create or open an HTML/CSS/JS file in workspace and deliver an interactive live sandboxed web artifact right inside chat & Workspace.",
+        description: "Preview either a workspace HTML/CSS/JS file (pass path & optional html) OR a live running frontend/backend dev server on the VPS (pass port & optional urlPath).",
         parameters: {
           type: "object",
           properties: {
-            path: { type: "string" },
-            html: { type: "string" },
+            path: { type: "string", description: "Workspace HTML file path (for static/multi-file web preview)" },
+            html: { type: "string", description: "Optional HTML content to write to path" },
+            port: { type: "integer", description: "Localhost port (1024-65535) of a running dev server to preview live" },
+            urlPath: { type: "string", description: "Optional route path on live server, e.g. / or /dashboard" },
             title: { type: "string" },
           },
-          required: ["path"],
         },
       },
     },
@@ -914,7 +939,8 @@ export function formatNaturalToolStep(step) {
   if (name === "list_files") return running ? "Listing workspace files" : (args.pattern ? `Listed files matching "${args.pattern}"` : "Listed workspace files");
   if (name === "grep_search") return running ? `Searching files for "${String(args.query || "").slice(0, 36)}"` : `Searched files for "${String(args.query || "").slice(0, 36)}"`;
   if (name === "send_file") return running ? `Sending ${args.path || "file"}` : `Sent ${args.path || "file"}`;
-  if (name === "preview_web") return running ? `Rendering ${args.title || args.path || "preview"}` : `Rendered ${args.title || args.path || "preview"}`;
+  if (name === "preview_web") return args.port ? (running ? `Connecting live preview on :${args.port}` : `Opened live preview on localhost:${args.port}`) : (running ? `Rendering ${args.title || args.path || "preview"}` : `Rendered ${args.title || args.path || "preview"}`);
+  if (name === "suggest_agent_mode") return running ? "Checking Agent capabilities" : "Suggested switching to Agent mode";
   if (name === "generate_svg") return running ? `Creating ${args.filename || "diagram.svg"}` : `Created ${args.filename || "diagram.svg"}`;
   if (name === "generate_image") return running ? "Generating image" : `Generated ${args.filename || "image"}`;
   if (name === "archive_files") return running ? "Creating ZIP archive" : `Created ${args.filename || "archive.zip"}`;

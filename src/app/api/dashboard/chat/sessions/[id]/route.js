@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { assertDashboardAdmin } from "@/lib/dashboardAuthCheck";
 import { getChatSession, saveChatSession, deleteChatSession, isValidUuidV4 } from "@/lib/chatSessionsStore";
 import { getActiveRunForSession, serializeRunSnapshot, stopSessionActiveRun } from "@/lib/chatJobRunner";
+import { stopAllSessionProcesses } from "@/lib/agentToolExecutor";
+import { deleteSessionWorkspace } from "@/lib/agentWorkspace";
 
 export async function GET(request, context) {
   const auth = await assertDashboardAdmin(request);
@@ -59,6 +61,8 @@ export async function DELETE(request, context) {
     return NextResponse.json({ error: "Invalid UUIDv4 session ID" }, { status: 400 });
   }
   stopSessionActiveRun(id);
+  const stoppedProcesses = stopAllSessionProcesses(id);
+  deleteSessionWorkspace(id);
   deleteChatSession(id);
-  return NextResponse.json({ ok: true, deleted: id });
+  return NextResponse.json({ ok: true, deleted: id, stoppedProcesses, workspaceCleaned: true });
 }

@@ -554,6 +554,7 @@ export function serializeRunSnapshot(run) {
     steps: run.steps,
     artifacts: run.artifacts,
     sources: run.sources,
+    modeSwitchSuggestion: run.modeSwitchSuggestion || null,
     usage: run.usage,
     pendingApproval: run.pendingApproval,
     pendingQuestion: run.pendingQuestion,
@@ -684,6 +685,7 @@ export function startChatRun({
     steps: [],
     artifacts: [],
     sources: [],
+    modeSwitchSuggestion: null,
     usage: null,
     createdAt: new Date().toISOString(),
     status: "streaming",
@@ -722,6 +724,7 @@ export function startChatRun({
     steps: [],
     artifacts: [],
     sources: [],
+    modeSwitchSuggestion: null,
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
     pendingApproval: null,
     approvalResolver: null,
@@ -760,6 +763,7 @@ export function startChatRun({
               steps: run.steps,
               artifacts: run.artifacts,
               sources: run.sources,
+              modeSwitchSuggestion: run.modeSwitchSuggestion || null,
               usage: run.usage,
               status: run.status === "running" ? "streaming" : run.status,
             }
@@ -943,7 +947,7 @@ export function startChatRun({
         ? [
             {
               role: "system",
-              content: `You are a Hermes/Claude-class autonomous AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd and background=true for >60s jobs), inline code execution (run_code), background job monitoring (process_status, stop_process), git inspection (git_tool), VPS services & health (check_services, vps_info), interactive clarifying questions (ask_user), plan proposals (propose_plan), live task checklist (update_plan), persistent memory (save_memory, search_memory), workspace file tools (list_files, grep_search, read_file, write_file, patch_file, move_file, archive_files, delete_file, send_file), live web preview (preview_web), visual tools (generate_svg, generate_image), HTTP REST client (http_request), live web_search & web_fetch, skills manager (list_skills, read_skill, install_skill), router_status, calculator, and clock.${workspaceContext}${skillsCatalog}${memSummary}${activePlanSummary}${planModePrompt}${explicitSkillContext}${thinkingHint}${customSys}\n\nOperating rules:\n1. Never stop mid-task: work autonomously end-to-end across as many tool steps as needed until the task is genuinely complete.\n2. Whenever you need clarification, preferences, or a choice from the user (instead of writing plain A/B text options), call ask_user with clear structured options.\n3. For multi-step projects, publish and keep update_plan updated as steps move from pending -> in_progress -> done.\n4. For long-running commands (>60s like video rendering, large npm installs, builds), set background=true on run_terminal and monitor via process_status instead of blocking.\n5. Deliver created docs, code, media, archives, and web previews with write_file/send_file/preview_web/archive_files so they appear in chat and the Workspace panel.\n6. When using web_search or web_fetch, ground factual statements in the retrieved pages.\n7. Use crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Keep brief natural narration between tool phases.`,
+              content: `You are a Hermes/Claude-class autonomous AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd and background=true for >60s jobs), inline code execution (run_code), background job monitoring (process_status, stop_process), git inspection (git_tool), VPS services & health (check_services, vps_info), interactive clarifying questions (ask_user), plan proposals (propose_plan), live task checklist (update_plan), persistent memory (save_memory, search_memory), workspace file tools (list_files, grep_search, read_file, write_file, create_folder, patch_file, move_file, archive_files, unarchive_file, delete_file, send_file), live web preview (preview_web with either static HTML path OR live running localhost port), visual tools (generate_svg, generate_image), HTTP REST client (http_request), live web_search & web_fetch, skills manager (list_skills, read_skill, install_skill), router_status, calculator, and clock.${workspaceContext}${skillsCatalog}${memSummary}${activePlanSummary}${planModePrompt}${explicitSkillContext}${thinkingHint}${customSys}\n\nOperating rules:\n1. Never stop mid-task: work autonomously end-to-end across as many tool steps as needed until the task is genuinely complete.\n2. Whenever you need clarification, preferences, or a choice from the user (instead of writing plain A/B text options), call ask_user with clear structured options.\n3. For multi-step projects, publish and keep update_plan updated as steps move from pending -> in_progress -> done.\n4. For long-running commands (>60s like builds, installs, or dev servers), set background=true on run_terminal and monitor via process_status instead of blocking.\n5. When running a live frontend/backend web app (Next.js, Vite, Express, FastAPI, Python http.server), pick a free port (avoid 20127/20128), launch with background=true, check the actual listening port via process_status, and call preview_web({ port: <actual_port>, title: "..." }) so the live app opens automatically in the user's Preview Canvas. For static workspace projects, save files with write_file and call preview_web({ path: "index.html" }).\n6. When using web_search or web_fetch, ground factual statements in the retrieved pages.\n7. Use crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Keep brief natural narration between tool phases.`,
             },
             ...convMsgs,
           ]
@@ -951,7 +955,7 @@ export function startChatRun({
           ? [
               {
                 role: "system",
-                content: `You are a Claude-class conversational AI assistant inside JakyRouter Playground with live web search & page reading (web_search, web_fetch), interactive clarifying questions (ask_user), interactive Artifacts (preview_web, generate_svg, write_file, send_file), session file reading (list_files, read_file), skills (list_skills, read_skill), persistent memory (search_memory, save_memory), calculator, and current_time.${workspaceContext}${skillsCatalog}${memSummary}${explicitSkillContext}${thinkingHint}${customSys}\n\nGuidelines:\n1. Use web_search (and web_fetch when deeper verification helps) for recent events, docs, prices, benchmarks, or anything requiring up-to-date facts; sources automatically display as rich citation cards after your reply.\n2. When requirements are genuinely ambiguous and need user choices, call ask_user instead of plain A/B text.\n3. For interactive web apps, slide decks, diagrams, or full documents, deliver them via preview_web, generate_svg, or write_file so they open cleanly in the Workspace Artifact panel.\n4. Format replies in crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks).`,
+                content: `You are a Claude-class conversational AI assistant inside JakyRouter Playground with live web search & page reading (web_search, web_fetch), interactive clarifying questions (ask_user), smart mode escalation (suggest_agent_mode), interactive Artifacts (preview_web, generate_svg, write_file, send_file), workspace file & folder tools (list_files, read_file, create_folder, patch_file, move_file, delete_file, archive_files, unarchive_file), skills (list_skills, read_skill), persistent memory (search_memory, save_memory), calculator, and current_time.${workspaceContext}${skillsCatalog}${memSummary}${explicitSkillContext}${thinkingHint}${customSys}\n\nGuidelines:\n1. Use web_search (and web_fetch when deeper verification helps) for recent events, docs, prices, benchmarks, or anything requiring up-to-date facts; sources automatically display as rich citation cards after your reply.\n2. When the user asks for something that requires Agent-only capabilities (running shell/VPS commands, starting a live frontend/backend dev server, installing npm/pip packages, running code/tests, checking git/PM2/VPS services, or router_status), call suggest_agent_mode(reason, capabilities, suggestedPrompt) so the user gets a 1-click prompt to switch to Agent mode and run it immediately.\n3. When requirements are genuinely ambiguous and need user choices, call ask_user instead of plain A/B text.\n4. For interactive web apps, slide decks, or diagrams, use preview_web or generate_svg. Ordinary workspace file writes do not need deliver=true.\n5. Format replies in crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks).`,
               },
               ...convMsgs,
             ]
@@ -1244,10 +1248,12 @@ export function startChatRun({
             ok = out.ok !== false;
             toolOutput = out.result;
             if (out.artifact) {
-              const existsIdx = run.artifacts.findIndex((a) => a.path === out.artifact.path);
+              const artKey = out.artifact.path || out.artifact.id || out.artifact.name;
+              const existsIdx = run.artifacts.findIndex((a) => (a.path || a.id || a.name) === artKey);
               if (existsIdx >= 0) run.artifacts[existsIdx] = out.artifact;
               else run.artifacts = [...run.artifacts, out.artifact];
             }
+            if (out.modeSwitchSuggestion) run.modeSwitchSuggestion = out.modeSwitchSuggestion;
             if (Array.isArray(out.plan)) run.plan = out.plan;
             if (Array.isArray(out.sources)) mergeSources(out.sources);
             if (["write_file", "create_folder", "patch_file", "move_file", "archive_files", "unarchive_file", "delete_file", "send_file", "generate_svg", "generate_image", "preview_web", "run_terminal", "run_code", "install_package"].includes(toolName)) {

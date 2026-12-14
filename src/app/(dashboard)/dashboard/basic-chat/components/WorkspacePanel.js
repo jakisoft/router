@@ -55,6 +55,7 @@ import {
   Globe,
   FolderPlus,
   FolderInput,
+  FolderUp,
   CheckSquare,
 } from "lucide-react";
 import { useTheme } from "@/shared/hooks/useTheme";
@@ -234,6 +235,8 @@ export default function WorkspacePanel({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const uploadInputRef = useRef(null);
+  const uploadFolderInputRef = useRef(null);
+  const prevOpenTabRef = useRef({ isOpen: false, activeTab: "" });
   const studioMenuRef = useRef(null);
 
   const [termCmd, setTermCmd] = useState("");
@@ -399,7 +402,16 @@ export default function WorkspacePanel({
   }, [selectedItem, artifact, files, allArtifacts, isLiveOrInline]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      prevOpenTabRef.current = { isOpen: false, activeTab };
+      return;
+    }
+    const prev = prevOpenTabRef.current;
+    const openedNow = !prev.isOpen && isOpen;
+    const tabChanged = prev.activeTab !== activeTab;
+    prevOpenTabRef.current = { isOpen, activeTab };
+    if (!openedNow && !tabChanged) return;
+
     if (activeTab === "terminal") setCanvasMode("console");
     else if (activeTab === "tasks") setCanvasMode("tasks");
     else if (activeTab === "skills") setCanvasMode("skills");
@@ -411,7 +423,14 @@ export default function WorkspacePanel({
   }, [isOpen, activeTab, artifact, previewCandidate, isLiveOrInline]);
 
   useEffect(() => {
-    if (!artifact || !isLiveOrInline(artifact)) return;
+    if (!artifact) return;
+    if (artifact.livePort) {
+      setLiveServer({ port: artifact.livePort, path: artifact.urlPath || "/" });
+      setCanvasMode("preview");
+      setPreviewNonce((n) => n + 1);
+      return;
+    }
+    if (!isLiveOrInline(artifact)) return;
     setSelectedItem(artifact);
     loadItemContent(artifact, false);
   }, [artifact, isLiveOrInline, loadItemContent]);
@@ -450,8 +469,12 @@ export default function WorkspacePanel({
         if (Array.isArray(data.detectedPorts)) {
           setDetectedPorts(data.detectedPorts);
           setLiveServer((cur) => {
-            if (cur) return cur;
-            return data.detectedPorts.length > 0 ? { port: data.detectedPorts[0].port, path: "/" } : null;
+            if (data.detectedPorts.length === 0) return cur;
+            const preferred = data.detectedPorts.find((p) => p.liveSocket) || data.detectedPorts[0];
+            if (!cur) return { port: preferred.port, path: "/" };
+            const curStillAlive = data.detectedPorts.some((p) => p.port === cur.port);
+            if (!curStillAlive && preferred) return { port: preferred.port, path: "/" };
+            return cur;
           });
         }
       }
@@ -641,29 +664,76 @@ export default function WorkspacePanel({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const uploadFilesList = async (fileList) => {
-    const list = Array.from(fileList || []);
+  const uploadFilesList = async (fileList, isFolderBatch = false) => {
+    const rawItems = Array.from(fileList || []).map((item) => {
+      if (item && item.file) return { file: item.file, relPath: item.relPath || item.file.name };
+      const rel = item?.webkitRelativePath || item?.name || "";
+      return { file: item, relPath: rel };
+    });
+    const skippedPattern = /(^|\/)(node_modules|\.git|\.DS_Store|__MACOSX)(\/|$)/i;
+    const list = rawItems.filter((x) => x.file && x.relPath && !skippedPattern.test(x.relPath));
     if (!list.length) return;
     setBusy(true);
     setError("");
     try {
       let lastFile = null;
-      for (const file of list) {
+      let uploaded = 0;
+      for (const item of list) {
+        uploaded += 1;
+        if (list.length > 1) setNotice(`Uploading ${uploaded}/${list.length}...`);
         const fd = new FormData();
         fd.append("sessionId", sessionId || "default");
-        fd.append("file", file);
+        fd.append("file", item.file);
+        if (item.relPath) fd.append("path", item.relPath);
         const res = await fetch("/api/dashboard/chat/workspace", { method: "POST", body: fd });
         const d = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(d.error || `Failed to upload ${file.name}`);
+        if (!res.ok) throw new Error(d.error || `Failed to upload ${item.relPath}`);
         if (d.file) lastFile = d.file;
       }
       onRefreshFiles?.();
-      if (lastFile) openFile(lastFile, isPreviewableItem(lastFile) ? "preview" : "code");
+      showTreeNotice(isFolderBatch || list.length > 1 ? `Uploaded ${uploaded} files` : `Uploaded ${lastFile?.name || "file"}`);
+      if (lastFile && list.length === 1) openFile(lastFile, "code");
     } catch (err) {
       setError(err?.message || "Upload failed");
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleDropOnTree = async (e) => {
+    e.preventDefault();
+    setDraggingFiles(false);
+    const items = Array.from(e.dataTransfer?.items || []);
+    const hasEntries = items.some((it) => typeof it.webkitGetAsEntry === "function");
+    if (!hasEntries) {
+      if (e.dataTransfer?.files?.length) uploadFilesList(e.dataTransfer.files, false);
+      return;
+    }
+    const collected = [];
+    const walkEntry = async (entry, prefix = "") => {
+      if (!entry) return;
+      if (entry.isFile) {
+        const f = await new Promise((resolve) => entry.file(resolve, () => resolve(null)));
+        if (f) collected.push({ file: f, relPath: prefix ? `${prefix}/${entry.name}` : entry.name });
+      } else if (entry.isDirectory) {
+        if (["node_modules", ".git", "__MACOSX"].includes(entry.name)) return;
+        const reader = entry.createReader();
+        const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+        const readAll = async () => {
+          const batch = await new Promise((resolve) => reader.readEntries(resolve, () => resolve([])));
+          if (!batch || batch.length === 0) return;
+          for (const child of batch) await walkEntry(child, nextPrefix);
+          await readAll();
+        };
+        await readAll();
+      }
+    };
+    for (const it of items) {
+      const entry = it.webkitGetAsEntry?.();
+      if (entry) await walkEntry(entry, "");
+    }
+    if (collected.length > 0) uploadFilesList(collected, true);
+    else if (e.dataTransfer?.files?.length) uploadFilesList(e.dataTransfer.files, false);
   };
 
   const handleCreateFile = async (e) => {
@@ -1450,13 +1520,13 @@ export default function WorkspacePanel({
       className={`flex-1 flex flex-col min-h-0 relative ${sideBg}`}
       onDragOver={(e) => { e.preventDefault(); setDraggingFiles(true); }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setDraggingFiles(false); }}
-      onDrop={(e) => { e.preventDefault(); setDraggingFiles(false); if (e.dataTransfer?.files?.length) uploadFilesList(e.dataTransfer.files); }}
+      onDrop={handleDropOnTree}
     >
       {draggingFiles && (
         <div className="pointer-events-none absolute inset-2 z-20 rounded-xl border-2 border-dashed border-primary bg-primary/10 flex items-center justify-center">
           <div className="text-center">
             <Upload className="size-5 text-primary mx-auto mb-1" />
-            <p className={`text-xs font-medium ${strongTxt}`}>Drop files here</p>
+            <p className={`text-xs font-medium ${strongTxt}`}>Drop files or folders here</p>
           </div>
         </div>
       )}
@@ -1490,7 +1560,11 @@ export default function WorkspacePanel({
             <button type="button" onClick={() => uploadInputRef.current?.click()} disabled={busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Upload Files">
               <Upload className="size-3.5" />
             </button>
-            <input ref={uploadInputRef} type="file" multiple className="hidden" onChange={(e) => { uploadFilesList(e.target.files); e.target.value = ""; }} />
+            <input ref={uploadInputRef} type="file" multiple className="hidden" onChange={(e) => { uploadFilesList(e.target.files, false); e.target.value = ""; }} />
+            <button type="button" onClick={() => uploadFolderInputRef.current?.click()} disabled={busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Upload Folder">
+              <FolderUp className="size-3.5" />
+            </button>
+            <input ref={uploadFolderInputRef} type="file" webkitdirectory="" directory="" multiple className="hidden" onChange={(e) => { uploadFilesList(e.target.files, true); e.target.value = ""; }} />
             <button
               type="button"
               onClick={() => {

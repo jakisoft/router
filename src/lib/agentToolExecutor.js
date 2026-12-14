@@ -400,16 +400,46 @@ export function stopBackgroundProcess(sessionId, processId) {
       try { process.kill(rec.pid, "SIGTERM"); } catch {}
     }
     setTimeout(() => {
-      if (rec.status === "running" && rec.pid) {
-        try { process.kill(-rec.pid, "SIGKILL"); } catch {
-          try { process.kill(rec.pid, "SIGKILL"); } catch {}
-        }
+      if (rec.pid) {
+        try {
+          process.kill(rec.pid, 0);
+          try { process.kill(-rec.pid, "SIGKILL"); } catch {
+            try { process.kill(rec.pid, "SIGKILL"); } catch {}
+          }
+        } catch {}
       }
-    }, 3000);
+    }, 2000);
   }
   rec.status = "stopped";
   rec.finishedAt = Date.now();
   return { stopped: true, processId: rec.processId, pid: rec.pid };
+}
+
+export function stopAllSessionProcesses(sessionId) {
+  const safeId = sanitizeSessionId(sessionId);
+  let stoppedCount = 0;
+  for (const [id, rec] of Array.from(BG_PROCESSES.entries())) {
+    if (rec.sessionId !== safeId) continue;
+    if (rec.status === "running" && rec.pid) {
+      const pid = rec.pid;
+      try {
+        process.kill(-pid, "SIGTERM");
+      } catch {
+        try { process.kill(pid, "SIGTERM"); } catch {}
+      }
+      setTimeout(() => {
+        try {
+          process.kill(pid, 0);
+          try { process.kill(-pid, "SIGKILL"); } catch {
+            try { process.kill(pid, "SIGKILL"); } catch {}
+          }
+        } catch {}
+      }, 1500);
+      stoppedCount += 1;
+    }
+    BG_PROCESSES.delete(id);
+  }
+  return stoppedCount;
 }
 
 function runProcessStatus(sessionId, args) {
@@ -706,7 +736,44 @@ function runUpdatePlan(args) {
   return { updated: true, plan: steps };
 }
 
+function runSuggestAgentMode(args) {
+  const reason = String(args?.reason || "Tugas ini memerlukan kemampuan penuh mode Agent.").trim();
+  const capabilities = Array.isArray(args?.capabilities)
+    ? args.capabilities.map((c) => String(c || "").trim()).filter(Boolean).slice(0, 5)
+    : [];
+  const suggestedPrompt = String(args?.suggestedPrompt || "").trim();
+  return {
+    suggested: true,
+    modeSwitchSuggestion: { reason, capabilities, suggestedPrompt },
+  };
+}
+
 function runPreviewWeb(sessionId, args) {
+  const livePort = args?.port !== undefined && args?.port !== null ? Number.parseInt(String(args.port), 10) : NaN;
+  if (Number.isInteger(livePort) && livePort >= 1024 && livePort <= 65535 && livePort !== 20127 && livePort !== 20128) {
+    const rawUrlPath = String(args?.urlPath || "/").trim();
+    const urlPath = rawUrlPath.startsWith("/") ? rawUrlPath : `/${rawUrlPath}`;
+    const proxyUrl = `/api/dashboard/chat/preview-proxy/${livePort}${urlPath}`;
+    const title = String(args?.title || `localhost:${livePort}${urlPath === "/" ? "" : urlPath}`).trim();
+    return {
+      previewReady: true,
+      port: livePort,
+      urlPath,
+      proxyUrl,
+      deliverArtifact: {
+        id: `live_port_${livePort}`,
+        name: `localhost:${livePort}`,
+        title,
+        ext: "html",
+        kind: "preview",
+        livePreview: true,
+        livePort,
+        urlPath,
+        url: proxyUrl,
+      },
+    };
+  }
+
   const rawPath = String(args?.path || "preview.html").trim();
   const filePath = /\.(html|htm|svg)$/i.test(rawPath) ? rawPath : `${rawPath}.html`;
   const html = args?.html !== undefined ? String(args.html) : null;
@@ -1001,7 +1068,7 @@ function runReadFile(sessionId, args) {
 function runWriteFile(sessionId, args) {
   const filePath = String(args?.path || "").trim();
   const content = String(args?.content ?? "");
-  const deliver = args?.deliver !== false;
+  const deliver = Boolean(args?.deliver);
   if (!filePath) return { error: "Missing path parameter" };
   const saved = writeWorkspaceFile(sessionId, filePath, content);
   return { saved: true, file: saved, deliverArtifact: deliver ? { ...saved, previewText: content.slice(0, 120000) } : null };
@@ -1080,6 +1147,7 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
   else if (cleanName === "install_package") result = await runInstallPackage(safeSession, safeArgs);
   else if (cleanName === "run_tests") result = await runTests(safeSession, safeArgs);
   else if (cleanName === "preview_web") result = runPreviewWeb(safeSession, safeArgs);
+  else if (cleanName === "suggest_agent_mode") result = runSuggestAgentMode(safeArgs);
   else if (cleanName === "generate_image") result = await runGenerateImage(safeSession, safeArgs);
   else if (cleanName === "http_request") result = await runHttpRequest(safeArgs);
   else if (cleanName === "web_search") result = await runWebSearch(safeArgs);
@@ -1107,8 +1175,9 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
   const artifact = result?.deliverArtifact || null;
   const plan = result?.plan || null;
   const sources = Array.isArray(result?.sources) ? result.sources : null;
-  if (result && ("deliverArtifact" in result || "sources" in result)) {
-    const { deliverArtifact, sources: _src, ...rest } = result;
+  const modeSwitchSuggestion = result?.modeSwitchSuggestion || null;
+  if (result && ("deliverArtifact" in result || "sources" in result || "modeSwitchSuggestion" in result)) {
+    const { deliverArtifact, sources: _src, modeSwitchSuggestion: _ms, ...rest } = result;
     result = rest;
   }
 
@@ -1125,5 +1194,5 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
     });
   }
 
-  return { ok: !result?.error, name: cleanName, result, artifact, plan, sources };
+  return { ok: !result?.error, name: cleanName, result, artifact, plan, sources, modeSwitchSuggestion };
 }
