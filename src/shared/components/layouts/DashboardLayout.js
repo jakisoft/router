@@ -47,8 +47,16 @@ export default function DashboardLayout({ children }) {
         setCommandOpen((v) => !v);
       }
     };
+    const onOpenSidebar = () => setSidebarOpen(true);
+    const onOpenCommand = () => setCommandOpen(true);
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("jaky:open-sidebar", onOpenSidebar);
+    window.addEventListener("jaky:open-command", onOpenCommand);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("jaky:open-sidebar", onOpenSidebar);
+      window.removeEventListener("jaky:open-command", onOpenCommand);
+    };
   }, []);
 
   useEffect(() => {
@@ -122,13 +130,15 @@ export default function DashboardLayout({ children }) {
 
       <main className="flex flex-col flex-1 h-full min-w-0 relative transition-colors duration-300 isolate overflow-hidden">
         <div className="landing-grid absolute inset-0 pointer-events-none -z-10" aria-hidden="true" />
-        <Header
-          key={pathname}
-          onMenuClick={() => setSidebarOpen(true)}
-          onOpenCommand={() => setCommandOpen(true)}
-        />
-        <div className={`flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar ${pathname === "/dashboard/basic-chat" ? "" : "p-3.5 sm:p-5 lg:p-7"} ${pathname === "/dashboard/basic-chat" ? "flex flex-col overflow-hidden" : ""}`}>
-          <div className={`${pathname === "/dashboard/basic-chat" ? "flex-1 w-full h-full flex flex-col" : "max-w-[1440px] mx-auto"}`}>{children}</div>
+        {pathname !== "/dashboard/basic-chat" && (
+          <Header
+            key={pathname}
+            onMenuClick={() => setSidebarOpen(true)}
+            onOpenCommand={() => setCommandOpen(true)}
+          />
+        )}
+        <div className={`flex-1 overflow-x-hidden custom-scrollbar ${pathname === "/dashboard/basic-chat" ? "flex flex-col overflow-hidden" : "overflow-y-auto p-3.5 sm:p-5 lg:p-7"}`}>
+          <div className={`${pathname === "/dashboard/basic-chat" ? "flex-1 w-full h-full min-h-0 flex flex-col" : "max-w-[1440px] mx-auto"}`}>{children}</div>
         </div>
       </main>
 
