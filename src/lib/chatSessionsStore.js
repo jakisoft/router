@@ -41,7 +41,7 @@ export function saveChatSession(session) {
   const normalized = {
     id,
     title: String(session?.title || "New chat").slice(0, 120),
-    mode: ["chat", "agent", "compare"].includes(session?.mode) ? session.mode : "chat",
+    mode: session?.mode === "agent" ? "agent" : "chat",
     providerId: session?.providerId || "",
     providerName: session?.providerName || "",
     modelId: session?.modelId || "",

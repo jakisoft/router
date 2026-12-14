@@ -64,10 +64,10 @@ const BUILTIN_SKILLS = [
   {
     slug: "data-analyst",
     name: "Data Analyst",
-    description: "Inspect CSV/JSON/XLSX datasets, compute exact statistics, export files, and render SVG charts.",
+    description: "Inspect CSV/JSON/XLSX datasets, compute exact statistics via Python/Node, and render SVG charts.",
     modes: ["chat", "agent"],
     builtin: true,
-    content: `# Data Analyst Skill\n\n1. Inspect uploaded or workspace files via \`list_files\`, \`read_file\`, \`read_document\`, or \`transform_data\`.\n2. Use \`run_code\` (Python/Node) or \`calculator\` for exact aggregations—never eyeball sums or percentages.\n3. Export cleaned datasets as CSV/JSON via \`write_file\`.\n4. Create a crisp visualization chart using \`generate_svg\` or interactive HTML chart via \`preview_web\`.`,
+    content: `# Data Analyst Skill\n\n1. Inspect uploaded or workspace files via \`list_files\` and \`read_file\` (supports CSV, JSON, XLSX, PDF, DOCX).\n2. Use \`run_code\` (Python/Node) or \`calculator\` for exact aggregations—never eyeball sums or percentages.\n3. Export cleaned datasets as CSV/JSON via \`write_file\`.\n4. Create a crisp visualization chart using \`generate_svg\` or interactive HTML chart via \`preview_web\`.`,
   },
   {
     slug: "code-reviewer",
@@ -112,16 +112,16 @@ const BUILTIN_SKILLS = [
   {
     slug: "media-producer",
     name: "Media Producer",
-    description: "Generate audio narration, sound clips, charts, or ffmpeg video renders and deliver inline players.",
+    description: "Render real audio narration or ffmpeg video clips in workspace and deliver inline players.",
     modes: ["agent"],
     builtin: true,
-    content: `# Media Producer Skill\n\n1. For audio narration or sound: use \`generate_audio\` or ffmpeg/Python via \`run_terminal\` and deliver via \`send_file\`.\n2. For long video renders (>60s), run ffmpeg with \`background: true\` on \`run_terminal\`, monitor via \`process_status\`, then deliver the final \`.mp4\` with \`send_file\`.\n3. Always verify the output file exists and has non-zero size before delivering.`,
+    content: `# Media Producer Skill\n\n1. For audio or TTS narration: use real CLI/Python tools via \`run_terminal\` (e.g. edge-tts, ffmpeg, scipy) and deliver the finished \`.mp3\`/\`.wav\` via \`send_file\`.\n2. For video renders (>60s), run ffmpeg/remotion with \`background: true\` on \`run_terminal\`, monitor via \`process_status\`, then deliver the final \`.mp4\` with \`send_file\`.\n3. Always verify the output file exists and has non-zero size before delivering.`,
   },
   {
     slug: "router-ops",
     name: "Router Ops",
     description: "Audit live JakyRouter providers, combos, usage stats, and produce operational Markdown briefs.",
-    modes: ["chat", "agent"],
+    modes: ["agent"],
     builtin: true,
     content: `# Router Ops Skill\n\n1. Call \`router_status\` and \`current_time\` to fetch real-time gateway telemetry.\n2. Analyze active connections, provider balance, combos, request volume, token ratios, and spend.\n3. Present clear tables and actionable recommendations; optionally save an audit file via \`write_file\`.`,
   },

@@ -10,7 +10,6 @@ import {
   FlaskConical,
   MonitorPlay,
   FolderOpen,
-  Search,
   FileSearch,
   FileText,
   FilePlus2,
@@ -23,12 +22,9 @@ import {
   Plus,
   Shapes,
   Image as ImageIcon,
-  Music,
-  Film,
   Globe,
   Link2,
   Activity,
-  Braces,
   Calculator,
   Clock,
   Bot,
@@ -37,8 +33,6 @@ import {
   Cpu,
   Archive,
   ArrowLeftRight,
-  KeyRound,
-  Scale,
 } from "lucide-react";
 
 export const AGENT_TOOLS_CATALOG = [
@@ -53,7 +47,7 @@ export const AGENT_TOOLS_CATALOG = [
       type: "function",
       function: {
         name: "web_search",
-        description: "Search the live web for recent information, news, documentation, pricing, or facts. Results automatically appear as source citations.",
+        description: "Search the live web for recent information, news, documentation, pricing, or facts. Results appear as source citations.",
         parameters: {
           type: "object",
           properties: { query: { type: "string" }, max_results: { type: "number" } },
@@ -204,7 +198,7 @@ export const AGENT_TOOLS_CATALOG = [
       type: "function",
       function: {
         name: "preview_web",
-        description: "Create or open an HTML/CSS/JS file in workspace and deliver an interactive live sandboxed web artifact right inside chat & Artifacts panel.",
+        description: "Create or open an HTML/CSS/JS file in workspace and deliver an interactive live sandboxed web artifact right inside chat & Workspace.",
         parameters: {
           type: "object",
           properties: {
@@ -238,6 +232,26 @@ export const AGENT_TOOLS_CATALOG = [
     },
   },
   {
+    id: "generate_image",
+    label: "Generate Image",
+    desc: "AI image via connected model",
+    icon: ImageIcon,
+    chatSafe: false,
+    category: "artifacts",
+    definition: {
+      type: "function",
+      function: {
+        name: "generate_image",
+        description: "Generate a raster PNG image using a connected image generation model and deliver inline.",
+        parameters: {
+          type: "object",
+          properties: { prompt: { type: "string" }, model: { type: "string" }, filename: { type: "string" }, size: { type: "string" } },
+          required: ["prompt", "model"],
+        },
+      },
+    },
+  },
+  {
     id: "write_file",
     label: "Write File",
     desc: "Create & deliver docs/code",
@@ -264,7 +278,7 @@ export const AGENT_TOOLS_CATALOG = [
   },
   {
     id: "send_file",
-    label: "Send Media / Doc",
+    label: "Send File / Media",
     desc: "Deliver workspace or VPS file",
     icon: Send,
     chatSafe: true,
@@ -273,7 +287,7 @@ export const AGENT_TOOLS_CATALOG = [
       type: "function",
       function: {
         name: "send_file",
-        description: "Deliver any workspace document, image, audio, video, or safely copied absolute VPS file directly into chat and the Artifacts panel.",
+        description: "Deliver any workspace document, image, audio, video, or safely copied absolute VPS file directly into chat and Workspace.",
         parameters: {
           type: "object",
           properties: {
@@ -290,7 +304,7 @@ export const AGENT_TOOLS_CATALOG = [
   {
     id: "list_files",
     label: "List Files",
-    desc: "Browse workspace files",
+    desc: "Browse or filter workspace files",
     icon: FolderOpen,
     chatSafe: true,
     category: "files",
@@ -298,14 +312,17 @@ export const AGENT_TOOLS_CATALOG = [
       type: "function",
       function: {
         name: "list_files",
-        description: "List all files stored in the current session workspace.",
-        parameters: { type: "object", properties: {} },
+        description: "List files in the current session workspace, optionally filtered by substring or extension pattern.",
+        parameters: {
+          type: "object",
+          properties: { pattern: { type: "string" } },
+        },
       },
     },
   },
   {
     id: "read_file",
-    label: "Read File / Doc",
+    label: "Read File",
     desc: "Read text, PDF, DOCX, XLSX, ZIP",
     icon: FileText,
     chatSafe: true,
@@ -314,7 +331,7 @@ export const AGENT_TOOLS_CATALOG = [
       type: "function",
       function: {
         name: "read_file",
-        description: "Read the content of a workspace file (text/code with optional startLine & endLine, plus PDF, DOCX, XLSX, PPTX, ZIP extraction).",
+        description: "Read a workspace file (text/code with optional startLine & endLine, plus PDF, DOCX, XLSX, PPTX, and ZIP extraction).",
         parameters: {
           type: "object",
           properties: {
@@ -324,22 +341,6 @@ export const AGENT_TOOLS_CATALOG = [
           },
           required: ["path"],
         },
-      },
-    },
-  },
-  {
-    id: "find_files",
-    label: "Find Files",
-    desc: "Search files by filename",
-    icon: Search,
-    chatSafe: false,
-    category: "files",
-    definition: {
-      type: "function",
-      function: {
-        name: "find_files",
-        description: "Find files in the workspace matching a substring or extension.",
-        parameters: { type: "object", properties: { pattern: { type: "string" } } },
       },
     },
   },
@@ -452,7 +453,7 @@ export const AGENT_TOOLS_CATALOG = [
       type: "function",
       function: {
         name: "delete_file",
-        description: "Delete a file from the Agent Workspace.",
+        description: "Delete a file from the workspace.",
         parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
       },
     },
@@ -741,23 +742,6 @@ export const AGENT_TOOLS_CATALOG = [
     },
   },
   {
-    id: "delete_skill",
-    label: "Delete Skill",
-    desc: "Uninstall custom skill",
-    icon: Trash2,
-    chatSafe: false,
-    requiresApproval: true,
-    category: "skills",
-    definition: {
-      type: "function",
-      function: {
-        name: "delete_skill",
-        description: "Uninstall a custom installed skill by slug.",
-        parameters: { type: "object", properties: { slug: { type: "string" } }, required: ["slug"] },
-      },
-    },
-  },
-  {
     id: "save_memory",
     label: "Save Memory",
     desc: "Remember across sessions",
@@ -798,173 +782,18 @@ export const AGENT_TOOLS_CATALOG = [
     },
   },
   {
-    id: "delete_memory",
-    label: "Delete Memory",
-    desc: "Forget a saved memory",
-    icon: Trash2,
-    chatSafe: false,
-    category: "skills",
-    definition: {
-      type: "function",
-      function: {
-        name: "delete_memory",
-        description: "Remove a memory entry by key or id.",
-        parameters: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
-      },
-    },
-  },
-  {
-    id: "generate_image",
-    label: "Generate Image",
-    desc: "AI image via connected model",
-    icon: ImageIcon,
-    chatSafe: false,
-    category: "artifacts",
-    definition: {
-      type: "function",
-      function: {
-        name: "generate_image",
-        description: "Generate a raster PNG image using a connected image generation model and deliver inline.",
-        parameters: {
-          type: "object",
-          properties: { prompt: { type: "string" }, model: { type: "string" }, filename: { type: "string" }, size: { type: "string" } },
-          required: ["prompt", "model"],
-        },
-      },
-    },
-  },
-  {
-    id: "generate_audio",
-    label: "Generate Audio",
-    desc: "TTS speech or WAV clip",
-    icon: Music,
-    chatSafe: false,
-    category: "artifacts",
-    definition: {
-      type: "function",
-      function: {
-        name: "generate_audio",
-        description: "Generate an audio file (TTS or synthesized WAV clip) and deliver inline player.",
-        parameters: {
-          type: "object",
-          properties: {
-            filename: { type: "string" },
-            text: { type: "string" },
-            model: { type: "string" },
-            voice: { type: "string" },
-            frequency: { type: "number" },
-            duration: { type: "number" },
-          },
-          required: ["filename"],
-        },
-      },
-    },
-  },
-  {
-    id: "generate_video",
-    label: "Generate Video",
-    desc: "Render MP4 clip via ffmpeg",
-    icon: Film,
-    chatSafe: false,
-    category: "artifacts",
-    definition: {
-      type: "function",
-      function: {
-        name: "generate_video",
-        description: "Render a short MP4 video clip using ffmpeg in the workspace and deliver an inline player.",
-        parameters: {
-          type: "object",
-          properties: {
-            filename: { type: "string" },
-            text: { type: "string" },
-            background: { type: "string" },
-            duration: { type: "number" },
-          },
-          required: ["filename"],
-        },
-      },
-    },
-  },
-  {
     id: "router_status",
     label: "Router Status",
     desc: "Live gateway telemetry",
     icon: Activity,
-    chatSafe: true,
-    category: "compute",
+    chatSafe: false,
+    category: "vps",
     definition: {
       type: "function",
       function: {
         name: "router_status",
         description: "Inspect live JakyRouter gateway status: active providers, connections, combos, and today's stats.",
         parameters: { type: "object", properties: {} },
-      },
-    },
-  },
-  {
-    id: "transform_data",
-    label: "Data Parser",
-    desc: "Inspect JSON / CSV data",
-    icon: Braces,
-    chatSafe: true,
-    category: "compute",
-    definition: {
-      type: "function",
-      function: {
-        name: "transform_data",
-        description: "Parse and summarize structured JSON or CSV text.",
-        parameters: {
-          type: "object",
-          properties: { format: { type: "string", enum: ["json", "csv"] }, data: { type: "string" } },
-          required: ["format", "data"],
-        },
-      },
-    },
-  },
-  {
-    id: "encode_decode",
-    label: "Codec & Hash",
-    desc: "Base64, JWT, SHA-256, timestamp",
-    icon: KeyRound,
-    chatSafe: true,
-    category: "compute",
-    definition: {
-      type: "function",
-      function: {
-        name: "encode_decode",
-        description: "Perform exact Base64, URL encode/decode, JWT decode, SHA-256/SHA-512/MD5 hashing, UUIDv4 generation, or Unix timestamp conversion.",
-        parameters: {
-          type: "object",
-          properties: {
-            operation: { type: "string", enum: ["base64_encode", "base64_decode", "url_encode", "url_decode", "jwt_decode", "sha256", "sha512", "md5", "uuid", "timestamp"] },
-            input: { type: "string" },
-          },
-          required: ["operation"],
-        },
-      },
-    },
-  },
-  {
-    id: "convert_units",
-    label: "Unit Converter",
-    desc: "Length, mass, temp, bytes, speed",
-    icon: Scale,
-    chatSafe: true,
-    category: "compute",
-    definition: {
-      type: "function",
-      function: {
-        name: "convert_units",
-        description: "Convert accurately between units of length (m/km/mi/ft/in/cm/mm), mass (kg/g/lb/oz), temperature (c/f/k), data (b/kb/mb/gb/tb/bit), time (s/ms/min/h/day), or speed (m/s, km/h, mph, knot).",
-        parameters: {
-          type: "object",
-          properties: {
-            value: { type: "number" },
-            from: { type: "string" },
-            to: { type: "string" },
-          },
-          required: ["value", "from", "to"],
-        },
       },
     },
   },
@@ -980,7 +809,11 @@ export const AGENT_TOOLS_CATALOG = [
       function: {
         name: "calculator",
         description: "Evaluate an exact mathematical expression.",
-        parameters: { type: "object", properties: { expression: { type: "string" } }, required: ["expression"] },
+        parameters: {
+          type: "object",
+          properties: { expression: { type: "string" } },
+          required: ["expression"],
+        },
       },
     },
   },
@@ -1012,4 +845,52 @@ export function getToolMeta(name) {
     label: String(name || "Tool").replace(/[-_]/g, " "),
     icon: Bot,
   };
+}
+
+export function formatNaturalToolStep(step) {
+  const name = step?.name || "";
+  const args = step?.arguments || {};
+  const running = step?.status === "running";
+
+  if (name === "web_search") return running ? `Searching the web for "${String(args.query || "").slice(0, 48)}"` : `Searched the web for "${String(args.query || "").slice(0, 48)}"`;
+  if (name === "web_fetch") {
+    let host = String(args.url || "");
+    try { host = new URL(host).hostname.replace(/^www\./, ""); } catch {}
+    return running ? `Reading ${host}` : `Read ${host}`;
+  }
+  if (name === "read_file") return running ? `Reading ${args.path || "file"}` : `Read ${args.path || "file"}`;
+  if (name === "write_file") return running ? `Writing ${args.path || "file"}` : `Wrote ${args.path || "file"}`;
+  if (name === "patch_file") return running ? `Editing ${args.path || "file"}` : `Edited ${args.path || "file"}`;
+  if (name === "move_file") return running ? `Moving ${args.from || "file"}` : `Moved ${args.from || "file"} to ${args.to || ""}`;
+  if (name === "delete_file") return running ? `Deleting ${args.path || "file"}` : `Deleted ${args.path || "file"}`;
+  if (name === "list_files") return running ? "Listing workspace files" : (args.pattern ? `Listed files matching "${args.pattern}"` : "Listed workspace files");
+  if (name === "grep_search") return running ? `Searching files for "${String(args.query || "").slice(0, 36)}"` : `Searched files for "${String(args.query || "").slice(0, 36)}"`;
+  if (name === "send_file") return running ? `Sending ${args.path || "file"}` : `Sent ${args.path || "file"}`;
+  if (name === "preview_web") return running ? `Rendering ${args.title || args.path || "preview"}` : `Rendered ${args.title || args.path || "preview"}`;
+  if (name === "generate_svg") return running ? `Creating ${args.filename || "diagram.svg"}` : `Created ${args.filename || "diagram.svg"}`;
+  if (name === "generate_image") return running ? "Generating image" : `Generated ${args.filename || "image"}`;
+  if (name === "archive_files") return running ? "Creating ZIP archive" : `Created ${args.filename || "archive.zip"}`;
+  if (name === "run_terminal") {
+    const cmd = String(args.command || "").slice(0, 52);
+    return running ? `Running $ ${cmd}` : `Ran $ ${cmd}`;
+  }
+  if (name === "run_code") return running ? `Running ${args.language || "code"}` : `Ran ${args.language || "code"}`;
+  if (name === "run_tests") return running ? "Running tests" : "Ran tests";
+  if (name === "process_status") return running ? "Checking background job" : "Checked background job";
+  if (name === "stop_process") return running ? "Stopping process" : "Stopped process";
+  if (name === "git_tool") return running ? `Checking git ${args.action || "status"}` : `Checked git ${args.action || "status"}`;
+  if (name === "check_services") return running ? "Checking VPS services" : "Checked VPS services";
+  if (name === "vps_info") return running ? "Checking VPS health" : "Checked VPS health";
+  if (name === "router_status") return running ? "Checking router status" : "Checked router status";
+  if (name === "ask_user") return running ? "Waiting for your answer" : `Asked: ${args.title || "question"}`;
+  if (name === "propose_plan") return running ? "Waiting for plan approval" : `Proposed plan: ${args.title || "plan"}`;
+  if (name === "update_plan") return running ? "Updating task checklist" : "Updated task checklist";
+  if (name === "read_skill") return running ? `Loading /${args.slug || "skill"}` : `Loaded /${args.slug || "skill"}`;
+  if (name === "list_skills") return running ? "Browsing skills" : "Checked skills";
+  if (name === "install_skill") return running ? `Installing /${args.slug || "skill"}` : `Installed /${args.slug || "skill"}`;
+  if (name === "save_memory") return running ? "Saving memory" : `Saved memory: ${args.key || ""}`;
+  if (name === "search_memory") return running ? "Recalling memory" : "Recalled memory";
+  if (name === "calculator") return running ? "Calculating" : `Calculated ${String(args.expression || "").slice(0, 36)}`;
+  if (name === "current_time") return running ? "Checking time" : "Checked time";
+  return getToolMeta(name).label;
 }

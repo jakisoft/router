@@ -38,7 +38,6 @@ import {
   FolderOpen,
   Wrench,
   Download,
-  Eye,
   Terminal,
   MonitorPlay,
   Wand2,
@@ -49,7 +48,6 @@ import {
   Slash,
   Brain,
   SlidersHorizontal,
-  Columns2,
   Sun,
   Moon,
   ClipboardCheck,
@@ -58,7 +56,6 @@ import {
   CornerDownRight,
   Clock,
   WifiOff,
-  ExternalLink,
   Archive,
 } from "lucide-react";
 import { Badge, Skeleton } from "@/shared/components";
@@ -67,25 +64,23 @@ import ProviderIcon from "@/shared/components/ProviderIcon";
 import { getModelsByProviderId } from "@/shared/constants/models";
 import { isAnthropicCompatibleProvider, isOpenAICompatibleProvider } from "@/shared/constants/providers";
 import { getProviderIconSrc, getCustomProviderFaviconSrc, CUSTOM_PROVIDER_FALLBACK_ICON } from "@/shared/utils/providerIcon";
-import { AGENT_TOOLS_CATALOG, CHAT_SAFE_TOOL_IDS, getToolMeta } from "./agentToolsCatalog";
+import { AGENT_TOOLS_CATALOG, CHAT_SAFE_TOOL_IDS, getToolMeta, formatNaturalToolStep } from "./agentToolsCatalog";
 import MarkdownContent, { CustomCodeBlock } from "./components/MarkdownContent";
-import DocPreviewModal from "./components/DocPreviewModal";
-import WorkspaceDrawer from "./components/WorkspaceDrawer";
-import ArtifactsPanel from "./components/ArtifactsPanel";
+import WorkspacePanel from "./components/WorkspacePanel";
 import { AskUserCard, PlanApprovalCard, LiveTaskTracker, CitationsCluster } from "./components/InteractiveCards";
 
 const CHAT_STARTER_PROMPTS = [
-  { title: "Live web research", text: "/deep-research Bandingkan model AI terbaru saat ini lengkap dengan sumber dan tabel perbandingan." },
-  { title: "Interactive slide deck", text: "/slide-deck Buatkan presentasi 7 slide tentang arsitektur AI Gateway modern dan tampilkan previewnya." },
-  { title: "Analyze a document", text: "Attach a PDF, DOCX, XLSX, PPTX, ZIP, or code file and ask me to summarize key points or audit bugs." },
-  { title: "Fact-check a claim", text: "/fact-checker Cek fakta terbaru mengenai perkembangan standar WebGPU di browser modern saat ini." },
+  { title: "Deep web research", text: "/deep-research Bandingkan model AI terbaru saat ini lengkap dengan tabel dan sumber." },
+  { title: "Interactive slide deck", text: "/slide-deck Buatkan presentasi 7 slide tentang arsitektur AI Gateway modern." },
+  { title: "Analyze a document", text: "Attach a PDF, DOCX, XLSX, PPTX, ZIP, or code file to summarize or audit." },
+  { title: "Fact-check a claim", text: "/fact-checker Cek fakta terbaru mengenai perkembangan standar WebGPU di browser modern." },
 ];
 
 const AGENT_STARTER_PROMPTS = [
-  { title: "Build & preview web app", text: "/frontend-studio Build a sleek interactive Pomodoro timer with dark/light glass styling and deliver a live preview." },
-  { title: "Plan & build feature", text: "Help me design and build a Node.js script to audit API endpoints — ask clarifying questions first before coding." },
-  { title: "Audit VPS & router", text: "/router-ops Check live router status and VPS health, then save ops-report.md and send it." },
-  { title: "Code & run unit tests", text: "/code-architect Write a rate-limiter module in Node.js with unit tests and run tests to verify everything passes." },
+  { title: "Build & preview web app", text: "/frontend-studio Build a sleek interactive Pomodoro timer and deliver a live preview." },
+  { title: "Plan & build feature", text: "Help me design and build a Node.js script to audit API endpoints — ask clarifying questions first." },
+  { title: "Audit VPS & router", text: "/router-ops Check live router status and VPS health, then save ops-report.md." },
+  { title: "Code & run tests", text: "/code-architect Write a rate-limiter module in Node.js with unit tests and run tests to verify." },
 ];
 
 const ACCEPTED_MEDIA_TYPES = "image/*,audio/*,video/*";
@@ -176,14 +171,6 @@ function makeSessionTitle(text = "", attachments = []) {
   return "New chat";
 }
 
-function getDomainLabel(url = "") {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "source";
-  }
-}
-
 async function fileToDataUrl(file) {
   return await new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -262,7 +249,6 @@ function snapshotAssistantVersion(msg) {
     steps: Array.isArray(msg.steps) ? msg.steps : [],
     artifacts: Array.isArray(msg.artifacts) ? msg.artifacts : [],
     sources: Array.isArray(msg.sources) ? msg.sources : [],
-    compareResults: msg.compareResults || null,
     modelName: msg.modelName || "",
     createdAt: msg.createdAt || new Date().toISOString(),
   };
@@ -308,26 +294,13 @@ function ToolActivityThread({ steps = [] }) {
   const hasError = steps.some((s) => s.status === "error");
   const hasRejected = steps.some((s) => s.status === "rejected");
   const totalMs = steps.reduce((acc, s) => acc + (typeof s.durationMs === "number" ? s.durationMs : 0), 0);
-  const uniqueLabels = Array.from(new Set(steps.map((s) => getToolMeta(s.name).label)));
   const activeStep = runningStep || steps[steps.length - 1];
-  const activeMeta = getToolMeta(activeStep?.name);
-  const activeArg = activeStep?.name === "run_terminal" && activeStep?.arguments?.command
-    ? `$ ${activeStep.arguments.command}`
-    : activeStep?.name === "read_skill" && activeStep?.arguments?.slug
-      ? `/${activeStep.arguments.slug}`
-      : activeStep?.name === "ask_user" && activeStep?.arguments?.title
-        ? activeStep.arguments.title
-        : activeStep?.name === "propose_plan" && activeStep?.arguments?.title
-          ? activeStep.arguments.title
-          : activeStep?.arguments && Object.keys(activeStep.arguments).length > 0
-            ? Object.values(activeStep.arguments).map((v) => (typeof v === "string" ? v : "")).filter(Boolean).join(" · ").slice(0, 60)
-            : "";
 
   const summaryLabel = runningStep
-    ? `${activeMeta.label}${activeArg ? ` · ${activeArg}` : ""}`
+    ? formatNaturalToolStep(runningStep)
     : steps.length === 1
-      ? `${activeMeta.label}${activeArg ? ` · ${activeArg}` : ""}`
-      : `${steps.length} steps · ${uniqueLabels.slice(0, 3).join(", ")}${uniqueLabels.length > 3 ? ` +${uniqueLabels.length - 3}` : ""}`;
+      ? formatNaturalToolStep(activeStep)
+      : `${steps.length} steps · ${formatNaturalToolStep(activeStep)}`;
 
   return (
     <div className="my-2">
@@ -358,15 +331,8 @@ function ToolActivityThread({ steps = [] }) {
             const meta = getToolMeta(step.name);
             const ToolIcon = meta.icon;
             const isOpen = !!expandedIds[step.id];
-            const argSummary = step.name === "run_terminal" && step.arguments?.command
-              ? `$ ${step.arguments.command}`
-              : step.name === "read_skill" && step.arguments?.slug
-                ? `/${step.arguments.slug}`
-                : step.arguments && Object.keys(step.arguments).length > 0
-                  ? Object.values(step.arguments).map((v) => (typeof v === "string" ? v : "")).filter(Boolean).join(" · ").slice(0, 72)
-                  : "";
-
-            const isTerminalLike = step.name === "run_terminal" || step.name === "run_tests";
+            const naturalLine = formatNaturalToolStep(step);
+            const isTerminalLike = step.name === "run_terminal" || step.name === "run_tests" || step.name === "run_code";
             const terminalText = isTerminalLike && step.output && typeof step.output === "object"
               ? [
                   step.output.command ? `$ ${step.output.command}` : "",
@@ -392,8 +358,7 @@ function ToolActivityThread({ steps = [] }) {
                     ) : (
                       <ToolIcon className="size-3 text-text-muted shrink-0" />
                     )}
-                    <span className="text-[11.5px] font-medium text-text-main shrink-0">{meta.label}</span>
-                    {argSummary && <span className="text-[11px] font-mono text-text-muted truncate">{argSummary}</span>}
+                    <span className="text-[11.5px] font-medium text-text-main truncate">{naturalLine}</span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {step.status === "rejected" && <span className="text-[10px] font-semibold text-amber-500">Rejected</span>}
@@ -414,8 +379,8 @@ function ToolActivityThread({ steps = [] }) {
                       <div>
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">Input</p>
                         <CustomCodeBlock
-                          code={step.name === "run_terminal" && step.arguments.command ? step.arguments.command : JSON.stringify(step.arguments, null, 2)}
-                          lang={step.name === "run_terminal" ? "bash" : "json"}
+                          code={step.name === "run_terminal" && step.arguments.command ? step.arguments.command : step.name === "run_code" && step.arguments.code ? step.arguments.code : JSON.stringify(step.arguments, null, 2)}
+                          lang={step.name === "run_terminal" ? "bash" : step.name === "run_code" ? (step.arguments.language || "javascript") : "json"}
                           compact
                           maxHeightClass="max-h-36"
                         />
@@ -466,13 +431,11 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const [thinkingEffort, setThinkingEffort] = useState("auto");
   const [activeProviderId, setActiveProviderId] = useState("");
   const [activeModelId, setActiveModelId] = useState("");
-  const [compareModelId, setCompareModelId] = useState("");
-  const [pickingSlot, setPickingSlot] = useState("primary");
 
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState([]);
   const [isDragging, setIsDragging] = useState(false);
-  const [previewDoc, setPreviewDoc] = useState(null);
+  const [lightboxImage, setLightboxImage] = useState(null);
   const [activeArtifact, setActiveArtifact] = useState(null);
   const [customArtifacts, setCustomArtifacts] = useState([]);
 
@@ -510,7 +473,6 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
-  const [thinkingMenuOpen, setThinkingMenuOpen] = useState(false);
   const [toolsModalOpen, setToolsModalOpen] = useState(false);
   const [samplingModalOpen, setSamplingModalOpen] = useState(false);
   const [slashMenuForceOpen, setSlashMenuForceOpen] = useState(false);
@@ -645,7 +607,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, []);
 
-  const openInArtifacts = useCallback((item) => {
+  const openInWorkspaceArtifact = useCallback((item) => {
     if (!item) return;
     const key = item.path || item.id || item.name;
     if (!item.path) {
@@ -655,6 +617,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       });
     }
     setActiveArtifact(item);
+    setWorkspaceTab("artifact");
+    setWorkspaceOpen(true);
   }, []);
 
   const persistMessagesToServer = useCallback((sid, nextMessages) => {
@@ -730,7 +694,6 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           changed = true;
           let blocks = Array.isArray(m.blocks) ? [...m.blocks] : [];
           let content = m.content || "";
-          let compareResults = Array.isArray(m.compareResults) ? m.compareResults.map((c) => ({ ...c })) : m.compareResults;
 
           for (const d of batch) {
             if (d.kind === "text") {
@@ -742,13 +705,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
               const idx = blocks.findIndex((b) => b.id === d.blockId);
               if (idx >= 0) blocks[idx] = { ...blocks[idx], content: d.content, durationMs: d.durationMs, done: false };
               else blocks.push({ id: d.blockId, type: "thinking", content: d.content, durationMs: d.durationMs, done: false });
-            } else if (d.kind === "compare_chunk" && Array.isArray(compareResults) && compareResults[d.index]) {
-              compareResults[d.index].content = (compareResults[d.index].content || "") + (d.chunk || "");
-              if (d.ttftMs != null) compareResults[d.index].ttftMs = d.ttftMs;
-              content = compareResults.map((r) => `### ${r.modelName}\n${r.content}`).join("\n\n---\n\n");
             }
           }
-          return { ...m, blocks, content, compareResults, status: "streaming" };
+          return { ...m, blocks, content, status: "streaming" };
         });
         return changed ? next : prev;
       });
@@ -780,7 +739,6 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           artifacts: snap.artifacts || [],
           sources: snap.sources || [],
           usage: snap.usage || null,
-          compareResults: snap.compareResults || null,
           status: snap.status === "running" ? "streaming" : snap.status,
         };
         if (exists) {
@@ -973,12 +931,11 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         messagesRef.current = loadedMsgs;
         setMessages(loadedMsgs);
         setSessionPlan(Array.isArray(s.plan) ? s.plan : []);
-        if (s.mode === "agent" || s.mode === "compare" || s.mode === "chat") setMode(s.mode);
+        setMode(s.mode === "agent" ? "agent" : "chat");
         if (typeof s.planMode === "boolean") setPlanMode(s.planMode);
         if (s.thinkingEffort) setThinkingEffort(s.thinkingEffort);
         if (s.providerId) setActiveProviderId(s.providerId);
         if (s.modelId) setActiveModelId(s.modelId);
-        if (s.compareModelId) setCompareModelId(s.compareModelId);
         refreshWorkspace(s.id);
 
         if (data.activeRun && data.activeRun.status === "running") {
@@ -1134,12 +1091,6 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     return savedGroup?.models?.[0] || null;
   }, [activeModelId, activeProviderId, modelIndex, providerGroups]);
 
-  const compareModel = useMemo(() => {
-    if (compareModelId && modelIndex.has(compareModelId)) return modelIndex.get(compareModelId);
-    const all = Array.from(modelIndex.values());
-    return all.find((m) => m.id !== activeModel?.id) || activeModel || null;
-  }, [compareModelId, modelIndex, activeModel]);
-
   useEffect(() => {
     if (loadingData || modelIndex.size === 0 || typeof window === "undefined") return;
     try {
@@ -1186,6 +1137,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     setSessionPlan([]);
     setActiveArtifact(null);
     setCustomArtifacts([]);
+    setWorkspaceOpen(false);
     setQueuedPrompt(null);
     setDraft("");
     setAttachments([]);
@@ -1204,25 +1156,21 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       if (event.key === "Escape") {
         setModelMenuOpen(false);
         setSessionsDrawerOpen(false);
-        setWorkspaceOpen(false);
         setMoreMenuOpen(false);
         setAttachMenuOpen(false);
         setModeMenuOpen(false);
-        setThinkingMenuOpen(false);
         setToolsModalOpen(false);
         setSamplingModalOpen(false);
         setSlashMenuForceOpen(false);
-        setPreviewDoc(null);
+        setLightboxImage(null);
       } else if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "o") {
         event.preventDefault();
         handleNewChat();
       } else if ((event.metaKey || event.ctrlKey) && event.key === "/") {
         event.preventDefault();
-        if (mode === "compare") setMode("chat");
         setSlashMenuForceOpen((v) => !v);
       } else if ((event.metaKey || event.ctrlKey) && event.key === ".") {
         event.preventDefault();
-        setMode("agent");
         setWorkspaceOpen((v) => !v);
       }
     };
@@ -1230,7 +1178,6 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       if (composerControlsRef.current && !composerControlsRef.current.contains(event.target)) {
         setAttachMenuOpen(false);
         setModeMenuOpen(false);
-        setThinkingMenuOpen(false);
         setSlashMenuForceOpen(false);
       }
       if (moreMenuRef.current && !moreMenuRef.current.contains(event.target)) {
@@ -1375,11 +1322,6 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const handleSelectModel = (modelId) => {
     const model = modelIndex.get(modelId);
     if (!model) return;
-    if (pickingSlot === "compare") {
-      setCompareModelId(model.id);
-      setModelMenuOpen(false);
-      return;
-    }
     setActiveProviderId(model.providerId);
     setActiveModelId(model.id);
     setModelMenuOpen(false);
@@ -1517,21 +1459,12 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         if (kind !== "document") {
           setAttachments((prev) => prev.map((item) => (
             item.id === id
-              ? {
-                  ...item,
-                  url: stored.url,
-                  downloadUrl: stored.downloadUrl,
-                  workspacePath: stored.path,
-                  uploading: false,
-                  extracting: false,
-                }
+              ? { ...item, url: stored.url, downloadUrl: stored.downloadUrl, workspacePath: stored.path, uploading: false, extracting: false }
               : item
           )));
         } else {
           setAttachments((prev) => prev.map((item) => (
-            item.id === id
-              ? { ...item, url: stored.url, downloadUrl: stored.downloadUrl, workspacePath: stored.path, uploading: false }
-              : item
+            item.id === id ? { ...item, url: stored.url, downloadUrl: stored.downloadUrl, workspacePath: stored.path, uploading: false } : item
           )));
           let extractedText = "";
           let note = "";
@@ -1570,16 +1503,14 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const startServerRun = useCallback(async ({ targetSid, baseMessages, titleSeed, seedAttachments, forceMode, priorVersions = null }) => {
     const model = activeModel;
     if (!model) return;
-    const effectiveMode = forceMode || mode;
+    const effectiveMode = forceMode === "agent" ? "agent" : (mode === "agent" && !forceMode ? "agent" : "chat");
     const activeTools = effectiveMode === "agent"
       ? AGENT_TOOLS_CATALOG.filter((t) => enabledTools[t.id]).map((t) => t.definition)
-      : effectiveMode === "chat"
-        ? AGENT_TOOLS_CATALOG.filter((t) => {
-            if (!CHAT_SAFE_TOOL_IDS.has(t.id)) return false;
-            if (!chatWebSearch && (t.id === "web_search" || t.id === "web_fetch")) return false;
-            return Boolean(enabledTools[t.id]);
-          }).map((t) => t.definition)
-        : [];
+      : AGENT_TOOLS_CATALOG.filter((t) => {
+          if (!CHAT_SAFE_TOOL_IDS.has(t.id)) return false;
+          if (!chatWebSearch && (t.id === "web_search" || t.id === "web_fetch")) return false;
+          return Boolean(enabledTools[t.id]);
+        }).map((t) => t.definition);
 
     const nextTitle = sessionMeta.title === "New chat" ? makeSessionTitle(titleSeed, seedAttachments) : sessionMeta.title;
     setSessionMeta((m) => ({ ...m, title: nextTitle }));
@@ -1594,7 +1525,6 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           baseMessages,
           mode: effectiveMode,
           model,
-          compareModel: effectiveMode === "compare" ? compareModel : null,
           tools: activeTools,
           sampling,
           planMode: effectiveMode === "agent" && planMode,
@@ -1630,7 +1560,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       setMessages(baseMessages);
       setLoadError(textValue(err?.message || err));
     }
-  }, [activeModel, mode, enabledTools, chatWebSearch, sessionMeta.title, compareModel, sampling, planMode, thinkingEffort, autoApproveAll, alwaysAllowedTools, refreshSessionsList, subscribeToRun]);
+  }, [activeModel, mode, enabledTools, chatWebSearch, sessionMeta.title, sampling, planMode, thinkingEffort, autoApproveAll, alwaysAllowedTools, refreshSessionsList, subscribeToRun]);
 
   const sendDirectMessage = useCallback(async (rawText, rawAttachments) => {
     if (!activeModel) return;
@@ -1687,7 +1617,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       id: createUuidV4(),
       role: "assistant",
       mode: forceMode,
-      modelName: forceMode === "compare" && compareModel ? `${activeModel.name} vs ${compareModel.name}` : activeModel.name,
+      modelName: activeModel.name,
       content: "",
       blocks: [],
       plan: sessionPlan,
@@ -1712,7 +1642,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       seedAttachments: snapshotAttachments,
       forceMode,
     });
-  }, [activeModel, mode, skills, compareModel, sessionPlan, scrollToBottomIfPinned, startServerRun]);
+  }, [activeModel, mode, skills, sessionPlan, scrollToBottomIfPinned, startServerRun]);
 
   useEffect(() => {
     sendDirectRef.current = sendDirectMessage;
@@ -1724,7 +1654,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     if (!userText && attachments.length === 0) return;
 
     if (isSending) {
-      if (mode === "agent" && activeRunId && attachments.length === 0) {
+      if (activeRunId && attachments.length === 0) {
         const res = await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/steer`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1769,14 +1699,14 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           : [snapshotAssistantVersion(prevAssistant)])
       : null;
 
-    const forceMode = /^\/[a-z0-9-_]+/i.test(trimmed) ? "agent" : (prevAssistant?.mode || mode);
+    const forceMode = prevAssistant?.mode === "agent" ? "agent" : mode;
     const updatedUser = { ...msg, content: trimmed };
     const baseMessages = [...messages.slice(0, idx), updatedUser];
     const optimisticAssistant = {
       id: createUuidV4(),
       role: "assistant",
       mode: forceMode,
-      modelName: forceMode === "compare" && compareModel ? `${activeModel.name} vs ${compareModel.name}` : activeModel.name,
+      modelName: activeModel.name,
       content: "",
       blocks: [],
       plan: sessionPlan,
@@ -1815,14 +1745,14 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       ? msg.versions
       : [snapshotAssistantVersion(msg)];
 
-    const forceMode = msg.mode || mode;
+    const forceMode = msg.mode === "agent" ? "agent" : mode;
     const baseMessages = messages.slice(0, idx);
     const lastUser = [...baseMessages].reverse().find((m) => m.role === "user");
     const optimisticAssistant = {
       id: createUuidV4(),
       role: "assistant",
       mode: forceMode,
-      modelName: forceMode === "compare" && compareModel ? `${activeModel.name} vs ${compareModel.name}` : activeModel.name,
+      modelName: activeModel.name,
       content: "",
       blocks: [],
       plan: sessionPlan,
@@ -1863,7 +1793,6 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           steps: chosen.steps,
           artifacts: chosen.artifacts,
           sources: chosen.sources || [],
-          compareResults: chosen.compareResults,
           modelName: chosen.modelName || m.modelName,
           activeVersionIdx: targetIdx,
         };
@@ -1995,6 +1924,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const starterPrompts = mode === "agent" ? AGENT_STARTER_PROMPTS : CHAT_STARTER_PROMPTS;
   const hasSamplingCustom = Boolean(sampling.systemPrompt.trim() || sampling.temperature !== "" || sampling.topP !== "" || sampling.maxTokens !== "");
   const activeThinkingOpt = THINKING_OPTIONS.find((t) => t.id === thinkingEffort) || THINKING_OPTIONS[0];
+  const workspaceBadgeCount = workspaceFiles.length || sessionArtifacts.length;
 
   return (
     <div
@@ -2008,7 +1938,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           <div className="rounded-3xl glass-menu border-2 border-dashed border-primary px-8 py-6 text-center">
             <Paperclip className="size-8 text-primary mx-auto mb-2" />
             <p className="text-sm font-semibold text-text-main">Drop photos, audio, video, archives, or documents</p>
-            <p className="text-xs text-text-muted mt-1">Images, MP3/WAV, MP4/WEBM, PDF, DOCX, XLSX, PPTX, ZIP, TXT, MD, CSV &amp; code (up to 25 MB)</p>
+            <p className="text-xs text-text-muted mt-1">PDF, DOCX, XLSX, PPTX, ZIP, images, media &amp; code (up to 25 MB)</p>
           </div>
         </div>
       )}
@@ -2027,8 +1957,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
             <button
               type="button"
-              onClick={() => { setPickingSlot("primary"); setModelMenuOpen(true); }}
-              className="flex min-w-0 max-w-[190px] sm:max-w-[270px] items-center gap-2 rounded-2xl px-2.5 h-9.5 bg-black/[0.03] dark:bg-white/[0.04] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] border border-transparent hover:border-border/50 text-left transition-all cursor-pointer"
+              onClick={() => setModelMenuOpen(true)}
+              className="flex min-w-0 max-w-[200px] sm:max-w-[280px] items-center gap-2 rounded-2xl px-2.5 h-9.5 bg-black/[0.03] dark:bg-white/[0.04] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] border border-transparent hover:border-border/50 text-left transition-all cursor-pointer"
             >
               <div className="size-6 rounded-lg flex items-center justify-center shrink-0 overflow-hidden bg-black/[0.04] dark:bg-white/[0.06]">
                 {activeModel?.providerId === "__combos__" ? (
@@ -2053,18 +1983,6 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
               </div>
             </button>
 
-            {mode === "compare" && (
-              <button
-                type="button"
-                onClick={() => { setPickingSlot("compare"); setModelMenuOpen(true); }}
-                className="flex min-w-0 max-w-[130px] sm:max-w-[190px] items-center gap-1.5 rounded-2xl px-2.5 h-9.5 border border-primary/35 bg-primary/10 text-left transition-all cursor-pointer"
-                title="Select second model"
-              >
-                <Columns2 className="size-3.5 text-primary shrink-0" />
-                <span className="text-xs font-semibold text-text-main truncate">{compareModel?.name || "Model B"}</span>
-              </button>
-            )}
-
             {isSending && (
               <div className={`hidden md:inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full text-[11px] font-medium shrink-0 ${
                 connectionState === "reconnecting"
@@ -2072,26 +1990,32 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                   : "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25"
               }`}>
                 {connectionState === "reconnecting" ? <WifiOff className="size-3 animate-pulse" /> : <span className="size-1.5 rounded-full bg-emerald-500 animate-ping" />}
-                <span>{connectionState === "reconnecting" ? "Reconnecting..." : runStatusNote || (runTurnCount > 1 ? `Turn ${runTurnCount}` : "Running")}</span>
+                <span>{connectionState === "reconnecting" ? "Reconnecting..." : runStatusNote || (runTurnCount > 1 ? `Turn ${runTurnCount}` : "Working")}</span>
               </div>
             )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {sessionArtifacts.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setActiveArtifact((cur) => cur ? null : sessionArtifacts[sessionArtifacts.length - 1])}
-                className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                  activeArtifact ? "border-primary/45 bg-primary/14 text-primary" : "glass-pill hover:border-primary/35 text-text-main"
-                }`}
-                title="Toggle Artifacts panel"
-              >
-                <PanelRightOpen className="size-4" />
-                <span className="hidden sm:inline">Artifacts</span>
-                <span className="px-1.5 rounded-full bg-primary/15 text-primary text-[10px] font-mono">{sessionArtifacts.length}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (!workspaceOpen) {
+                  setWorkspaceTab(activeArtifact || sessionArtifacts.length > 0 ? "artifact" : "files");
+                  refreshWorkspace(sessionId);
+                }
+                setWorkspaceOpen((v) => !v);
+              }}
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                workspaceOpen ? "border-primary/45 bg-primary/14 text-primary" : "glass-pill hover:border-primary/35 text-text-main"
+              }`}
+              title="Toggle Workspace panel (Ctrl+.)"
+            >
+              <PanelRightOpen className="size-4" />
+              <span className="hidden sm:inline">Workspace</span>
+              {workspaceBadgeCount > 0 && (
+                <span className="px-1.5 rounded-full bg-primary/15 text-primary text-[10px] font-mono">{workspaceBadgeCount}</span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -2107,7 +2031,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
               type="button"
               onClick={() => { setSessionsDrawerOpen(true); refreshSessionsList(); }}
               className="relative inline-flex items-center justify-center size-9 rounded-xl glass-pill hover:border-primary/35 text-text-main transition-all cursor-pointer"
-              title="Sessions"
+              title="History"
             >
               <History className="size-4" />
               {sessionList.some((s) => s.isRunning) && (
@@ -2129,45 +2053,13 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
               </button>
 
               {moreMenuOpen && (
-                <div className="absolute right-0 top-[calc(100%+8px)] z-40 w-64 rounded-2xl glass-menu p-1.5 scale-in">
+                <div className="absolute right-0 top-[calc(100%+8px)] z-40 w-60 rounded-2xl glass-menu p-1.5 scale-in">
                   {estimatedSessionTokens > 0 && (
                     <div className="px-3 py-1.5 mb-1 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] flex items-center justify-between text-[11px] font-mono text-text-muted">
                       <span>Context est.</span>
                       <span className="text-text-main font-semibold">{formatCompactTokens(estimatedSessionTokens)} tok</span>
                     </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => { setMoreMenuOpen(false); setWorkspaceTab("files"); setWorkspaceOpen(true); refreshWorkspace(sessionId); }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2.5"><FolderOpen className="size-4 text-primary" />Workspace &amp; Files</span>
-                    {workspaceFiles.length > 0 && <span className="px-1.5 rounded-full bg-primary/15 text-primary text-[10px] font-mono">{workspaceFiles.length}</span>}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setMoreMenuOpen(false); setWorkspaceTab("terminal"); setWorkspaceOpen(true); }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer"
-                  >
-                    <Terminal className="size-4 text-emerald-500" />
-                    <span>VPS Terminal</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setMoreMenuOpen(false); setWorkspaceTab("skills"); setWorkspaceOpen(true); refreshSkills(); }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2.5"><Wand2 className="size-4 text-violet-500" />Skills Registry</span>
-                    <span className="text-[10px] font-mono text-text-muted">{skills.length}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setMoreMenuOpen(false); setWorkspaceTab("memory"); setWorkspaceOpen(true); refreshMemories(); }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2.5"><Brain className="size-4 text-amber-500" />Persistent Memory</span>
-                    <span className="text-[10px] font-mono text-text-muted">{memories.length}</span>
-                  </button>
                   <button
                     type="button"
                     onClick={() => { setMoreMenuOpen(false); setSamplingModalOpen(true); }}
@@ -2203,7 +2095,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                     className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer"
                   >
                     {isDark ? <Sun className="size-4 text-amber-400" /> : <Moon className="size-4 text-indigo-500" />}
-                    <span>{isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}</span>
+                    <span>{isDark ? "Light Mode" : "Dark Mode"}</span>
                   </button>
                   {sessionId && (
                     <button
@@ -2212,7 +2104,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                       className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                     >
                       <Trash2 className="size-4" />
-                      <span>Delete This Chat</span>
+                      <span>Delete Chat</span>
                     </button>
                   )}
                 </div>
@@ -2252,43 +2144,32 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                 <Skeleton className="h-8 w-52 rounded-xl" />
                 <Skeleton className="h-4 w-72 rounded-lg" />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4">
-                  <Skeleton className="h-24 rounded-2xl" />
-                  <Skeleton className="h-24 rounded-2xl" />
-                  <Skeleton className="h-24 rounded-2xl" />
-                  <Skeleton className="h-24 rounded-2xl" />
+                  <Skeleton className="h-20 rounded-2xl" />
+                  <Skeleton className="h-20 rounded-2xl" />
+                  <Skeleton className="h-20 rounded-2xl" />
+                  <Skeleton className="h-20 rounded-2xl" />
                 </div>
               </div>
             ) : messages.length === 0 ? (
               <div className="flex min-h-[54vh] items-center justify-start">
                 <div className="w-full space-y-6">
-                  <div className="space-y-2.5 text-left">
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full glass-pill text-[11px] font-semibold text-primary">
-                      {mode === "agent" ? <Bot className="size-3.5" /> : mode === "compare" ? <Columns2 className="size-3.5" /> : <Sparkles className="size-3.5" />}
-                      <span>
-                        {mode === "agent"
-                          ? `Autonomous Agent · Unlimited Turns${planMode ? " · Plan Mode" : ""}`
-                          : mode === "compare"
-                            ? "Arena Compare"
-                            : "Chat Mode"}
-                      </span>
+                  <div className="space-y-2 text-left">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
+                      {mode === "agent" ? <Bot className="size-4" /> : <Sparkles className="size-4" />}
+                      <span>{mode === "agent" ? "Agent" : "Chat"}</span>
                     </div>
-                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-text-main">
-                      {mode === "agent" ? "Plan, ask, build & execute end-to-end." : mode === "compare" ? "Compare 2 models live side-by-side." : "What can I help you with?"}
+                    <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-text-main">
+                      {mode === "agent" ? "What would you like to build?" : "How can I help you today?"}
                     </h2>
-                    <p className="text-xs sm:text-sm leading-relaxed text-text-muted max-w-lg">
-                      {mode === "agent"
-                        ? "Runs continuously on the server with zero turn cap, interactive questions, live task checklists, background VPS processes, and split-panel Artifacts."
-                        : "Full Markdown with KaTeX math/physics, Prism code blocks, persistent file uploads, Artifacts preview, and versioned retries."}
-                    </p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {starterPrompts.map((item) => (
                       <button
                         key={item.title}
                         type="button"
                         onClick={() => setDraft(item.text)}
-                        className="group rounded-2xl bg-black/[0.025] dark:bg-white/[0.035] hover:bg-black/[0.045] dark:hover:bg-white/[0.06] border border-border/40 hover:border-primary/35 backdrop-blur-md p-4 text-left transition-all cursor-pointer"
+                        className="group rounded-2xl bg-black/[0.025] dark:bg-white/[0.03] hover:bg-black/[0.045] dark:hover:bg-white/[0.06] border border-border/40 hover:border-primary/35 backdrop-blur-md p-3.5 text-left transition-all cursor-pointer"
                       >
                         <p className="text-xs font-semibold text-text-main group-hover:text-primary transition-colors">{item.title}</p>
                         <p className="text-[11px] text-text-muted mt-1 line-clamp-2 leading-relaxed">{item.text}</p>
@@ -2323,7 +2204,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                             {imageAttachments.map((attachment) => {
                               const imgSrc = attachment.url || attachment.dataUrl;
                               return (
-                                <button key={attachment.id} type="button" onClick={() => setPreviewDoc(attachment)} className="group/img relative h-32 w-32 sm:h-40 sm:w-40 overflow-hidden rounded-2xl shadow-md cursor-pointer focus:outline-none">
+                                <button key={attachment.id} type="button" onClick={() => setLightboxImage({ src: imgSrc, name: attachment.name })} className="group/img relative h-32 w-32 sm:h-40 sm:w-40 overflow-hidden rounded-2xl shadow-md cursor-pointer focus:outline-none">
                                   <img src={imgSrc} alt={attachment.name || "Attached preview"} className="h-full w-full object-cover transition-transform duration-200 group-hover/img:scale-105" loading="lazy" />
                                 </button>
                               );
@@ -2350,7 +2231,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                             {docAttachments.map((doc) => {
                               const DocIcon = getDocumentIcon(doc.ext);
                               return (
-                                <button key={doc.id} type="button" onClick={() => openInArtifacts(doc)} className="flex items-center gap-2.5 rounded-2xl bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] backdrop-blur-md px-3 py-2 max-w-[250px] text-left transition-colors cursor-pointer">
+                                <button key={doc.id} type="button" onClick={() => openInWorkspaceArtifact(doc)} className="flex items-center gap-2.5 rounded-2xl bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] backdrop-blur-md px-3 py-2 max-w-[250px] text-left transition-colors cursor-pointer">
                                   <div className="size-8 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0"><DocIcon className="size-4" /></div>
                                   <div className="min-w-0 flex-1">
                                     <p className="text-xs font-medium text-text-main truncate">{doc.name}</p>
@@ -2415,57 +2296,31 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                   }
 
                   return (
-                    <div key={message.id} className="group flex flex-col items-start gap-2 w-full min-w-0">
+                    <div key={message.id} className="group flex flex-col items-start gap-1.5 w-full min-w-0">
                       <div className="flex items-center gap-2">
-                        <div className="size-6 rounded-lg bg-black/[0.04] dark:bg-white/[0.06] flex items-center justify-center shrink-0 overflow-hidden">
+                        <div className="size-5.5 rounded-lg bg-black/[0.04] dark:bg-white/[0.06] flex items-center justify-center shrink-0 overflow-hidden">
                           {activeModel?.providerId === "__combos__" ? (
-                            <Layers className="size-3.5 text-primary" />
+                            <Layers className="size-3 text-primary" />
                           ) : (
                             <ProviderIcon
                               src={activeIconSrc}
                               fallbackSrc={isCustomActive ? CUSTOM_PROVIDER_FALLBACK_ICON : null}
                               alt={message.modelName || activeModel?.name || "AI"}
-                              size={16}
-                              className="size-4 object-contain"
+                              size={15}
+                              className="size-3.5 object-contain"
                               fallbackText={(activeModel?.providerName || "AI").slice(0, 2).toUpperCase()}
                             />
                           )}
                         </div>
                         <span className="text-xs font-semibold text-text-main">{message.modelName || activeModel?.name || "Assistant"}</span>
-                        {message.mode === "agent" && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/12 text-primary text-[10px] font-semibold">
-                            <Bot className="size-2.5" />Agent
-                          </span>
-                        )}
                         {isStreaming && <span className="size-1.5 rounded-full bg-emerald-500 animate-ping" />}
                         {isStreaming && runStatusNote && (
                           <span className="text-[11px] text-amber-500 font-medium truncate">{runStatusNote}</span>
                         )}
                       </div>
 
-                      <div className="w-full min-w-0 pl-0 sm:pl-8">
-                        {Array.isArray(message.compareResults) && message.compareResults.length > 0 ? (
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-1">
-                            {message.compareResults.map((slot) => (
-                              <div key={slot.key} className="rounded-2xl glass-card p-4 flex flex-col gap-2.5 min-w-0">
-                                <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/50">
-                                  <div className="min-w-0">
-                                    <p className="text-xs font-semibold text-text-main truncate">{slot.modelName}</p>
-                                    <p className="text-[10px] font-mono text-text-muted truncate">{slot.requestModel}</p>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    {slot.ttftMs !== null && <span className="px-1.5 py-0.5 rounded-md glass-pill text-[10px] font-mono text-emerald-500">TTFT {slot.ttftMs}ms</span>}
-                                    {slot.totalMs !== null && <span className="px-1.5 py-0.5 rounded-md glass-pill text-[10px] font-mono text-text-muted">{(slot.totalMs / 1000).toFixed(1)}s</span>}
-                                    {slot.status === "streaming" && <Loader2 className="size-3.5 animate-spin text-primary" />}
-                                  </div>
-                                </div>
-                                <div className="min-w-0">
-                                  {slot.content ? <MarkdownContent content={slot.content} onOpenArtifact={openInArtifacts} /> : <span className="text-xs text-text-muted">Streaming...</span>}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : Array.isArray(message.blocks) && message.blocks.length > 0 ? (
+                      <div className="w-full min-w-0 pl-0 sm:pl-7.5">
+                        {Array.isArray(message.blocks) && message.blocks.length > 0 ? (
                           <div className="space-y-1.5">
                             {message.blocks.map((blk, bIdx) => {
                               const isLastBlk = bIdx === message.blocks.length - 1;
@@ -2488,8 +2343,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                                   <div key={blk.id || bIdx} className="min-w-0">
                                     <MarkdownContent
                                       content={blk.content}
-                                      onImageClick={(src) => setPreviewDoc({ name: "Image", kind: "image", dataUrl: src, ext: "png" })}
-                                      onOpenArtifact={openInArtifacts}
+                                      onImageClick={(src) => setLightboxImage({ src, name: "Image" })}
+                                      onOpenArtifact={openInWorkspaceArtifact}
                                     />
                                     {isStreaming && isLastBlk && (
                                       <span className="inline-block w-1.5 h-4 ml-0.5 align-middle rounded-sm bg-primary/80 animate-pulse" />
@@ -2513,8 +2368,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                               <div className="min-w-0">
                                 <MarkdownContent
                                   content={content}
-                                  onImageClick={(src) => setPreviewDoc({ name: "Image", kind: "image", dataUrl: src, ext: "png" })}
-                                  onOpenArtifact={openInArtifacts}
+                                  onImageClick={(src) => setLightboxImage({ src, name: "Image" })}
+                                  onOpenArtifact={openInWorkspaceArtifact}
                                 />
                                 {isStreaming && (
                                   <span className="inline-block w-1.5 h-4 ml-0.5 align-middle rounded-sm bg-primary/80 animate-pulse" />
@@ -2569,8 +2424,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                               </div>
                             </div>
                             <CustomCodeBlock
-                              code={pendingApproval.toolName === "run_terminal" && pendingApproval.args?.command ? pendingApproval.args.command : JSON.stringify(pendingApproval.args || {}, null, 2)}
-                              lang={pendingApproval.toolName === "run_terminal" ? "bash" : "json"}
+                              code={pendingApproval.toolName === "run_terminal" && pendingApproval.args?.command ? pendingApproval.args.command : pendingApproval.toolName === "run_code" && pendingApproval.args?.code ? pendingApproval.args.code : JSON.stringify(pendingApproval.args || {}, null, 2)}
+                              lang={pendingApproval.toolName === "run_terminal" ? "bash" : pendingApproval.toolName === "run_code" ? (pendingApproval.args?.language || "javascript") : "json"}
                               compact
                               maxHeightClass="max-h-44"
                             />
@@ -2596,8 +2451,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                                         <span className="text-xs font-semibold text-text-main truncate">{art.title || art.name}</span>
                                       </div>
                                       <div className="flex items-center gap-1 shrink-0">
-                                        <button type="button" onClick={() => openInArtifacts(art)} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg glass-pill text-[11px] text-primary hover:border-primary/40 cursor-pointer">
-                                          <PanelRightOpen className="size-3" /><span>Artifacts</span>
+                                        <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg glass-pill text-[11px] text-primary hover:border-primary/40 cursor-pointer">
+                                          <PanelRightOpen className="size-3" /><span>Open</span>
                                         </button>
                                         <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1.5 rounded-lg text-text-muted hover:text-primary"><Download className="size-3.5" /></a>
                                       </div>
@@ -2613,7 +2468,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                                     <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-zinc-900 text-zinc-300">
                                       <span className="text-[11px] font-mono truncate">{art.name}</span>
                                       <div className="flex items-center gap-1 shrink-0">
-                                        <button type="button" onClick={() => openInArtifacts(art)} className="p-1 text-zinc-400 hover:text-white cursor-pointer" title="Open in Artifacts"><PanelRightOpen className="size-3.5" /></button>
+                                        <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="p-1 text-zinc-400 hover:text-white cursor-pointer" title="Open in Workspace"><PanelRightOpen className="size-3.5" /></button>
                                         <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 text-zinc-400 hover:text-white"><Download className="size-3.5" /></a>
                                       </div>
                                     </div>
@@ -2634,13 +2489,13 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                               if (art.kind === "image") {
                                 return (
                                   <div key={art.path} className="overflow-hidden rounded-2xl border border-border/50 bg-white/85 dark:bg-zinc-900/80 max-w-sm shadow-sm">
-                                    <button type="button" onClick={() => openInArtifacts(art)} className="block w-full cursor-pointer">
+                                    <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="block w-full cursor-pointer">
                                       <img src={art.url} alt={art.name} className="max-h-64 w-auto object-contain mx-auto p-1" loading="lazy" />
                                     </button>
                                     <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-border/40 bg-black/[0.03] dark:bg-white/[0.03]">
                                       <span className="text-[11px] font-mono text-text-muted truncate">{art.name}</span>
                                       <div className="flex items-center gap-1 shrink-0">
-                                        <button type="button" onClick={() => openInArtifacts(art)} className="p-1 rounded-lg text-text-muted hover:text-text-main cursor-pointer"><PanelRightOpen className="size-3.5" /></button>
+                                        <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="p-1 rounded-lg text-text-muted hover:text-text-main cursor-pointer"><PanelRightOpen className="size-3.5" /></button>
                                         <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary"><Download className="size-3.5" /></a>
                                       </div>
                                     </div>
@@ -2650,7 +2505,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                               const ArtIcon = getDocumentIcon(art.ext);
                               return (
                                 <div key={art.path} className="flex items-center gap-2.5 rounded-2xl bg-black/[0.035] dark:bg-white/[0.045] border border-border/50 hover:border-primary/40 backdrop-blur-md pl-3 pr-2 py-2 max-w-[300px] transition-colors">
-                                  <button type="button" onClick={() => openInArtifacts(art)} className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer">
+                                  <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer">
                                     <div className="size-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0"><ArtIcon className="size-4.5" /></div>
                                     <div className="min-w-0 flex-1">
                                       <p className="text-xs font-semibold text-text-main truncate">{art.title || art.name}</p>
@@ -2658,7 +2513,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                                     </div>
                                   </button>
                                   <div className="flex items-center gap-0.5 shrink-0">
-                                    <button type="button" onClick={() => openInArtifacts(art)} className="size-7 rounded-lg text-text-muted hover:text-primary flex items-center justify-center cursor-pointer" title="Open in Artifacts"><PanelRightOpen className="size-3.5" /></button>
+                                    <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="size-7 rounded-lg text-text-muted hover:text-primary flex items-center justify-center cursor-pointer" title="Open in Workspace"><PanelRightOpen className="size-3.5" /></button>
                                     <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="size-7 rounded-lg text-text-muted hover:text-primary flex items-center justify-center" title="Download"><Download className="size-3.5" /></a>
                                   </div>
                                 </div>
@@ -2759,7 +2614,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                 if (attachment.kind === "image" && imgSrc) {
                   return (
                     <div key={attachment.id} className="relative group size-16 sm:size-18 rounded-2xl overflow-hidden shadow-md shrink-0">
-                      <img src={imgSrc} alt="Preview" className="size-full object-cover cursor-pointer" onClick={() => setPreviewDoc(attachment)} />
+                      <img src={imgSrc} alt="Preview" className="size-full object-cover cursor-pointer" onClick={() => setLightboxImage({ src: imgSrc, name: attachment.name })} />
                       <button type="button" onClick={() => setAttachments((p) => p.filter((x) => x.id !== attachment.id))} className="absolute top-1 right-1 size-5 rounded-full bg-black/65 text-white hover:bg-rose-500 flex items-center justify-center cursor-pointer" aria-label="Remove"><X className="size-3" /></button>
                     </div>
                   );
@@ -2768,7 +2623,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                 const busyLabel = attachment.uploading ? "Uploading..." : attachment.extracting ? "Reading..." : `${attachment.ext || attachment.kind} · ${formatFileSize(attachment.size)}`;
                 return (
                   <div key={attachment.id} className="relative flex items-center gap-2.5 rounded-2xl bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md pl-2.5 pr-8 py-2 max-w-[235px] shrink-0">
-                    <button type="button" onClick={() => !attachment.uploading && !attachment.extracting && openInArtifacts(attachment)} className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer">
+                    <button type="button" onClick={() => !attachment.uploading && !attachment.extracting && openInWorkspaceArtifact(attachment)} className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer">
                       <div className="size-9 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
                         {attachment.uploading || attachment.extracting ? <Loader2 className="size-4 animate-spin" /> : <DocIcon className="size-4" />}
                       </div>
@@ -2855,36 +2710,32 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                     <FileText className="size-4 text-emerald-500 shrink-0" /><div><p className="font-semibold">Tambahkan File</p><p className="text-[10px] text-text-muted">PDF, DOCX, XLSX, PPTX, ZIP, kode</p></div>
                   </button>
 
-                  {mode !== "compare" && (
-                    <>
-                      <div className="my-1.5 border-t border-border/50" />
-                      <div className="px-3 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Kemampuan</div>
+                  <div className="my-1.5 border-t border-border/50" />
+                  <div className="px-3 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Kemampuan</div>
 
-                      {mode === "chat" && (
-                        <button type="button" onClick={() => setChatWebSearch((v) => !v)} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
-                          <span className="flex items-center gap-2.5 min-w-0"><Globe className="size-4 text-sky-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Web Search</span><span className="block text-[10px] text-text-muted">Cari info terbaru + sumber</span></span></span>
-                          <span className={`h-5 w-9 rounded-full p-0.5 transition-colors shrink-0 ${chatWebSearch ? "bg-sky-500" : "bg-black/20 dark:bg-white/20"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${chatWebSearch ? "translate-x-4" : "translate-x-0"}`} /></span>
-                        </button>
-                      )}
-
-                      {mode === "agent" && (
-                        <button type="button" onClick={() => setPlanMode((v) => !v)} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
-                          <span className="flex items-center gap-2.5 min-w-0"><ClipboardCheck className="size-4 text-amber-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Plan Mode</span><span className="block text-[10px] text-text-muted">Setujui rencana sebelum eksekusi</span></span></span>
-                          <span className={`h-5 w-9 rounded-full p-0.5 transition-colors shrink-0 ${planMode ? "bg-amber-500" : "bg-black/20 dark:bg-white/20"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${planMode ? "translate-x-4" : "translate-x-0"}`} /></span>
-                        </button>
-                      )}
-
-                      <button type="button" onClick={() => { setAttachMenuOpen(false); setSlashMenuForceOpen(true); setTimeout(() => textareaRef.current?.focus(), 20); }} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
-                        <span className="flex items-center gap-2.5 min-w-0"><Slash className="size-4 text-violet-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Skills &amp; Commands</span><span className="block text-[10px] text-text-muted">Panggil skill dengan /</span></span></span>
-                        <span className="text-[10px] font-mono text-text-muted shrink-0">{skills.length}</span>
-                      </button>
-
-                      <button type="button" onClick={() => { setAttachMenuOpen(false); setToolsModalOpen(true); setToolSearch(""); setToolCategory("all"); }} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
-                        <span className="flex items-center gap-2.5 min-w-0"><Wrench className="size-4 text-primary shrink-0" /><span className="min-w-0"><span className="block font-semibold">Tools</span><span className="block text-[10px] text-text-muted">{mode === "agent" ? "Alat agent & aturan approval" : "Alat yang aktif di chat"}</span></span></span>
-                        <span className="px-1.5 rounded-full bg-primary/15 text-primary text-[10px] font-mono shrink-0">{enabledToolCount}</span>
-                      </button>
-                    </>
+                  {mode === "chat" && (
+                    <button type="button" onClick={() => setChatWebSearch((v) => !v)} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                      <span className="flex items-center gap-2.5 min-w-0"><Globe className="size-4 text-sky-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Web Search</span><span className="block text-[10px] text-text-muted">Cari info terbaru + sumber</span></span></span>
+                      <span className={`h-5 w-9 rounded-full p-0.5 transition-colors shrink-0 ${chatWebSearch ? "bg-sky-500" : "bg-black/20 dark:bg-white/20"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${chatWebSearch ? "translate-x-4" : "translate-x-0"}`} /></span>
+                    </button>
                   )}
+
+                  {mode === "agent" && (
+                    <button type="button" onClick={() => setPlanMode((v) => !v)} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                      <span className="flex items-center gap-2.5 min-w-0"><ClipboardCheck className="size-4 text-amber-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Plan Mode</span><span className="block text-[10px] text-text-muted">Setujui rencana sebelum eksekusi</span></span></span>
+                      <span className={`h-5 w-9 rounded-full p-0.5 transition-colors shrink-0 ${planMode ? "bg-amber-500" : "bg-black/20 dark:bg-white/20"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${planMode ? "translate-x-4" : "translate-x-0"}`} /></span>
+                    </button>
+                  )}
+
+                  <button type="button" onClick={() => { setAttachMenuOpen(false); setSlashMenuForceOpen(true); setTimeout(() => textareaRef.current?.focus(), 20); }} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                    <span className="flex items-center gap-2.5 min-w-0"><Slash className="size-4 text-violet-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Skills &amp; Commands</span><span className="block text-[10px] text-text-muted">Panggil skill dengan /</span></span></span>
+                    <span className="text-[10px] font-mono text-text-muted shrink-0">{skills.length}</span>
+                  </button>
+
+                  <button type="button" onClick={() => { setAttachMenuOpen(false); setToolsModalOpen(true); setToolSearch(""); setToolCategory("all"); }} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                    <span className="flex items-center gap-2.5 min-w-0"><Wrench className="size-4 text-primary shrink-0" /><span className="min-w-0"><span className="block font-semibold">Tools</span><span className="block text-[10px] text-text-muted">{mode === "agent" ? "Alat agent & aturan approval" : "Alat yang aktif di chat"}</span></span></span>
+                    <span className="px-1.5 rounded-full bg-primary/15 text-primary text-[10px] font-mono shrink-0">{enabledToolCount}</span>
+                  </button>
 
                   <div className="my-1.5 border-t border-border/50" />
                   <div className="px-3 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Extended Thinking</div>
@@ -2905,11 +2756,10 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
               )}
 
               {modeMenuOpen && (
-                <div className="absolute left-0 bottom-[calc(100%+10px)] z-40 w-[min(280px,100%)] rounded-2xl glass-menu p-1.5 scale-in">
+                <div className="absolute left-0 bottom-[calc(100%+10px)] z-40 w-[min(270px,100%)] rounded-2xl glass-menu p-1.5 scale-in">
                   {[
-                    { id: "chat", label: "Chat Mode", desc: "Fast streaming with vision, files & Artifacts.", icon: MessageSquare },
-                    { id: "agent", label: "Agent Mode", desc: "Unlimited turns, questions, plans & VPS tools.", icon: Bot },
-                    { id: "compare", label: "Arena Compare", desc: "Compare 2 models side-by-side with live TTFT.", icon: Columns2 },
+                    { id: "chat", label: "Chat", desc: "Search, files, questions & interactive Artifacts.", icon: MessageSquare },
+                    { id: "agent", label: "Agent", desc: "Autonomous execution, plans, code & VPS terminal.", icon: Bot },
                   ].map((opt) => {
                     const Icon = opt.icon;
                     return (
@@ -2941,9 +2791,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                 }}
                 placeholder={
                   isSending
-                    ? (mode === "agent" ? "Steer agent live or queue a follow-up..." : "Queue a follow-up message...")
+                    ? "Steer live or queue a follow-up..."
                     : activeModel
-                      ? (mode === "agent" ? `Type / for skills or ask ${activeModel.name} agent...` : `Message ${activeModel.name}...`)
+                      ? (mode === "agent" ? `Ask ${activeModel.name} agent or type / for skills...` : `Message ${activeModel.name}...`)
                       : "Select a model to start..."
                 }
                 rows={1}
@@ -2958,7 +2808,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                 <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                   <button
                     type="button"
-                    onClick={() => { setAttachMenuOpen((v) => !v); setModeMenuOpen(false); setThinkingMenuOpen(false); setSlashMenuForceOpen(false); }}
+                    onClick={() => { setAttachMenuOpen((v) => !v); setModeMenuOpen(false); setSlashMenuForceOpen(false); }}
                     disabled={!activeModel || loadingData}
                     className={`relative inline-flex items-center justify-center size-9 rounded-xl border transition-all cursor-pointer disabled:opacity-40 ${attachMenuOpen ? "border-primary/40 bg-primary/12 text-primary" : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"}`}
                     title="Lampiran, skills, tools & pengaturan"
@@ -2971,11 +2821,11 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
                   <button
                     type="button"
-                    onClick={() => { setModeMenuOpen((v) => !v); setAttachMenuOpen(false); setThinkingMenuOpen(false); setSlashMenuForceOpen(false); }}
-                    className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${mode !== "chat" ? "border-primary/35 bg-primary/10 text-primary" : "glass-pill text-text-main hover:border-primary/35"}`}
+                    onClick={() => { setModeMenuOpen((v) => !v); setAttachMenuOpen(false); setSlashMenuForceOpen(false); }}
+                    className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${mode === "agent" ? "border-primary/35 bg-primary/10 text-primary" : "glass-pill text-text-main hover:border-primary/35"}`}
                   >
-                    {mode === "agent" ? <Bot className="size-3.5" /> : mode === "compare" ? <Columns2 className="size-3.5" /> : <MessageSquare className="size-3.5" />}
-                    <span>{mode === "agent" ? "Agent" : mode === "compare" ? "Compare" : "Chat"}</span>
+                    {mode === "agent" ? <Bot className="size-3.5" /> : <MessageSquare className="size-3.5" />}
+                    <span>{mode === "agent" ? "Agent" : "Chat"}</span>
                     <ChevronDown className={`size-3.5 transition-transform ${modeMenuOpen ? "rotate-180" : ""}`} />
                   </button>
 
@@ -3019,7 +2869,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                     <>
                       {canSend && (
                         <>
-                          {mode === "agent" && attachments.length === 0 && (
+                          {attachments.length === 0 && (
                             <button
                               type="button"
                               onClick={sendMessage}
@@ -3064,15 +2914,46 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         </div>
       </div>
 
-      {activeArtifact && (
-        <ArtifactsPanel
-          artifact={activeArtifact}
-          allArtifacts={sessionArtifacts}
-          sessionId={sessionId}
-          onSelectArtifact={(item) => setActiveArtifact(item)}
-          onExpandModal={(item) => setPreviewDoc(item)}
-          onClose={() => setActiveArtifact(null)}
-        />
+      <WorkspacePanel
+        isOpen={workspaceOpen}
+        activeTab={workspaceTab}
+        onTabChange={(t) => setWorkspaceTab(t)}
+        sessionId={sessionId || "default"}
+        artifact={activeArtifact}
+        allArtifacts={sessionArtifacts}
+        onSelectArtifact={(item) => setActiveArtifact(item)}
+        files={workspaceFiles}
+        plan={sessionPlan}
+        isRunning={isSending}
+        skills={skills}
+        memories={memories}
+        loadingFiles={workspaceLoading}
+        onClose={() => setWorkspaceOpen(false)}
+        onRefreshFiles={() => refreshWorkspace(sessionId)}
+        onRefreshSkills={refreshSkills}
+        onRefreshMemories={refreshMemories}
+        onClearPlan={handleClearSessionPlan}
+        onAttachToChat={(file) => {
+          setDraft((prev) => `${prev ? `${prev}\n` : ""}Please inspect workspace file \`${file.path}\`.`);
+          setTimeout(() => textareaRef.current?.focus(), 20);
+        }}
+        onInvokeSkill={(skill) => {
+          const supportsChat = !Array.isArray(skill.modes) || skill.modes.includes("chat");
+          if (mode !== "agent" && !supportsChat) setMode("agent");
+          setDraft(`/${skill.slug} `);
+          setTimeout(() => textareaRef.current?.focus(), 20);
+        }}
+      />
+
+      {lightboxImage && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md fade-in" onClick={() => setLightboxImage(null)}>
+          <div className="relative max-w-4xl max-h-[88vh] flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
+            <button type="button" onClick={() => setLightboxImage(null)} className="absolute -top-3 -right-3 size-9 rounded-full bg-black/75 text-white hover:bg-rose-500 flex items-center justify-center cursor-pointer shadow-lg">
+              <X className="size-4" />
+            </button>
+            <img src={lightboxImage.src} alt={lightboxImage.name || "Image"} className="max-h-[82vh] max-w-full rounded-2xl object-contain shadow-2xl" />
+          </div>
+        </div>
       )}
 
       {samplingModalOpen && (
@@ -3124,7 +3005,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
               <div className="flex items-center gap-2">
                 <Wrench className="size-4 text-primary" />
                 <p className="text-sm font-semibold text-text-main">
-                  {mode === "agent" ? "Agent Tools" : "Chat Tools & Capabilities"} ({enabledToolCount}/{modeToolsCatalog.length})
+                  {mode === "agent" ? "Agent Tools" : "Chat Tools"} ({enabledToolCount}/{modeToolsCatalog.length})
                 </p>
               </div>
               <button type="button" onClick={() => setToolsModalOpen(false)} className="size-8 rounded-xl glass-pill text-text-muted hover:text-text-main flex items-center justify-center cursor-pointer"><X className="size-4" /></button>
@@ -3229,7 +3110,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
             <div className="border-b border-border/60 p-4 flex flex-col gap-3 shrink-0">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <p className="text-sm font-semibold text-text-main">{pickingSlot === "compare" ? "Select Model B (Compare)" : "Select Model"}</p>
+                  <p className="text-sm font-semibold text-text-main">Select Model</p>
                   <span className="px-2 py-0.5 rounded-full glass-pill text-[11px] font-mono text-text-muted">{totalModelCount} available</span>
                 </div>
                 <button type="button" onClick={() => setModelMenuOpen(false)} className="size-8 rounded-xl glass-pill text-text-muted hover:text-text-main flex items-center justify-center cursor-pointer"><X className="size-4" /></button>
@@ -3257,7 +3138,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {group.models.map((model) => {
-                        const isActive = pickingSlot === "compare" ? model.id === compareModel?.id : model.id === activeModel?.id;
+                        const isActive = model.id === activeModel?.id;
                         return (
                           <button key={model.id} type="button" onClick={() => handleSelectModel(model.id)} className={`rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer min-w-0 ${isActive ? "border-primary/50 bg-primary/12 text-text-main" : "glass-pill hover:border-primary/35 text-text-main"}`}>
                             <div className="flex items-start justify-between gap-2 min-w-0">
@@ -3317,7 +3198,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                         <button type="button" onClick={() => handleSelectSession(session.id)} className="min-w-0 flex-1 text-left cursor-pointer">
                           <div className="flex items-center gap-1.5">
                             {session.isRunning && <span className="size-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />}
-                            {session.mode === "agent" ? <Bot className="size-3.5 text-primary shrink-0" /> : session.mode === "compare" ? <Columns2 className="size-3.5 text-sky-500 shrink-0" /> : <MessageSquare className="size-3.5 text-text-muted shrink-0" />}
+                            {session.mode === "agent" ? <Bot className="size-3.5 text-primary shrink-0" /> : <MessageSquare className="size-3.5 text-text-muted shrink-0" />}
                             <p className="truncate text-xs font-semibold text-text-main">{session.title}</p>
                           </div>
                           {session.preview && <p className="mt-1 truncate text-[11px] text-text-muted">{session.preview}</p>}
@@ -3343,33 +3224,6 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           </div>
         </div>
       )}
-
-      <WorkspaceDrawer
-        isOpen={workspaceOpen}
-        initialTab={workspaceTab}
-        sessionId={sessionId || "default"}
-        files={workspaceFiles}
-        skills={skills}
-        memories={memories}
-        loading={workspaceLoading}
-        onClose={() => setWorkspaceOpen(false)}
-        onRefresh={() => refreshWorkspace(sessionId)}
-        onRefreshSkills={refreshSkills}
-        onRefreshMemories={refreshMemories}
-        onPreview={(file) => openInArtifacts(file)}
-        onAttachToChat={(file) => {
-          setDraft((prev) => `${prev ? `${prev}\n` : ""}Please inspect workspace file \`${file.path}\`.`);
-          setWorkspaceOpen(false);
-        }}
-        onInvokeSkill={(skill) => {
-          const supportsChat = !Array.isArray(skill.modes) || skill.modes.includes("chat");
-          if (mode !== "agent" && !supportsChat) setMode("agent");
-          setDraft(`/${skill.slug} `);
-          setTimeout(() => textareaRef.current?.focus(), 20);
-        }}
-      />
-
-      <DocPreviewModal doc={previewDoc} onClose={() => setPreviewDoc(null)} />
     </div>
   );
 }

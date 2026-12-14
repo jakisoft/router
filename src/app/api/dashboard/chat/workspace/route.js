@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { assertDashboardAdmin } from "@/lib/dashboardAuthCheck";
 import {
   listWorkspaceFiles,
+  readWorkspaceFile,
   writeWorkspaceFile,
   deleteWorkspaceFile,
   sanitizeSessionId,
@@ -53,12 +54,47 @@ export async function POST(request) {
   }
 }
 
+export async function PATCH(request) {
+  const auth = await assertDashboardAdmin(request);
+  if (!auth.ok) return auth.response;
+  try {
+    const body = await request.json();
+    const sessionId = sanitizeSessionId(body?.sessionId);
+    const fromPath = String(body?.from || "").trim();
+    const toPath = String(body?.to || "").trim();
+    const copy = Boolean(body?.copy);
+    if (!fromPath || !toPath) {
+      return NextResponse.json({ error: "Missing from or to path" }, { status: 400 });
+    }
+    const entry = readWorkspaceFile(sessionId, fromPath);
+    const saved = writeWorkspaceFile(sessionId, toPath, entry.buffer);
+    if (!copy && entry.path !== saved.path) {
+      deleteWorkspaceFile(sessionId, entry.path);
+    }
+    return NextResponse.json({ ok: true, file: saved });
+  } catch (error) {
+    return NextResponse.json({ error: error?.message || "Failed to rename file" }, { status: 400 });
+  }
+}
+
 export async function DELETE(request) {
   const auth = await assertDashboardAdmin(request);
   if (!auth.ok) return auth.response;
   try {
     const { searchParams } = new URL(request.url);
     const sessionId = sanitizeSessionId(searchParams.get("sessionId"));
+    const pathsParam = searchParams.get("paths") || "";
+    if (pathsParam) {
+      const list = pathsParam.split(",").map((p) => p.trim()).filter(Boolean);
+      const deleted = [];
+      for (const p of list) {
+        try {
+          deleteWorkspaceFile(sessionId, p);
+          deleted.push(p);
+        } catch {}
+      }
+      return NextResponse.json({ ok: true, deleted });
+    }
     const filePath = searchParams.get("path") || "";
     if (!filePath) {
       return NextResponse.json({ error: "Missing path parameter" }, { status: 400 });

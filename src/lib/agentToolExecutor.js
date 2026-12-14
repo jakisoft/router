@@ -22,13 +22,11 @@ import {
   listAgentSkills,
   getAgentSkill,
   installAgentSkill,
-  deleteAgentSkill,
 } from "@/lib/agentSkills";
 import {
   listMemories,
   searchMemories,
   saveMemory,
-  deleteMemory,
 } from "@/lib/agentMemory";
 import { recordAdminAudit } from "@/lib/adminAudit";
 
@@ -350,26 +348,73 @@ function readTailLines(filePath, maxLines = 80, maxChars = 12000) {
   }
 }
 
+export function listBackgroundProcesses(sessionId, includeTail = false) {
+  const safeId = sanitizeSessionId(sessionId);
+  const list = [];
+  for (const rec of BG_PROCESSES.values()) {
+    if (rec.sessionId !== safeId) continue;
+    let alive = rec.status === "running";
+    if (alive && rec.pid) {
+      try {
+        process.kill(rec.pid, 0);
+      } catch {
+        alive = false;
+        if (rec.status === "running") {
+          rec.status = "done";
+          rec.finishedAt = Date.now();
+        }
+      }
+    }
+    list.push({
+      processId: rec.processId,
+      pid: rec.pid,
+      command: rec.command,
+      cwd: rec.cwd,
+      status: rec.status,
+      alive,
+      exitCode: rec.exitCode,
+      logPath: rec.logPath,
+      startedAt: rec.startedAt,
+      elapsedSec: Number((((rec.finishedAt || Date.now()) - rec.startedAt) / 1000).toFixed(1)),
+      ...(includeTail ? { outputTail: readTailLines(rec.logFullPath, 40, 4000) } : {}),
+    });
+  }
+  list.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+  return list;
+}
+
+export function stopBackgroundProcess(sessionId, processId) {
+  const safeId = sanitizeSessionId(sessionId);
+  const cleanId = String(processId || "").trim();
+  if (!cleanId) return { error: "Missing processId parameter" };
+  const rec = BG_PROCESSES.get(cleanId);
+  if (!rec || rec.sessionId !== safeId) {
+    return { error: `Background process not found: ${cleanId}` };
+  }
+  if (rec.pid && rec.status === "running") {
+    try { process.kill(-rec.pid, "SIGTERM"); } catch {
+      try { process.kill(rec.pid, "SIGTERM"); } catch {}
+    }
+    setTimeout(() => {
+      if (rec.status === "running" && rec.pid) {
+        try { process.kill(-rec.pid, "SIGKILL"); } catch {
+          try { process.kill(rec.pid, "SIGKILL"); } catch {}
+        }
+      }
+    }, 3000);
+  }
+  rec.status = "stopped";
+  rec.finishedAt = Date.now();
+  return { stopped: true, processId: rec.processId, pid: rec.pid };
+}
+
 function runProcessStatus(sessionId, args) {
   const safeId = sanitizeSessionId(sessionId);
   const processId = String(args?.processId || "").trim();
   const tailLines = Number(args?.tailLines || 80);
 
   if (!processId) {
-    const list = [];
-    for (const rec of BG_PROCESSES.values()) {
-      if (rec.sessionId !== safeId) continue;
-      list.push({
-        processId: rec.processId,
-        pid: rec.pid,
-        command: rec.command.slice(0, 120),
-        cwd: rec.cwd,
-        status: rec.status,
-        exitCode: rec.exitCode,
-        logPath: rec.logPath,
-        elapsedSec: Number((((rec.finishedAt || Date.now()) - rec.startedAt) / 1000).toFixed(1)),
-      });
-    }
+    const list = listBackgroundProcesses(safeId, false);
     return { count: list.length, processes: list };
   }
 
@@ -404,31 +449,6 @@ function runProcessStatus(sessionId, args) {
     elapsedSec: Number((((rec.finishedAt || Date.now()) - rec.startedAt) / 1000).toFixed(1)),
     outputTail: readTailLines(rec.logFullPath, tailLines),
   };
-}
-
-function runStopProcess(sessionId, args) {
-  const safeId = sanitizeSessionId(sessionId);
-  const processId = String(args?.processId || "").trim();
-  if (!processId) return { error: "Missing processId parameter" };
-  const rec = BG_PROCESSES.get(processId);
-  if (!rec || rec.sessionId !== safeId) {
-    return { error: `Background process not found: ${processId}` };
-  }
-  if (rec.pid && rec.status === "running") {
-    try { process.kill(-rec.pid, "SIGTERM"); } catch {
-      try { process.kill(rec.pid, "SIGTERM"); } catch {}
-    }
-    setTimeout(() => {
-      if (rec.status === "running" && rec.pid) {
-        try { process.kill(-rec.pid, "SIGKILL"); } catch {
-          try { process.kill(rec.pid, "SIGKILL"); } catch {}
-        }
-      }
-    }, 3000);
-  }
-  rec.status = "stopped";
-  rec.finishedAt = Date.now();
-  return { stopped: true, processId: rec.processId, pid: rec.pid };
 }
 
 async function runTerminal(sessionId, args) {
@@ -566,7 +586,7 @@ async function runTests(sessionId, args) {
   return { passed: res.exitCode === 0 && !res.timedOut, ...res };
 }
 
-function runFindFiles(sessionId, args) {
+function runListFiles(sessionId, args) {
   const pattern = String(args?.pattern || "").trim().toLowerCase();
   const all = listWorkspaceFiles(sessionId);
   const matched = pattern
@@ -695,63 +715,6 @@ function runPreviewWeb(sessionId, args) {
   };
 }
 
-function buildToneWavBuffer(frequency = 440, durationSec = 1.5, sampleRate = 22050) {
-  const numSamples = Math.floor(sampleRate * Math.min(10, Math.max(0.2, durationSec)));
-  const dataSize = numSamples * 2;
-  const buf = Buffer.alloc(44 + dataSize);
-  buf.write("RIFF", 0);
-  buf.writeUInt32LE(36 + dataSize, 4);
-  buf.write("WAVE", 8);
-  buf.write("fmt ", 12);
-  buf.writeUInt32LE(16, 16);
-  buf.writeUInt16LE(1, 20);
-  buf.writeUInt16LE(1, 22);
-  buf.writeUInt32LE(sampleRate, 24);
-  buf.writeUInt32LE(sampleRate * 2, 28);
-  buf.writeUInt16LE(2, 32);
-  buf.writeUInt16LE(16, 34);
-  buf.write("data", 36);
-  buf.writeUInt32LE(dataSize, 40);
-  for (let i = 0; i < numSamples; i++) {
-    const t = i / sampleRate;
-    const env = Math.min(1, i / 500) * Math.min(1, (numSamples - i) / 800);
-    const val = Math.sin(2 * Math.PI * frequency * t) * 0.35 * env;
-    buf.writeInt16LE(Math.round(val * 32767), 44 + i * 2);
-  }
-  return buf;
-}
-
-async function runGenerateAudio(sessionId, args) {
-  const rawName = String(args?.filename || `audio_${Date.now()}.wav`).trim();
-  const text = String(args?.text || "").trim();
-  const model = String(args?.model || "").trim();
-  const voice = String(args?.voice || "alloy").trim();
-
-  if (text && model) {
-    try {
-      const port = process.env.PORT || 20127;
-      const ttsRes = await fetch(`http://127.0.0.1:${port}/api/v1/audio/speech`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model, input: text, voice }),
-      });
-      if (ttsRes.ok) {
-        const arrBuf = await ttsRes.arrayBuffer();
-        const fileName = /\.(mp3|wav|ogg|opus)$/i.test(rawName) ? rawName : `${rawName.replace(/\.[^.]+$/, "")}.mp3`;
-        const saved = writeWorkspaceFile(sessionId, fileName, Buffer.from(arrBuf));
-        return { generated: true, source: "tts", file: saved, deliverArtifact: saved };
-      }
-    } catch {}
-  }
-
-  const freq = Number(args?.frequency || 523.25);
-  const dur = Number(args?.duration || 1.5);
-  const fileName = rawName.toLowerCase().endsWith(".wav") ? rawName : `${rawName.replace(/\.[^.]+$/, "")}.wav`;
-  const wav = buildToneWavBuffer(freq, dur);
-  const saved = writeWorkspaceFile(sessionId, fileName, wav);
-  return { generated: true, source: "synth_wav", file: saved, deliverArtifact: saved };
-}
-
 async function runGenerateImage(sessionId, args) {
   const prompt = String(args?.prompt || "").trim();
   const model = String(args?.model || "").trim();
@@ -778,32 +741,6 @@ async function runGenerateImage(sessionId, args) {
   }
   if (!buf) return { error: "Provider did not return image bytes" };
   const saved = writeWorkspaceFile(sessionId, fileName, buf);
-  return { generated: true, file: saved, deliverArtifact: saved };
-}
-
-async function runGenerateVideo(sessionId, args) {
-  const rawName = String(args?.filename || `clip_${Date.now()}.mp4`).trim();
-  const fileName = /\.(mp4|webm)$/i.test(rawName) ? rawName : `${rawName.replace(/\.[^.]+$/, "")}.mp4`;
-  const duration = Math.min(15, Math.max(1, Number(args?.duration || 4)));
-  const color = /^[a-zA-Z0-9#]+$/.test(String(args?.background || "")) ? String(args.background) : "#111827";
-  const text = String(args?.text || "JakyRouter Agent").replace(/[:'\\"]/g, " ").slice(0, 80);
-
-  const cmd = `ffmpeg -y -f lavfi -i "color=c=${color}:s=854x480:d=${duration}:r=24" -f lavfi -i "sine=frequency=440:duration=${duration}" -vf "drawtext=text='${text}':fontcolor=white:fontsize=36:x=(w-text_w)/2:y=(h-text_h)/2" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "${fileName}" 2>&1 || ffmpeg -y -f lavfi -i "testsrc2=size=640x360:rate=24:duration=${duration}" -c:v libx264 -pix_fmt yuv420p "${fileName}" 2>&1`;
-  const execRes = await execInWorkspace(sessionId, cmd, 60000);
-  if (execRes.exitCode !== 0) {
-    return { error: "ffmpeg is not installed or failed to render video", details: execRes.stdout || execRes.stderr };
-  }
-  const entry = readWorkspaceFile(sessionId, fileName);
-  const saved = {
-    name: entry.name,
-    path: entry.path,
-    ext: entry.ext,
-    size: entry.size,
-    kind: entry.kind,
-    mimeType: entry.mimeType,
-    url: entry.url,
-    downloadUrl: entry.downloadUrl,
-  };
   return { generated: true, file: saved, deliverArtifact: saved };
 }
 
@@ -991,68 +928,6 @@ function runCalculator(args) {
   }
 }
 
-function runEncodeDecode(args) {
-  const op = String(args?.operation || "").toLowerCase();
-  const input = String(args?.input ?? "");
-  if (op === "uuid") return { operation: op, result: crypto.randomUUID() };
-  if (op === "base64_encode") return { operation: op, result: Buffer.from(input, "utf8").toString("base64") };
-  if (op === "base64_decode") return { operation: op, result: Buffer.from(input, "base64").toString("utf8") };
-  if (op === "url_encode") return { operation: op, result: encodeURIComponent(input) };
-  if (op === "url_decode") return { operation: op, result: decodeURIComponent(input) };
-  if (op === "sha256" || op === "sha512" || op === "md5") {
-    return { operation: op, result: crypto.createHash(op).update(input, "utf8").digest("hex") };
-  }
-  if (op === "jwt_decode") {
-    const parts = input.split(".");
-    if (parts.length < 2) return { error: "Invalid JWT token format" };
-    const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
-    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-    return { operation: op, header, payload };
-  }
-  if (op === "timestamp") {
-    const num = Number(input);
-    const dt = Number.isFinite(num) && input.trim() !== ""
-      ? new Date(num > 1e12 ? num : num * 1000)
-      : new Date(input || Date.now());
-    if (Number.isNaN(dt.getTime())) return { error: "Invalid date or timestamp" };
-    return { operation: op, iso: dt.toISOString(), utc: dt.toUTCString(), unixSeconds: Math.floor(dt.getTime() / 1000), unixMs: dt.getTime() };
-  }
-  return { error: `Unsupported operation: ${op}` };
-}
-
-function runConvertUnits(args) {
-  const value = Number(args?.value);
-  const from = String(args?.from || "").toLowerCase().trim();
-  const to = String(args?.to || "").toLowerCase().trim();
-  if (!Number.isFinite(value) || !from || !to) return { error: "Provide numeric value, from unit, and to unit" };
-
-  if (["c", "f", "k"].includes(from) && ["c", "f", "k"].includes(to)) {
-    let celsius = value;
-    if (from === "f") celsius = (value - 32) * (5 / 9);
-    else if (from === "k") celsius = value - 273.15;
-    let out = celsius;
-    if (to === "f") out = celsius * (9 / 5) + 32;
-    else if (to === "k") out = celsius + 273.15;
-    return { value, from, to, result: Number(out.toFixed(6)) };
-  }
-
-  const tables = [
-    { m: 1, km: 1000, cm: 0.01, mm: 0.001, mi: 1609.344, yd: 0.9144, ft: 0.3048, in: 0.0254 },
-    { kg: 1, g: 0.001, mg: 1e-6, lb: 0.45359237, oz: 0.028349523125, t: 1000 },
-    { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3, tb: 1024 ** 4, bit: 0.125 },
-    { s: 1, ms: 0.001, min: 60, h: 3600, day: 86400, week: 604800 },
-    { ms_speed: 1, "m/s": 1, "km/h": 1 / 3.6, kmh: 1 / 3.6, mph: 0.44704, knot: 0.514444 },
-  ];
-
-  for (const tbl of tables) {
-    if (tbl[from] !== undefined && tbl[to] !== undefined) {
-      const result = (value * tbl[from]) / tbl[to];
-      return { value, from, to, result: Number(result.toPrecision(10)) };
-    }
-  }
-  return { error: `Cannot convert between '${from}' and '${to}'` };
-}
-
 function runCurrentTime() {
   const now = new Date();
   return { iso: now.toISOString(), utc: now.toUTCString(), unixSeconds: Math.floor(now.getTime() / 1000) };
@@ -1162,36 +1037,6 @@ function runGenerateSvg(sessionId, args) {
   return { created: true, file: saved, deliverArtifact: { ...saved, caption: caption || null, previewText: safeSvg } };
 }
 
-function runTransformData(args) {
-  const format = String(args?.format || "json").toLowerCase();
-  const raw = String(args?.data || "").trim();
-  if (!raw) return { error: "Missing data parameter" };
-  if (format === "csv") {
-    const lines = raw.split(/\r?\n/).filter((l) => l.trim());
-    if (lines.length === 0) return { rows: [], count: 0 };
-    const headers = lines[0].split(",").map((h) => h.trim().replace(/^"|"$/g, ""));
-    const rows = lines.slice(1).map((line) => {
-      const cols = line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
-      const obj = {};
-      headers.forEach((h, i) => { obj[h || `col_${i}`] = cols[i] ?? ""; });
-      return obj;
-    });
-    return { headers, count: rows.length, sample: rows.slice(0, 50) };
-  }
-  try {
-    const parsed = JSON.parse(raw);
-    const isArr = Array.isArray(parsed);
-    return {
-      type: isArr ? "array" : typeof parsed,
-      length: isArr ? parsed.length : Object.keys(parsed || {}).length,
-      keys: isArr ? (parsed[0] && typeof parsed[0] === "object" ? Object.keys(parsed[0]) : []) : Object.keys(parsed || {}),
-      preview: isArr ? parsed.slice(0, 25) : parsed,
-    };
-  } catch (err) {
-    return { error: `Invalid JSON: ${err.message}` };
-  }
-}
-
 export async function executeAgentTool({ name, arguments: args = {}, sessionId = "default", ip = "" }) {
   const cleanName = String(name || "").trim();
   const safeSession = sanitizeSessionId(sessionId);
@@ -1205,28 +1050,22 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
   else if (cleanName === "run_code") result = await runCodeSnippet(safeSession, safeArgs);
   else if (cleanName === "save_memory") result = { saved: true, memory: saveMemory(safeArgs) };
   else if (cleanName === "search_memory") result = { memories: safeArgs?.query ? searchMemories(safeArgs.query) : listMemories().slice(0, 25) };
-  else if (cleanName === "delete_memory") result = deleteMemory(safeArgs?.id || safeArgs?.key || "");
   else if (cleanName === "run_terminal") result = await runTerminal(safeSession, safeArgs);
   else if (cleanName === "process_status") result = runProcessStatus(safeSession, safeArgs);
-  else if (cleanName === "stop_process") result = runStopProcess(safeSession, safeArgs);
+  else if (cleanName === "stop_process") result = stopBackgroundProcess(safeSession, safeArgs?.processId);
   else if (cleanName === "install_package") result = await runInstallPackage(safeSession, safeArgs);
   else if (cleanName === "run_tests") result = await runTests(safeSession, safeArgs);
   else if (cleanName === "preview_web") result = runPreviewWeb(safeSession, safeArgs);
-  else if (cleanName === "generate_audio") result = await runGenerateAudio(safeSession, safeArgs);
   else if (cleanName === "generate_image") result = await runGenerateImage(safeSession, safeArgs);
-  else if (cleanName === "generate_video") result = await runGenerateVideo(safeSession, safeArgs);
   else if (cleanName === "http_request") result = await runHttpRequest(safeArgs);
   else if (cleanName === "web_search") result = await runWebSearch(safeArgs);
   else if (cleanName === "web_fetch") result = await runWebFetch(safeArgs);
   else if (cleanName === "router_status") result = await runRouterStatus();
   else if (cleanName === "calculator") result = runCalculator(safeArgs);
-  else if (cleanName === "encode_decode") result = runEncodeDecode(safeArgs);
-  else if (cleanName === "convert_units") result = runConvertUnits(safeArgs);
   else if (cleanName === "current_time") result = runCurrentTime();
-  else if (cleanName === "list_files") result = { count: listWorkspaceFiles(safeSession).length, files: listWorkspaceFiles(safeSession) };
-  else if (cleanName === "find_files") result = runFindFiles(safeSession, safeArgs);
+  else if (cleanName === "list_files") result = runListFiles(safeSession, safeArgs);
   else if (cleanName === "grep_search") result = runGrepSearch(safeSession, safeArgs);
-  else if (cleanName === "read_file" || cleanName === "read_document") result = runReadFile(safeSession, safeArgs);
+  else if (cleanName === "read_file") result = runReadFile(safeSession, safeArgs);
   else if (cleanName === "write_file") result = runWriteFile(safeSession, safeArgs);
   else if (cleanName === "patch_file") result = runPatchFile(safeSession, safeArgs);
   else if (cleanName === "move_file") result = runMoveFile(safeSession, safeArgs);
@@ -1234,11 +1073,9 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
   else if (cleanName === "delete_file") result = deleteWorkspaceFile(safeSession, safeArgs?.path || "");
   else if (cleanName === "send_file") result = runSendFile(safeSession, safeArgs);
   else if (cleanName === "generate_svg") result = runGenerateSvg(safeSession, safeArgs);
-  else if (cleanName === "transform_data") result = runTransformData(safeArgs);
   else if (cleanName === "list_skills") result = { skills: listAgentSkills() };
   else if (cleanName === "read_skill") result = { skill: getAgentSkill(safeArgs?.slug || "") };
   else if (cleanName === "install_skill") result = { installed: true, skill: await installAgentSkill(safeArgs) };
-  else if (cleanName === "delete_skill") result = deleteAgentSkill(safeArgs?.slug || "");
   else throw new Error(`Unknown tool: ${cleanName}`);
 
   const artifact = result?.deliverArtifact || null;
@@ -1249,7 +1086,7 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
     result = rest;
   }
 
-  if (["run_terminal", "run_code", "install_package", "install_skill", "delete_skill", "delete_file", "stop_process"].includes(cleanName)) {
+  if (["run_terminal", "run_code", "install_package", "install_skill", "delete_file", "stop_process"].includes(cleanName)) {
     const detailText = cleanName === "run_terminal"
       ? `[${safeArgs?.cwd || "workspace"}${safeArgs?.background ? ":bg" : ""}] ${String(safeArgs?.command || "").slice(0, 200)}`
       : JSON.stringify(safeArgs || {}).slice(0, 200);

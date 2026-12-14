@@ -25,7 +25,6 @@ const APPROVAL_REQUIRED_TOOLS = new Set([
   "patch_file",
   "delete_file",
   "install_skill",
-  "delete_skill",
   "http_request",
 ]);
 
@@ -559,7 +558,6 @@ export function serializeRunSnapshot(run) {
     artifacts: run.artifacts,
     sources: run.sources,
     usage: run.usage,
-    compareResults: run.compareResults,
     pendingApproval: run.pendingApproval,
     pendingQuestion: run.pendingQuestion,
     pendingPlanApproval: run.pendingPlanApproval,
@@ -660,7 +658,6 @@ export function startChatRun({
   baseMessages,
   mode,
   model,
-  compareModel,
   tools = [],
   sampling = {},
   planMode = false,
@@ -674,24 +671,16 @@ export function startChatRun({
 
   const runId = createUuidV4();
   const assistantMessageId = createUuidV4();
-  const effectiveMode = ["chat", "agent", "compare"].includes(mode) ? mode : "chat";
-  const isCompare = effectiveMode === "compare" && compareModel?.requestModel;
+  const effectiveMode = mode === "agent" ? "agent" : "chat";
 
   const existing = getChatSession(safeSessionId);
   const carriedPlan = Array.isArray(existing?.plan) ? existing.plan : [];
-
-  const initialCompare = isCompare
-    ? [
-        { key: "a", modelName: model.name, requestModel: model.requestModel, content: "", ttftMs: null, totalMs: null, status: "streaming" },
-        { key: "b", modelName: compareModel.name, requestModel: compareModel.requestModel, content: "", ttftMs: null, totalMs: null, status: "streaming" },
-      ]
-    : null;
 
   const assistantMsg = {
     id: assistantMessageId,
     role: "assistant",
     mode: effectiveMode,
-    modelName: isCompare ? `${model.name} vs ${compareModel.name}` : model.name,
+    modelName: model.name,
     content: "",
     blocks: [],
     plan: carriedPlan,
@@ -699,7 +688,6 @@ export function startChatRun({
     artifacts: [],
     sources: [],
     usage: null,
-    compareResults: initialCompare,
     createdAt: new Date().toISOString(),
     status: "streaming",
   };
@@ -716,7 +704,6 @@ export function startChatRun({
     providerName: model.providerName || existing?.providerName || "",
     modelId: model.id || existing?.modelId || "",
     modelName: model.name || existing?.modelName || "",
-    compareModelId: compareModel?.id || existing?.compareModelId || "",
     messages: [...baseMessages, assistantMsg],
     updatedAt: new Date().toISOString(),
   });
@@ -739,7 +726,6 @@ export function startChatRun({
     artifacts: [],
     sources: [],
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
-    compareResults: initialCompare,
     pendingApproval: null,
     approvalResolver: null,
     pendingQuestion: null,
@@ -778,7 +764,6 @@ export function startChatRun({
               artifacts: run.artifacts,
               sources: run.sources,
               usage: run.usage,
-              compareResults: run.compareResults,
               status: run.status === "running" ? "streaming" : run.status,
             }
           : m
@@ -903,54 +888,6 @@ export function startChatRun({
 
   (async () => {
     try {
-      if (isCompare) {
-        const pair = [model, compareModel];
-        const convMsgs = [
-          ...(sampling?.systemPrompt?.trim() ? [{ role: "system", content: sampling.systemPrompt.trim() }] : []),
-          ...baseMessages.map((m) => ({
-            role: m.role,
-            content: m.role === "user" ? buildUserContent(m, safeSessionId) : textValue(m.content),
-          })),
-        ];
-
-        await Promise.all(
-          pair.map(async (slotModel, idx) => {
-            const started = Date.now();
-            try {
-              const res = await executeTurnWithRetry({
-                modelId: slotModel.requestModel || slotModel.id,
-                messages: convMsgs,
-                tools: [],
-                sampling,
-                thinkingEffort,
-                signal: run.controller.signal,
-                onTextChunk: (piece, partial) => {
-                  if (run.compareResults[idx].ttftMs === null) {
-                    run.compareResults[idx].ttftMs = Date.now() - started;
-                  }
-                  run.compareResults[idx].content = partial;
-                  run.content = run.compareResults.map((r) => `### ${r.modelName}\n${r.content}`).join("\n\n---\n\n");
-                  emitDelta({ kind: "compare_chunk", index: idx, chunk: piece, ttftMs: run.compareResults[idx].ttftMs });
-                },
-              });
-              run.compareResults[idx].content = res.text || run.compareResults[idx].content || "(No response)";
-              run.compareResults[idx].totalMs = Date.now() - started;
-              run.compareResults[idx].status = "done";
-              run.content = run.compareResults.map((r) => `### ${r.modelName}\n${r.content}`).join("\n\n---\n\n");
-              emitUpdate(true);
-            } catch (err) {
-              run.compareResults[idx].content = `Error: ${textValue(err?.message || err)}`;
-              run.compareResults[idx].totalMs = Date.now() - started;
-              run.compareResults[idx].status = "error";
-              emitUpdate(true);
-            }
-          })
-        );
-        run.status = "done";
-        emitUpdate(true);
-        return;
-      }
-
       const isAgent = effectiveMode === "agent";
       const hasTools = Array.isArray(tools) && tools.length > 0;
       const { dir: workspaceDir } = getSessionDir(safeSessionId);
@@ -1009,7 +946,7 @@ export function startChatRun({
         ? [
             {
               role: "system",
-              content: `You are a Hermes/Claude-class autonomous AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd and background=true for >60s jobs), inline code execution (run_code), background job monitoring (process_status, stop_process), git inspection (git_tool), VPS services & health (check_services, vps_info), interactive clarifying questions (ask_user), plan proposals (propose_plan), live task checklist (update_plan), persistent memory (save_memory, search_memory, delete_memory), workspace file tools (list_files, find_files, grep_search, read_file, write_file, patch_file, move_file, archive_files, delete_file, send_file), live web preview (preview_web), media tools (generate_svg, generate_image, generate_audio, generate_video), HTTP REST client (http_request), live web_search & web_fetch, skills manager (list_skills, read_skill, install_skill, delete_skill), router_status, transform_data, encode_decode, convert_units, calculator, and clock.${workspaceContext}${skillsCatalog}${memSummary}${activePlanSummary}${planModePrompt}${explicitSkillContext}${thinkingHint}${customSys}\n\nOperating rules:\n1. Never stop mid-task: work autonomously end-to-end across as many tool steps as needed until the task is genuinely complete.\n2. Whenever you need clarification, preferences, or a choice from the user (instead of writing plain A/B text options), call ask_user with clear structured options.\n3. For multi-step projects, publish and keep update_plan updated as steps move from pending -> in_progress -> done.\n4. For long-running commands (>60s like video rendering, large npm installs, builds), set background=true on run_terminal and monitor via process_status instead of blocking.\n5. Deliver created docs, code, media, archives, and web previews with write_file/send_file/preview_web/archive_files so they appear in chat and the Artifacts panel.\n6. When using web_search or web_fetch, ground factual statements in the retrieved pages.\n7. Use crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Keep brief natural narration between tool phases.`,
+              content: `You are a Hermes/Claude-class autonomous AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd and background=true for >60s jobs), inline code execution (run_code), background job monitoring (process_status, stop_process), git inspection (git_tool), VPS services & health (check_services, vps_info), interactive clarifying questions (ask_user), plan proposals (propose_plan), live task checklist (update_plan), persistent memory (save_memory, search_memory), workspace file tools (list_files, grep_search, read_file, write_file, patch_file, move_file, archive_files, delete_file, send_file), live web preview (preview_web), visual tools (generate_svg, generate_image), HTTP REST client (http_request), live web_search & web_fetch, skills manager (list_skills, read_skill, install_skill), router_status, calculator, and clock.${workspaceContext}${skillsCatalog}${memSummary}${activePlanSummary}${planModePrompt}${explicitSkillContext}${thinkingHint}${customSys}\n\nOperating rules:\n1. Never stop mid-task: work autonomously end-to-end across as many tool steps as needed until the task is genuinely complete.\n2. Whenever you need clarification, preferences, or a choice from the user (instead of writing plain A/B text options), call ask_user with clear structured options.\n3. For multi-step projects, publish and keep update_plan updated as steps move from pending -> in_progress -> done.\n4. For long-running commands (>60s like video rendering, large npm installs, builds), set background=true on run_terminal and monitor via process_status instead of blocking.\n5. Deliver created docs, code, media, archives, and web previews with write_file/send_file/preview_web/archive_files so they appear in chat and the Workspace panel.\n6. When using web_search or web_fetch, ground factual statements in the retrieved pages.\n7. Use crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Keep brief natural narration between tool phases.`,
             },
             ...convMsgs,
           ]
@@ -1017,7 +954,7 @@ export function startChatRun({
           ? [
               {
                 role: "system",
-                content: `You are a Claude-class conversational AI assistant inside JakyRouter Playground with live web search & page reading (web_search, web_fetch), interactive clarifying questions (ask_user), interactive Artifacts (preview_web, generate_svg, write_file, send_file), session file reading (list_files, read_file), skills (list_skills, read_skill), persistent memory (search_memory, save_memory), exact utilities (calculator, convert_units, encode_decode, transform_data, router_status, current_time).${workspaceContext}${skillsCatalog}${memSummary}${explicitSkillContext}${thinkingHint}${customSys}\n\nGuidelines:\n1. Use web_search (and web_fetch when deeper verification helps) for recent events, docs, prices, benchmarks, or anything requiring up-to-date facts; sources automatically display as rich citation cards below your reply.\n2. When requirements are genuinely ambiguous and need user choices, call ask_user instead of plain A/B text.\n3. For interactive web apps, slide decks, diagrams, or full documents, deliver them via preview_web, generate_svg, or write_file so they open cleanly in the Artifacts panel.\n4. Format replies in crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks).`,
+                content: `You are a Claude-class conversational AI assistant inside JakyRouter Playground with live web search & page reading (web_search, web_fetch), interactive clarifying questions (ask_user), interactive Artifacts (preview_web, generate_svg, write_file, send_file), session file reading (list_files, read_file), skills (list_skills, read_skill), persistent memory (search_memory, save_memory), calculator, and current_time.${workspaceContext}${skillsCatalog}${memSummary}${explicitSkillContext}${thinkingHint}${customSys}\n\nGuidelines:\n1. Use web_search (and web_fetch when deeper verification helps) for recent events, docs, prices, benchmarks, or anything requiring up-to-date facts; sources automatically display as rich citation cards after your reply.\n2. When requirements are genuinely ambiguous and need user choices, call ask_user instead of plain A/B text.\n3. For interactive web apps, slide decks, diagrams, or full documents, deliver them via preview_web, generate_svg, or write_file so they open cleanly in the Workspace Artifact panel.\n4. Format replies in crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks).`,
               },
               ...convMsgs,
             ]
@@ -1316,11 +1253,11 @@ export function startChatRun({
             }
             if (Array.isArray(out.plan)) run.plan = out.plan;
             if (Array.isArray(out.sources)) mergeSources(out.sources);
-            if (["write_file", "patch_file", "delete_file", "send_file", "generate_svg", "generate_image", "generate_audio", "generate_video", "preview_web", "run_terminal", "install_package"].includes(toolName)) {
+            if (["write_file", "patch_file", "move_file", "archive_files", "delete_file", "send_file", "generate_svg", "generate_image", "preview_web", "run_terminal", "run_code", "install_package"].includes(toolName)) {
               run.workspaceDirty = true;
             }
-            if (["install_skill", "delete_skill"].includes(toolName)) run.skillsDirty = true;
-            if (["save_memory", "delete_memory"].includes(toolName)) run.memoryDirty = true;
+            if (toolName === "install_skill") run.skillsDirty = true;
+            if (toolName === "save_memory") run.memoryDirty = true;
           } catch (toolErr) {
             ok = false;
             toolOutput = { error: textValue(toolErr?.message || toolErr) };
