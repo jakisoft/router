@@ -1,6 +1,7 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -277,7 +278,80 @@ function execInWorkspace(sessionId, command, timeoutMs = TERMINAL_TIMEOUT_MS, re
   });
 }
 
-function spawnBackgroundProcess(sessionId, command, requestedCwd = "") {
+const SELF_RESERVED_PORTS = new Set([20127, 20128]);
+
+function probeTcpHost(host, port, timeoutMs = 900) {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host, port });
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      try { socket.destroy(); } catch {}
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("timeout", () => finish(false));
+    socket.once("error", () => finish(false));
+  });
+}
+
+async function probeLocalPort(port, timeoutMs = 900) {
+  if (await probeTcpHost("127.0.0.1", port, timeoutMs)) {
+    return { reachable: true, host: "127.0.0.1" };
+  }
+  if (await probeTcpHost("::1", port, timeoutMs)) {
+    return { reachable: true, host: "::1" };
+  }
+  return { reachable: false, host: "" };
+}
+
+function detectLivePortsForPid(rootPid) {
+  if (!Number.isInteger(rootPid) || rootPid <= 0) return [];
+  try {
+    const pidSet = new Set([rootPid]);
+    const psOut = execFileSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8", timeout: 1200 });
+    const childrenByParent = new Map();
+    for (const line of psOut.split(/\r?\n/)) {
+      const m = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+      if (!m) continue;
+      const pid = Number.parseInt(m[1], 10);
+      const ppid = Number.parseInt(m[2], 10);
+      if (!childrenByParent.has(ppid)) childrenByParent.set(ppid, []);
+      childrenByParent.get(ppid).push(pid);
+    }
+    const queue = [rootPid];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      for (const kid of childrenByParent.get(cur) || []) {
+        if (!pidSet.has(kid)) {
+          pidSet.add(kid);
+          queue.push(kid);
+        }
+      }
+    }
+    const ssOut = execFileSync("ss", ["-tlnp"], { encoding: "utf8", timeout: 1200 });
+    const ports = new Set();
+    for (const line of ssOut.split(/\r?\n/)) {
+      const pm = /(?:\*|0\.0\.0\.0|127\.0\.0\.1|\[::\]|\[::1\]):(\d{4,5})\s/.exec(line);
+      if (!pm) continue;
+      const port = Number.parseInt(pm[1], 10);
+      if (port < 1024 || port > 65535 || SELF_RESERVED_PORTS.has(port)) continue;
+      for (const m of line.matchAll(/pid=(\d+)/g)) {
+        if (pidSet.has(Number.parseInt(m[1], 10))) {
+          ports.add(port);
+          break;
+        }
+      }
+    }
+    return Array.from(ports);
+  } catch {
+    return [];
+  }
+}
+
+async function spawnBackgroundProcess(sessionId, command, requestedCwd = "") {
   const safeCmd = assertSafeCommand(command);
   const { safeId, dir: workspaceDir } = getSessionDir(sessionId);
   const cwd = resolveExecCwd(sessionId, requestedCwd);
@@ -312,12 +386,18 @@ function spawnBackgroundProcess(sessionId, command, requestedCwd = "") {
 
   BG_PROCESSES.set(processId, record);
 
+  let resolveEarlyExit = null;
+  const earlyExitPromise = new Promise((resolve) => {
+    resolveEarlyExit = resolve;
+  });
+
   child.on("exit", (code, signal) => {
     record.status = code === 0 ? "done" : "failed";
     record.exitCode = typeof code === "number" ? code : null;
     record.signal = signal || null;
     record.finishedAt = Date.now();
     try { fs.closeSync(outFd); } catch {}
+    resolveEarlyExit?.();
   });
 
   child.on("error", (err) => {
@@ -326,18 +406,47 @@ function spawnBackgroundProcess(sessionId, command, requestedCwd = "") {
     record.finishedAt = Date.now();
     try { fs.appendFileSync(logFullPath, `\n[spawn error] ${err?.message || err}\n`); } catch {}
     try { fs.closeSync(outFd); } catch {}
+    resolveEarlyExit?.();
   });
 
   child.unref();
 
+  await Promise.race([
+    earlyExitPromise,
+    new Promise((resolve) => setTimeout(resolve, 1200)),
+  ]);
+
+  let alive = record.status === "running";
+  if (alive && record.pid) {
+    try {
+      process.kill(record.pid, 0);
+    } catch {
+      alive = false;
+      record.status = "done";
+      record.finishedAt = Date.now();
+    }
+  }
+
+  const detectedPorts = alive ? detectLivePortsForPid(record.pid) : [];
+  const outputTail = readTailLines(logFullPath, 40, 4000);
+
   return {
-    started: true,
+    started: alive,
     background: true,
+    alive,
+    status: record.status,
+    exitCode: record.exitCode,
     processId,
     pid: child.pid,
     cwd,
     logPath: logRelPath,
-    note: "Background process started. Call process_status with this processId to monitor output and completion.",
+    detectedPorts,
+    outputTail,
+    note: !alive
+      ? "Process exited immediately. Inspect outputTail, fix the root cause, and restart before reporting success."
+      : detectedPorts.length > 0
+      ? `Process is running and listening on port(s): ${detectedPorts.join(", ")}. Call preview_web({ port: ${detectedPorts[0]} }) to attach live preview.`
+      : "Background process is running. Call process_status to check startup logs and detectedPorts once ready.",
   };
 }
 
@@ -471,6 +580,8 @@ function runProcessStatus(sessionId, args) {
     }
   }
 
+  const detectedPorts = alive ? detectLivePortsForPid(rec.pid) : [];
+
   return {
     processId: rec.processId,
     pid: rec.pid,
@@ -481,6 +592,7 @@ function runProcessStatus(sessionId, args) {
     exitCode: rec.exitCode,
     signal: rec.signal,
     logPath: rec.logPath,
+    detectedPorts,
     elapsedSec: Number((((rec.finishedAt || Date.now()) - rec.startedAt) / 1000).toFixed(1)),
     outputTail: readTailLines(rec.logFullPath, tailLines),
   };
@@ -490,7 +602,7 @@ async function runTerminal(sessionId, args) {
   const command = String(args?.command || "").trim();
   if (!command) return { error: "Missing command parameter" };
   if (args?.background) {
-    return spawnBackgroundProcess(sessionId, command, args?.cwd);
+    return await spawnBackgroundProcess(sessionId, command, args?.cwd);
   }
   return await execInWorkspace(sessionId, command, args?.timeoutMs, args?.cwd);
 }
@@ -749,9 +861,17 @@ function runSuggestAgentMode(args) {
   };
 }
 
-function runPreviewWeb(sessionId, args) {
+async function runPreviewWeb(sessionId, args) {
   const livePort = args?.port !== undefined && args?.port !== null ? Number.parseInt(String(args.port), 10) : NaN;
   if (Number.isInteger(livePort) && livePort >= 1024 && livePort <= 65535 && livePort !== 20127 && livePort !== 20128) {
+    const probe = await probeLocalPort(livePort, 1500);
+    if (!probe.reachable) {
+      return {
+        previewReady: false,
+        port: livePort,
+        error: `No web server is currently listening on localhost:${livePort}. Start the server with run_terminal(background=true), confirm alive=true and detectedPorts via process_status, then call preview_web({ port: ${livePort} }) again.`,
+      };
+    }
     const rawUrlPath = String(args?.urlPath || "/").trim();
     const urlPath = rawUrlPath.startsWith("/") ? rawUrlPath : `/${rawUrlPath}`;
     const proxyUrl = `/api/dashboard/chat/preview-proxy/${livePort}${urlPath}`;
@@ -759,6 +879,7 @@ function runPreviewWeb(sessionId, args) {
     return {
       previewReady: true,
       port: livePort,
+      host: probe.host,
       urlPath,
       proxyUrl,
       deliverArtifact: {
@@ -1147,7 +1268,7 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
   else if (cleanName === "stop_process") result = stopBackgroundProcess(safeSession, safeArgs?.processId);
   else if (cleanName === "install_package") result = await runInstallPackage(safeSession, safeArgs);
   else if (cleanName === "run_tests") result = await runTests(safeSession, safeArgs);
-  else if (cleanName === "preview_web") result = runPreviewWeb(safeSession, safeArgs);
+  else if (cleanName === "preview_web") result = await runPreviewWeb(safeSession, safeArgs);
   else if (cleanName === "suggest_agent_mode") result = runSuggestAgentMode(safeArgs);
   else if (cleanName === "generate_image") result = await runGenerateImage(safeSession, safeArgs);
   else if (cleanName === "http_request") result = await runHttpRequest(safeArgs);

@@ -5,17 +5,24 @@ const SELF_PORTS = new Set([20127, 20128]);
 const SKIP_REQ_HEADERS = new Set(["host", "connection", "content-length", "accept-encoding", "cookie"]);
 const SKIP_RES_HEADERS = new Set(["content-encoding", "content-length", "transfer-encoding", "connection", "x-frame-options", "content-security-policy", "content-security-policy-report-only"]);
 
+function buildProxyShimScript(basePath) {
+  const prefix = basePath.endsWith("/") ? basePath.slice(0, -1) : basePath;
+  const serialized = JSON.stringify(prefix);
+  return `<script>(function(){var p=${serialized};function rw(u){if(typeof u==="string"&&u.startsWith("/")&&!u.startsWith("//")&&!u.startsWith(p+"/")&&u!==p){return p+u;}return u;}var of=window.fetch;if(typeof of==="function"){window.fetch=function(i,n){if(typeof i==="string"){i=rw(i);}else if(i&&typeof Request!=="undefined"&&i instanceof Request&&i.url){try{var o=new URL(i.url);if(o.origin===location.origin){var nr=rw(o.pathname+o.search);if(nr!==o.pathname+o.search){i=new Request(nr,i);}}}catch(e){}}return of.call(this,i,n);};}var ox=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){if(typeof u==="string"){arguments[1]=rw(u);}return ox.apply(this,arguments);};})();</script>`;
+}
+
 function rewriteHtmlForProxy(html, basePath) {
   const safeBase = basePath.endsWith("/") ? basePath : `${basePath}/`;
+  const shim = buildProxyShimScript(basePath);
   let out = String(html || "");
   out = out.replace(
     /(\s(?:src|href|action|poster)\s*=\s*["'])\/(?!\/|api\/dashboard\/chat\/preview-proxy\/)/gi,
     `$1${safeBase}`
   );
   if (/<head[^>]*>/i.test(out)) {
-    out = out.replace(/<head([^>]*)>/i, `<head$1><base href="${safeBase}">`);
+    out = out.replace(/<head([^>]*)>/i, `<head$1><base href="${safeBase}">${shim}`);
   } else {
-    out = `<base href="${safeBase}">${out}`;
+    out = `<base href="${safeBase}">${shim}${out}`;
   }
   return out;
 }
@@ -26,6 +33,37 @@ function rewriteCssForProxy(css, basePath) {
     /url\(\s*(['"]?)\/(?!\/|api\/dashboard\/chat\/preview-proxy\/)/gi,
     `url($1${safeBase}`
   );
+}
+
+function rewriteJsForProxy(js, basePath) {
+  const safeBase = basePath.endsWith("/") ? basePath : `${basePath}/`;
+  return String(js || "")
+    .replace(
+      /((?:from|import)\s*["'])\/(?!\/|api\/dashboard\/chat\/preview-proxy\/)/g,
+      `$1${safeBase}`
+    )
+    .replace(
+      /(import\(\s*["'])\/(?!\/|api\/dashboard\/chat\/preview-proxy\/)/g,
+      `$1${safeBase}`
+    );
+}
+
+async function fetchUpstreamWithFallback(port, subPath, search, init) {
+  const hosts = ["127.0.0.1", "[::1]"];
+  let lastErr = null;
+  for (const host of hosts) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const targetUrl = `http://${host}:${port}/${subPath}${search || ""}`;
+      return await fetch(targetUrl, { ...init, signal: controller.signal });
+    } catch (err) {
+      lastErr = err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr || new Error("Upstream unreachable");
 }
 
 async function handleProxy(request, context) {
@@ -41,7 +79,6 @@ async function handleProxy(request, context) {
   const slugParts = Array.isArray(params?.slug) ? params.slug : [];
   const subPath = slugParts.map((s) => encodeURIComponent(s)).join("/");
   const incomingUrl = new URL(request.url);
-  const targetUrl = `http://127.0.0.1:${port}/${subPath}${incomingUrl.search || ""}`;
   const proxyBase = `/api/dashboard/chat/preview-proxy/${port}`;
 
   const fwdHeaders = new Headers();
@@ -54,17 +91,15 @@ async function handleProxy(request, context) {
 
   const method = request.method || "GET";
   const hasBody = !["GET", "HEAD"].includes(method.toUpperCase());
+  const bodyBuffer = hasBody ? await request.arrayBuffer() : undefined;
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    const upstream = await fetch(targetUrl, {
+    const upstream = await fetchUpstreamWithFallback(port, subPath, incomingUrl.search || "", {
       method,
       headers: fwdHeaders,
-      body: hasBody ? await request.arrayBuffer() : undefined,
+      body: bodyBuffer,
       redirect: "manual",
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timer));
+    });
 
     const resHeaders = new Headers();
     upstream.headers.forEach((value, key) => {
@@ -96,6 +131,13 @@ async function handleProxy(request, context) {
     if (contentType.includes("text/css")) {
       const css = await upstream.text();
       return new NextResponse(rewriteCssForProxy(css, proxyBase), {
+        status: upstream.status,
+        headers: resHeaders,
+      });
+    }
+    if (contentType.includes("javascript") || contentType.includes("ecmascript")) {
+      const js = await upstream.text();
+      return new NextResponse(rewriteJsForProxy(js, proxyBase), {
         status: upstream.status,
         headers: resHeaders,
       });
