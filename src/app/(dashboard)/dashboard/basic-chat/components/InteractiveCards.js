@@ -475,9 +475,9 @@ export function CitationsCluster({ sources = [] }) {
         }`}
         aria-expanded={open}
       >
-        <span className="flex items-center -space-x-1.5">
+        <span className="isolate flex items-center -space-x-1.5">
           {stackItems.map((item, idx) => (
-            <span key={`${item.url}-${idx}`} className="relative ring-2 ring-bg rounded-full" style={{ zIndex: 10 - idx }}>
+            <span key={`${item.url}-${idx}`} className="relative ring-2 ring-bg rounded-full" style={{ zIndex: 5 - idx }}>
               <SourceFavicon url={item.url} sizeClass="size-5" />
             </span>
           ))}

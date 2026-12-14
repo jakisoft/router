@@ -2244,7 +2244,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
             isNearBottomRef.current = distFromBottom < 96;
             setShowScrollDown(distFromBottom > 260);
           }}
-          className="relative flex-1 overflow-y-auto custom-scrollbar"
+          className="relative isolate z-0 flex-1 overflow-y-auto custom-scrollbar"
         >
           <div className="mx-auto w-full max-w-3xl px-3.5 sm:px-6 pt-6 pb-8">
             {(loadingData || loadingSession) && messages.length === 0 ? (
@@ -2667,7 +2667,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                           </div>
                         )}
 
-                        {sources.length > 0 && <CitationsCluster sources={sources} />}
+                        {!isStreaming && sources.length > 0 && <CitationsCluster sources={sources} />}
 
                         {!isStreaming && (
                           <div className={`mt-2.5 flex items-center gap-1 flex-wrap transition-opacity ${isLastAssistant ? "opacity-85 hover:opacity-100" : "opacity-65 sm:opacity-0 sm:group-hover:opacity-100"}`}>
@@ -2730,7 +2730,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           )}
         </div>
 
-        <div className="shrink-0 px-3 sm:px-6 pb-3 sm:pb-5 pt-2 bg-gradient-to-t from-bg/75 via-bg/40 to-transparent backdrop-blur-xl">
+        <div className="relative z-30 shrink-0 px-3 sm:px-6 pb-3 sm:pb-5 pt-2 bg-gradient-to-t from-bg/75 via-bg/40 to-transparent backdrop-blur-xl">
           <LiveTaskTracker
             plan={sessionPlan}
             isRunning={isSending}
@@ -2787,7 +2787,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           <div className="mx-auto w-full max-w-3xl" ref={composerControlsRef}>
             <div className="relative rounded-3xl glass-modal p-3 sm:p-3.5 transition-all focus-within:border-primary/45 focus-within:shadow-[var(--shadow-warm)]">
               {showSlashMenu && (slashSkillItems.length > 0 || slashQuickActions.length > 0) && (
-                <div className="absolute left-0 right-0 bottom-[calc(100%+10px)] z-30 rounded-2xl glass-menu p-2.5 scale-in space-y-2">
+                <div className="absolute left-0 right-0 bottom-[calc(100%+10px)] z-40 rounded-2xl glass-menu p-2.5 scale-in space-y-2">
                   <div className="flex items-center justify-between gap-2 px-1 pb-1.5 border-b border-border/50">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                       <Wand2 className="size-3.5 text-primary" /><span>Skills &amp; Commands</span>
@@ -2843,21 +2843,69 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
               )}
 
               {attachMenuOpen && (
-                <div className="absolute left-0 bottom-[calc(100%+10px)] z-30 w-[min(265px,100%)] rounded-2xl glass-menu p-1.5 scale-in">
-                  <button type="button" onClick={() => { setAttachMenuOpen(false); cameraInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                <div className="absolute left-0 bottom-[calc(100%+10px)] z-40 w-[min(300px,100%)] max-h-[60vh] overflow-y-auto custom-scrollbar rounded-2xl glass-menu p-1.5 scale-in">
+                  <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Lampiran</div>
+                  <button type="button" onClick={() => { setAttachMenuOpen(false); cameraInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
                     <Camera className="size-4 text-primary shrink-0" /><div><p className="font-semibold">Ambil Foto</p><p className="text-[10px] text-text-muted">Foto langsung dari kamera</p></div>
                   </button>
-                  <button type="button" onClick={() => { setAttachMenuOpen(false); imageInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                  <button type="button" onClick={() => { setAttachMenuOpen(false); imageInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
                     <ImageIcon className="size-4 text-sky-500 shrink-0" /><div><p className="font-semibold">Tambahkan Media</p><p className="text-[10px] text-text-muted">Gambar, Audio, atau Video</p></div>
                   </button>
-                  <button type="button" onClick={() => { setAttachMenuOpen(false); docInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                  <button type="button" onClick={() => { setAttachMenuOpen(false); docInputRef.current?.click(); }} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
                     <FileText className="size-4 text-emerald-500 shrink-0" /><div><p className="font-semibold">Tambahkan File</p><p className="text-[10px] text-text-muted">PDF, DOCX, XLSX, PPTX, ZIP, kode</p></div>
                   </button>
+
+                  {mode !== "compare" && (
+                    <>
+                      <div className="my-1.5 border-t border-border/50" />
+                      <div className="px-3 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Kemampuan</div>
+
+                      {mode === "chat" && (
+                        <button type="button" onClick={() => setChatWebSearch((v) => !v)} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                          <span className="flex items-center gap-2.5 min-w-0"><Globe className="size-4 text-sky-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Web Search</span><span className="block text-[10px] text-text-muted">Cari info terbaru + sumber</span></span></span>
+                          <span className={`h-5 w-9 rounded-full p-0.5 transition-colors shrink-0 ${chatWebSearch ? "bg-sky-500" : "bg-black/20 dark:bg-white/20"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${chatWebSearch ? "translate-x-4" : "translate-x-0"}`} /></span>
+                        </button>
+                      )}
+
+                      {mode === "agent" && (
+                        <button type="button" onClick={() => setPlanMode((v) => !v)} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                          <span className="flex items-center gap-2.5 min-w-0"><ClipboardCheck className="size-4 text-amber-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Plan Mode</span><span className="block text-[10px] text-text-muted">Setujui rencana sebelum eksekusi</span></span></span>
+                          <span className={`h-5 w-9 rounded-full p-0.5 transition-colors shrink-0 ${planMode ? "bg-amber-500" : "bg-black/20 dark:bg-white/20"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${planMode ? "translate-x-4" : "translate-x-0"}`} /></span>
+                        </button>
+                      )}
+
+                      <button type="button" onClick={() => { setAttachMenuOpen(false); setSlashMenuForceOpen(true); setTimeout(() => textareaRef.current?.focus(), 20); }} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                        <span className="flex items-center gap-2.5 min-w-0"><Slash className="size-4 text-violet-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Skills &amp; Commands</span><span className="block text-[10px] text-text-muted">Panggil skill dengan /</span></span></span>
+                        <span className="text-[10px] font-mono text-text-muted shrink-0">{skills.length}</span>
+                      </button>
+
+                      <button type="button" onClick={() => { setAttachMenuOpen(false); setToolsModalOpen(true); setToolSearch(""); setToolCategory("all"); }} className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                        <span className="flex items-center gap-2.5 min-w-0"><Wrench className="size-4 text-primary shrink-0" /><span className="min-w-0"><span className="block font-semibold">Tools</span><span className="block text-[10px] text-text-muted">{mode === "agent" ? "Alat agent & aturan approval" : "Alat yang aktif di chat"}</span></span></span>
+                        <span className="px-1.5 rounded-full bg-primary/15 text-primary text-[10px] font-mono shrink-0">{enabledToolCount}</span>
+                      </button>
+                    </>
+                  )}
+
+                  <div className="my-1.5 border-t border-border/50" />
+                  <div className="px-3 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Extended Thinking</div>
+                  <div className="grid grid-cols-5 gap-1 px-1.5 pb-1">
+                    {THINKING_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setThinkingEffort(opt.id)}
+                        title={opt.desc}
+                        className={`h-7 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${thinkingEffort === opt.id ? "bg-primary text-white" : "glass-pill text-text-muted hover:text-text-main"}`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
               {modeMenuOpen && (
-                <div className="absolute left-0 bottom-[calc(100%+10px)] z-30 w-[min(280px,100%)] rounded-2xl glass-menu p-1.5 scale-in">
+                <div className="absolute left-0 bottom-[calc(100%+10px)] z-40 w-[min(280px,100%)] rounded-2xl glass-menu p-1.5 scale-in">
                   {[
                     { id: "chat", label: "Chat Mode", desc: "Fast streaming with vision, files & Artifacts.", icon: MessageSquare },
                     { id: "agent", label: "Agent Mode", desc: "Unlimited turns, questions, plans & VPS tools.", icon: Bot },
@@ -2879,26 +2927,6 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                       </button>
                     );
                   })}
-                </div>
-              )}
-
-              {thinkingMenuOpen && (
-                <div className="absolute left-0 sm:left-24 bottom-[calc(100%+10px)] z-30 w-[min(250px,100%)] rounded-2xl glass-menu p-1.5 scale-in">
-                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Extended Thinking</div>
-                  {THINKING_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => { setThinkingEffort(opt.id); setThinkingMenuOpen(false); }}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${thinkingEffort === opt.id ? "bg-primary/12 text-primary" : "text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"}`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold">{opt.label}</p>
-                        <p className="text-[10px] text-text-muted">{opt.desc}</p>
-                      </div>
-                      {thinkingEffort === opt.id && <Check className="size-3.5 shrink-0" />}
-                    </button>
-                  ))}
                 </div>
               )}
 
@@ -2932,10 +2960,13 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                     type="button"
                     onClick={() => { setAttachMenuOpen((v) => !v); setModeMenuOpen(false); setThinkingMenuOpen(false); setSlashMenuForceOpen(false); }}
                     disabled={!activeModel || loadingData}
-                    className={`inline-flex items-center justify-center size-9 rounded-xl border transition-all cursor-pointer disabled:opacity-40 ${attachMenuOpen ? "border-primary/40 bg-primary/12 text-primary" : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"}`}
-                    title="Attach photo, media, archive, or file"
+                    className={`relative inline-flex items-center justify-center size-9 rounded-xl border transition-all cursor-pointer disabled:opacity-40 ${attachMenuOpen ? "border-primary/40 bg-primary/12 text-primary" : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"}`}
+                    title="Lampiran, skills, tools & pengaturan"
                   >
-                    <Paperclip className="size-4" />
+                    <Plus className={`size-4 transition-transform ${attachMenuOpen ? "rotate-45" : ""}`} />
+                    {((mode === "chat" && chatWebSearch) || (mode === "agent" && planMode) || thinkingEffort !== "auto") && (
+                      <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-primary ring-2 ring-bg" />
+                    )}
                   </button>
 
                   <button
@@ -2948,62 +2979,38 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                     <ChevronDown className={`size-3.5 transition-transform ${modeMenuOpen ? "rotate-180" : ""}`} />
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => { setThinkingMenuOpen((v) => !v); setAttachMenuOpen(false); setModeMenuOpen(false); setSlashMenuForceOpen(false); }}
-                    className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${thinkingEffort !== "auto" ? "border-primary/40 bg-primary/12 text-primary" : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"}`}
-                    title="Extended Thinking depth"
-                  >
-                    <Brain className="size-3.5" />
-                    <span className="hidden sm:inline">{activeThinkingOpt.label}</span>
-                  </button>
-
-                  {mode === "chat" && (
+                  {mode === "chat" && chatWebSearch && (
                     <button
                       type="button"
-                      onClick={() => setChatWebSearch((v) => !v)}
-                      className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${chatWebSearch ? "border-sky-500/45 bg-sky-500/14 text-sky-600 dark:text-sky-400" : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"}`}
-                      title="Toggle live web search & citations in Chat mode"
+                      onClick={() => setChatWebSearch(false)}
+                      className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-sky-500/12 text-sky-600 dark:text-sky-400 text-[11px] font-medium cursor-pointer"
+                      title="Web Search aktif (klik untuk matikan)"
                     >
-                      <Globe className="size-3.5" />
+                      <Globe className="size-3" />
                       <span className="hidden sm:inline">Search</span>
                     </button>
                   )}
-
-                  {mode === "agent" && (
+                  {mode === "agent" && planMode && (
                     <button
                       type="button"
-                      onClick={() => setPlanMode((v) => !v)}
-                      className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${planMode ? "border-amber-500/45 bg-amber-500/14 text-amber-600 dark:text-amber-400" : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"}`}
-                      title="Plan Mode: require plan approval before making changes"
+                      onClick={() => setPlanMode(false)}
+                      className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 text-[11px] font-medium cursor-pointer"
+                      title="Plan Mode aktif (klik untuk matikan)"
                     >
-                      <ClipboardCheck className="size-3.5" />
+                      <ClipboardCheck className="size-3" />
                       <span className="hidden sm:inline">Plan</span>
                     </button>
                   )}
-
-                  {mode !== "compare" && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => { setSlashMenuForceOpen((v) => !v); setAttachMenuOpen(false); setModeMenuOpen(false); setThinkingMenuOpen(false); }}
-                        className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${showSlashMenu ? "border-primary/40 bg-primary/12 text-primary" : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"}`}
-                        title="Slash skills & commands (Ctrl+/)"
-                      >
-                        <Slash className="size-3.5" />
-                        <span className="hidden sm:inline">Skills</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => { setToolsModalOpen(true); setToolSearch(""); setToolCategory("all"); setAttachMenuOpen(false); setModeMenuOpen(false); setThinkingMenuOpen(false); }}
-                        className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl border glass-pill text-text-muted hover:text-text-main hover:border-primary/35 text-xs font-medium transition-all cursor-pointer"
-                        title={mode === "agent" ? "Agent tools & approval rules" : "Chat capabilities & tools"}
-                      >
-                        <Wrench className="size-3.5" />
-                        <span className="font-mono text-[10px]">{enabledToolCount}</span>
-                      </button>
-                    </>
+                  {thinkingEffort !== "auto" && (
+                    <button
+                      type="button"
+                      onClick={() => setThinkingEffort("auto")}
+                      className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-primary/12 text-primary text-[11px] font-medium cursor-pointer"
+                      title="Reset ke Auto"
+                    >
+                      <Brain className="size-3" />
+                      <span className="hidden sm:inline">{activeThinkingOpt.label}</span>
+                    </button>
                   )}
                 </div>
 
