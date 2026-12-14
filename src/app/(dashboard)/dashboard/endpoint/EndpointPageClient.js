@@ -1266,11 +1266,11 @@ export default function APIPageClient({ machineId }) {
             </Button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-stretch">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             {keys.map((key) => (
               <div
                 key={key.id}
-                className={`group flex flex-col justify-between rounded-2xl glass-subcard p-4 transition-all hover:border-primary/30 ${key.isActive === false ? "opacity-65" : ""}`}
+                className={`group flex flex-col justify-between rounded-2xl glass-subcard p-4 sm:p-5 transition-all hover:border-primary/30 ${key.isActive === false ? "opacity-65" : ""}`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2.5 mb-2.5">
@@ -1400,60 +1400,64 @@ export default function APIPageClient({ machineId }) {
         onClose={() => {
           setShowAddModal(false);
           setNewKeyName("");
+          setNewKeyNote("");
           setNewKeyAccess(DEFAULT_KEY_ACCESS);
           setNewKeyLimits(DEFAULT_KEY_LIMITS);
           setShowNewKeyLimits(false);
         }}
       >
-        <div className="flex flex-col gap-4">
-          <Input
-            label="Key Name"
-            value={newKeyName}
-            onChange={(e) => setNewKeyName(e.target.value)}
-            placeholder="Production Key"
-          />
-          <Input
-            label="Note (Optional)"
-            value={newKeyNote}
-            onChange={(e) => setNewKeyNote(e.target.value)}
-            placeholder="e.g. Cursor IDE / Mobile App / Team"
-          />
+        <div className="flex flex-col gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Key Name"
+              required
+              value={newKeyName}
+              onChange={(e) => setNewKeyName(e.target.value)}
+              placeholder="Production Key"
+            />
+            <Input
+              label="Note (Optional)"
+              value={newKeyNote}
+              onChange={(e) => setNewKeyNote(e.target.value)}
+              placeholder="e.g. Cursor IDE / Mobile App / Team"
+            />
+          </div>
           <KeyAccessEditor
             value={newKeyAccess}
             onChange={setNewKeyAccess}
             accessOptions={accessOptions}
             loading={accessOptionsLoading}
           />
-          <div>
+          <div className="flex flex-col gap-3">
             <button
               type="button"
               onClick={() => setShowNewKeyLimits((v) => !v)}
-              className="text-xs font-medium text-primary hover:underline cursor-pointer"
+              className="self-start inline-flex items-center gap-2 px-3.5 h-9 rounded-xl glass-pill hover:border-primary/35 text-xs font-semibold text-primary transition-all cursor-pointer"
             >
-              {showNewKeyLimits ? "Hide Usage Limits & IP Whitelist" : "+ Configure Usage Limits, Expiry & IP Whitelist (Optional)"}
+              <span>{showNewKeyLimits ? "− Hide Usage Limits & IP Whitelist" : "+ Configure Usage Limits, Expiry & IP Whitelist"}</span>
             </button>
             {showNewKeyLimits && (
-              <div className="mt-2">
-                <KeyLimitsEditor value={newKeyLimits} onChange={setNewKeyLimits} />
-              </div>
+              <KeyLimitsEditor value={newKeyLimits} onChange={setNewKeyLimits} />
             )}
           </div>
-          <div className="flex flex-col-reverse sm:flex-row gap-2">
+          <div className="flex flex-col-reverse sm:flex-row gap-3 pt-3 border-t border-border/50">
             <Button
               onClick={() => {
                 setShowAddModal(false);
                 setNewKeyName("");
+                setNewKeyNote("");
                 setNewKeyAccess(DEFAULT_KEY_ACCESS);
                 setNewKeyLimits(DEFAULT_KEY_LIMITS);
                 setShowNewKeyLimits(false);
               }}
               variant="ghost"
+              size="md"
               fullWidth
             >
               Cancel
             </Button>
-            <Button onClick={handleCreateKey} fullWidth disabled={!newKeyName.trim()}>
-              Create
+            <Button onClick={handleCreateKey} size="md" fullWidth disabled={!newKeyName.trim()}>
+              Create Key
             </Button>
           </div>
         </div>

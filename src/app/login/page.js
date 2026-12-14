@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { ShieldCheck, Lock, Radio } from "lucide-react";
+import { ShieldCheck, Lock, Radio, Layers, Gauge, ShieldBan } from "lucide-react";
 import { Button, Input, Skeleton, ThemeToggle } from "@/shared/components";
 
 export default function LoginPage() {
@@ -175,8 +175,8 @@ export default function LoginPage() {
 
   if (hasPassword === null) {
     return (
-      <div className="min-h-screen flex items-center justify-center glass-stage px-6">
-        <div className="w-full max-w-sm glass-modal rounded-3xl p-7 flex flex-col gap-5">
+      <div className="min-h-screen flex items-center justify-center lg:justify-start glass-stage px-6 sm:px-12 lg:pl-28 xl:pl-40">
+        <div className="w-full max-w-[400px] glass-modal rounded-3xl p-8 flex flex-col gap-5">
           <div className="flex items-center gap-3">
             <Skeleton className="size-11 rounded-2xl" />
             <div className="space-y-2 flex-1">
@@ -184,44 +184,47 @@ export default function LoginPage() {
               <Skeleton className="h-3 w-24" />
             </div>
           </div>
-          <Skeleton className="h-10 w-full rounded-xl" />
-          <Skeleton className="h-10 w-full rounded-xl" />
+          <Skeleton className="h-11 w-full rounded-xl" />
+          <Skeleton className="h-11 w-full rounded-xl" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center glass-stage relative overflow-hidden px-5 py-10">
+    <div className="min-h-screen flex items-center justify-center lg:justify-between glass-stage relative overflow-hidden px-6 sm:px-12 md:px-16 lg:px-24 xl:px-36 2xl:px-44 py-12 gap-12">
       <div className="landing-grid absolute inset-0 pointer-events-none" aria-hidden="true" />
       <div className="fixed top-5 right-5 z-20">
         <ThemeToggle variant="card" />
       </div>
 
-      <div className="relative z-10 w-full max-w-[400px] scale-in">
-        <div className="glass-modal rounded-3xl p-7 sm:p-8 flex flex-col gap-6">
-          <div className="flex flex-col items-center text-center gap-2.5">
-            <div className="size-13 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 shadow-[0_10px_28px_-6px_rgba(229,106,74,0.55)] ring-1 ring-white/25 flex items-center justify-center text-white">
-              {is2faPending ? <ShieldCheck className="size-6" /> : <Radio className="size-6" />}
+      <div className="relative z-10 w-full max-w-[410px] text-left scale-in">
+        <div className="mb-7 space-y-2.5">
+          <div className="flex items-center gap-3">
+            <div className="size-11 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 shadow-[0_10px_28px_-6px_rgba(229,106,74,0.55)] ring-1 ring-white/25 flex items-center justify-center text-white shrink-0">
+              {is2faPending ? <ShieldCheck className="size-5" /> : <Radio className="size-5" />}
             </div>
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full glass-pill text-[10px] font-semibold uppercase tracking-wider text-primary">
-                AI Gateway
-              </div>
-              <h1 className="text-xl font-semibold tracking-tight text-text-main">JakyRouter</h1>
-              <p className="text-xs text-text-muted">
-                {mustChange
-                  ? "Perbarui password default sebelum lanjut"
-                  : is2faPending
-                  ? "Menunggu konfirmasi autentikasi 2FA"
-                  : "Masuk untuk mengelola gateway & provider"}
-              </p>
-            </div>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full glass-pill text-[10px] font-semibold uppercase tracking-wider text-primary">
+              <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              AI Gateway
+            </span>
           </div>
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight text-text-main">JakyRouter</h1>
+            <p className="text-xs sm:text-sm text-text-muted mt-1">
+              {mustChange
+                ? "Perbarui password default sebelum lanjut"
+                : is2faPending
+                ? "Konfirmasi otorisasi 2FA"
+                : "Autentikasi panel kendali gateway"}
+            </p>
+          </div>
+        </div>
 
+        <div className="glass-modal rounded-3xl p-7 sm:p-8 flex flex-col gap-5">
           {mustChange ? (
             <form onSubmit={handleSetNewPassword} className="flex flex-col gap-4">
-              <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-600 dark:text-amber-400">
+              <div className="px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-600 dark:text-amber-300 leading-relaxed">
                 Atur password baru sebelum mengakses dashboard dari jarak jauh.
               </div>
               <Input
@@ -250,7 +253,7 @@ export default function LoginPage() {
                 </p>
               </div>
 
-              {error && <p className="text-xs text-rose-500 text-center">{error}</p>}
+              {error && <p className="text-xs text-rose-500">{error}</p>}
 
               <Button
                 type="button"
@@ -268,13 +271,13 @@ export default function LoginPage() {
           ) : (
             <div className="flex flex-col gap-4">
               {samlAvailable && (
-                <Button type="button" variant="primary" size="md" fullWidth onClick={handleSamlLogin}>
+                <Button type="button" variant="primary" size="lg" fullWidth onClick={handleSamlLogin}>
                   {samlLoginLabel}
                 </Button>
               )}
 
               {oidcAvailable && (
-                <Button type="button" variant="primary" size="md" fullWidth onClick={handleOidcLogin}>
+                <Button type="button" variant="primary" size="lg" fullWidth onClick={handleOidcLogin}>
                   {oidcLoginLabel}
                 </Button>
               )}
@@ -288,8 +291,8 @@ export default function LoginPage() {
               )}
 
               {passwordAvailable ? (
-                <form onSubmit={handleLogin} className="flex flex-col gap-4">
-                  <div className="flex flex-col gap-1.5">
+                <form onSubmit={handleLogin} className="flex flex-col gap-5">
+                  <div className="flex flex-col gap-2">
                     <Input
                       label="Password"
                       type="password"
@@ -308,7 +311,7 @@ export default function LoginPage() {
                     )}
                     {resetHint && (
                       <p className="text-[11px] text-text-muted">
-                        Reset via <code className="px-1 py-0.5 rounded glass-pill font-mono">INITIAL_PASSWORD</code> environment variable.
+                        Reset via <code className="px-1.5 py-0.5 rounded glass-pill font-mono">INITIAL_PASSWORD</code> environment variable.
                       </p>
                     )}
                   </div>
@@ -321,14 +324,52 @@ export default function LoginPage() {
                     loading={loading}
                     disabled={retryAfter > 0}
                   >
-                    {retryAfter > 0 ? `Tunggu ${retryAfter}s` : "Masuk ke Dashboard"}
+                    {retryAfter > 0 ? `Tunggu ${retryAfter}s` : "Masuk"}
                   </Button>
                 </form>
               ) : (
-                error && <p className="text-xs text-rose-500 text-center">{error}</p>
+                error && <p className="text-xs text-rose-500">{error}</p>
               )}
             </div>
           )}
+        </div>
+      </div>
+
+      <div className="hidden lg:flex relative z-10 flex-col gap-4 w-full max-w-[420px] xl:max-w-[460px] select-none">
+        <div className="glass-card rounded-3xl p-5 flex items-start gap-4 translate-x-6">
+          <div className="size-10 rounded-2xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+            <Layers className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-text-main">Unified Multi-Provider Mesh</p>
+            <p className="text-xs text-text-muted mt-1 leading-relaxed">
+              Route OpenAI, Claude, Gemini, Codex, and custom endpoints behind one resilient gateway.
+            </p>
+          </div>
+        </div>
+
+        <div className="glass-card rounded-3xl p-5 flex items-start gap-4 -translate-x-4">
+          <div className="size-10 rounded-2xl bg-emerald-500/14 text-emerald-500 flex items-center justify-center shrink-0">
+            <Gauge className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-text-main">Live Quota &amp; Auto-Failover</p>
+            <p className="text-xs text-text-muted mt-1 leading-relaxed">
+              Track per-account rate limits, auto-recover 429 windows, and balance traffic seamlessly.
+            </p>
+          </div>
+        </div>
+
+        <div className="glass-card rounded-3xl p-5 flex items-start gap-4 translate-x-10">
+          <div className="size-10 rounded-2xl bg-sky-500/14 text-sky-500 flex items-center justify-center shrink-0">
+            <ShieldBan className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-text-main">WAF &amp; Edge IP Guard</p>
+            <p className="text-xs text-text-muted mt-1 leading-relaxed">
+              Monitor API clients and web visitors in real time with GeoIP inspection and scoped rules.
+            </p>
+          </div>
         </div>
       </div>
     </div>

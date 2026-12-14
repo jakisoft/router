@@ -19,7 +19,7 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
     : undefined;
 
   return (
-    <div className={`group flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl glass-subcard p-3.5 transition-all ${statusRing}`}>
+    <div className={`group flex min-w-0 flex-col justify-between gap-3 rounded-2xl glass-subcard p-4 transition-all ${statusRing}`}>
       <div className="flex min-w-0 items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
           <div className="size-7 rounded-xl glass-pill flex items-center justify-center shrink-0 mt-0.5">
@@ -44,13 +44,13 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
         </div>
       </div>
 
-      <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-border/45">
+      <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-border/45">
         {onTest && (
           <button
             type="button"
             onClick={onTest}
             disabled={isTesting}
-            className="inline-flex h-7 items-center gap-1 rounded-xl glass-pill hover:border-primary/35 px-2.5 text-[11px] font-medium text-text-muted hover:text-primary transition-all cursor-pointer disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-xl glass-pill hover:border-primary/35 px-3 text-xs font-medium text-text-muted hover:text-primary transition-all cursor-pointer disabled:opacity-50"
             title={translate("Test model")}
           >
             <span className="material-symbols-outlined text-[15px]" style={isTesting ? { animation: "spin 1s linear infinite" } : undefined}>
@@ -62,7 +62,7 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
         <button
           type="button"
           onClick={() => onCopy(displayModel, `model-${model.id}`)}
-          className="inline-flex h-7 items-center gap-1 rounded-xl glass-pill hover:border-primary/35 px-2.5 text-[11px] font-medium text-text-muted hover:text-primary transition-all cursor-pointer"
+          className="inline-flex h-8 items-center gap-1.5 rounded-xl glass-pill hover:border-primary/35 px-3 text-xs font-medium text-text-muted hover:text-primary transition-all cursor-pointer"
           title={translate("Copy model ID")}
         >
           <span className="material-symbols-outlined text-[15px]">
@@ -74,7 +74,7 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
           <button
             type="button"
             onClick={onDeleteAlias}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-xl border border-rose-500/20 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 transition-colors cursor-pointer"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-rose-500/20 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 transition-colors cursor-pointer"
             title={translate("Remove custom model")}
           >
             <span className="material-symbols-outlined text-[15px]">close</span>
@@ -83,7 +83,7 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
           <button
             type="button"
             onClick={onDisable}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-xl glass-pill text-text-muted hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-500 transition-colors cursor-pointer"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl glass-pill text-text-muted hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-500 transition-colors cursor-pointer"
             title={translate("Disable this model")}
           >
             <span className="material-symbols-outlined text-[15px]">close</span>

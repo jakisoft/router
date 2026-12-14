@@ -206,7 +206,7 @@ const STATIC_ASSET_RE = /\.(?:png|jpe?g|gif|webp|svg|ico|css|js|mjs|woff2?|ttf|e
 function shouldTrackWebRequest(pathname) {
   if (!pathname) return false;
   if (pathname.startsWith("/_next/") || pathname.startsWith("/providers/") || pathname.startsWith("/images/")) return false;
-  if (pathname === "/api/health" || pathname.startsWith("/api/ip-security")) return false;
+  if (pathname === "/api/health" || pathname.startsWith("/api/ip-security") || pathname === "/api/providers/favicon") return false;
   if (pathname === "/manifest.webmanifest" || pathname === "/favicon.ico" || pathname === "/favicon.svg") return false;
   if (STATIC_ASSET_RE.test(pathname)) return false;
   return true;

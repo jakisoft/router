@@ -16,10 +16,10 @@ export default function Card({
 }) {
   const paddings = {
     none: "",
-    xs: "p-3",
-    sm: "p-3.5 sm:p-4",
-    md: "p-4 sm:p-5",
-    lg: "p-5 sm:p-6",
+    xs: "p-3.5",
+    sm: "p-4 sm:p-5",
+    md: "p-5 sm:p-6",
+    lg: "p-6 sm:p-7",
   };
 
   return (
@@ -34,11 +34,11 @@ export default function Card({
       {...props}
     >
       {(title || action) && (
-        <div className="flex items-center justify-between gap-3 flex-wrap mb-4 pb-3 border-b border-border/60">
+        <div className="flex items-center justify-between gap-3.5 flex-wrap mb-5 pb-3.5 border-b border-border/60">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             {icon && (
-              <div className="size-8 rounded-xl bg-primary/12 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[18px]">{icon}</span>
+              <div className="size-9 rounded-xl bg-primary/12 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[19px]">{icon}</span>
               </div>
             )}
             <div className="min-w-0 flex-1">
@@ -62,7 +62,7 @@ Card.Section = function CardSection({ children, className, ...props }) {
   return (
     <div
       className={cn(
-        "p-3.5 sm:p-4 rounded-xl glass-subcard",
+        "p-4 sm:p-5 rounded-2xl glass-subcard",
         className
       )}
       {...props}
@@ -76,7 +76,7 @@ Card.Row = function CardRow({ children, className, ...props }) {
   return (
     <div
       className={cn(
-        "p-3 -mx-3 px-3 transition-colors",
+        "p-3.5 -mx-3.5 px-3.5 transition-colors",
         "border-b border-border/50 last:border-b-0",
         "hover:bg-white/40 dark:hover:bg-white/[0.04]",
         className
@@ -97,7 +97,7 @@ Card.ListItem = function CardListItem({
   return (
     <div
       className={cn(
-        "group flex items-center justify-between gap-3 p-3 -mx-3 px-3",
+        "group flex items-center justify-between gap-3.5 p-3.5 -mx-3.5 px-3.5",
         "border-b border-border/50 last:border-b-0",
         "hover:bg-white/40 dark:hover:bg-white/[0.04] transition-colors",
         className
@@ -106,7 +106,7 @@ Card.ListItem = function CardListItem({
     >
       <div className="flex-1 min-w-0">{children}</div>
       {actions && (
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {actions}
         </div>
       )}

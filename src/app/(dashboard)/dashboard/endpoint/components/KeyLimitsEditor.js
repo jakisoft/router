@@ -68,28 +68,28 @@ export default function KeyLimitsEditor({ value = {}, onChange }) {
   };
 
   return (
-    <div className="flex flex-col gap-3.5 rounded-xl border border-border/70 bg-bg/50 p-3.5">
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/50">
+    <div className="flex flex-col gap-5 rounded-2xl glass-subcard p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-3 pb-3 border-b border-border/50">
         <div>
-          <p className="text-xs font-semibold text-text-main uppercase tracking-wide">
-            Usage Limits & Restrictions (Optional)
+          <p className="text-xs font-semibold text-text-main uppercase tracking-wider">
+            Usage Limits &amp; Restrictions (Optional)
           </p>
-          <p className="text-[11px] text-text-muted mt-0.5">
+          <p className="text-xs text-text-muted mt-1">
             Leave blank for unlimited usage. Configure rate limits, token/request quotas, expiry, or IP whitelist.
           </p>
         </div>
         <button
           type="button"
           onClick={resetAll}
-          className="text-[11px] font-medium text-primary hover:underline cursor-pointer shrink-0"
+          className="px-2.5 py-1 rounded-lg glass-pill text-xs font-medium text-primary hover:border-primary/35 cursor-pointer shrink-0"
         >
           Unlimited
         </button>
       </div>
 
       <div>
-        <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wide mb-2">Rate Limits</p>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-2.5">Rate Limits</p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <Input
             label="RPM (Req/min)"
             type="number"
@@ -125,9 +125,9 @@ export default function KeyLimitsEditor({ value = {}, onChange }) {
         </div>
       </div>
 
-      <div className="pt-2 border-t border-border/40">
-        <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wide mb-2">Request Quotas</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div className="pt-3 border-t border-border/45">
+        <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-2.5">Request Quotas</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Input
             label="Daily Requests"
             type="number"
@@ -155,9 +155,9 @@ export default function KeyLimitsEditor({ value = {}, onChange }) {
         </div>
       </div>
 
-      <div className="pt-2 border-t border-border/40">
-        <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wide mb-2">Token Quotas</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div className="pt-3 border-t border-border/45">
+        <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-2.5">Token Quotas</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Input
             label="Daily Tokens"
             type="number"
@@ -185,9 +185,9 @@ export default function KeyLimitsEditor({ value = {}, onChange }) {
         </div>
       </div>
 
-      <div className="pt-2 border-t border-border/40">
-        <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wide mb-2">Budget Limit (USD) & Expiry</p>
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+      <div className="pt-3 border-t border-border/45">
+        <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-2.5">Budget Limit (USD) &amp; Expiry</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <Input
             label="Daily Cost ($)"
             type="number"
@@ -215,8 +215,8 @@ export default function KeyLimitsEditor({ value = {}, onChange }) {
             value={numInputVal(limits.maxCostTotal)}
             onChange={(e) => setField("maxCostTotal", e.target.value)}
           />
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium text-text-main">Expires At</label>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium text-text-main tracking-tight">Expires At</label>
             <input
               type="datetime-local"
               value={toDatetimeLocal(limits.expiresAt)}
@@ -224,28 +224,28 @@ export default function KeyLimitsEditor({ value = {}, onChange }) {
                 const v = e.target.value;
                 onChange({ ...limits, expiresAt: v ? new Date(v).toISOString() : null });
               }}
-              className="h-9 px-2.5 rounded-xl border border-border/70 bg-surface text-xs text-text-main outline-none focus:border-primary"
+              className="h-10 px-3 rounded-xl glass-input text-xs text-text-main outline-none"
             />
           </div>
         </div>
       </div>
 
-      <div className="pt-2 border-t border-border/40 flex flex-col gap-2">
+      <div className="pt-3 border-t border-border/45 flex flex-col gap-2.5">
         <div>
-          <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wide">IP Whitelist (Optional)</p>
-          <p className="text-[11px] text-text-muted">If empty, any non-blocked IP can use this key. Add IPs or CIDRs to restrict usage.</p>
+          <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">IP Whitelist (Optional)</p>
+          <p className="text-xs text-text-muted mt-0.5">If empty, any non-blocked IP can use this key. Add IPs or CIDRs to restrict usage.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <input
             type="text"
             value={ipDraft}
             onChange={(e) => setIpDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addAllowedIp(); } }}
             placeholder="e.g. 203.0.113.10 or 10.0.0.0/8"
-            className="flex-1 h-8 px-3 rounded-xl border border-border/70 bg-surface text-xs font-mono text-text-main outline-none focus:border-primary"
+            className="flex-1 h-9 px-3.5 rounded-xl glass-input text-xs font-mono text-text-main outline-none"
           />
-          <Button type="button" size="xs" variant="secondary" onClick={addAllowedIp}>
-            <Plus className="size-3 mr-1" />
+          <Button type="button" size="sm" variant="secondary" onClick={addAllowedIp}>
+            <Plus className="size-3.5" />
             <span>Add IP</span>
           </Button>
         </div>

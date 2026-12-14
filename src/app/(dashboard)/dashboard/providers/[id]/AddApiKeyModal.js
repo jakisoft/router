@@ -243,16 +243,16 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   if (!provider) return null;
 
   return (
-    <Modal isOpen={isOpen} title={`Add ${providerName || provider} ${credentialLabel}`} onClose={onClose}>
-      <div className="flex flex-col gap-4">
+    <Modal isOpen={isOpen} title={`Add ${providerName || provider} ${credentialLabel}`} onClose={onClose} size="lg">
+      <div className="flex flex-col gap-5">
         {!usesAwsCredentialForm && (
-          <div className="inline-flex rounded-xl bg-surface-2 p-1 gap-1">
+          <div className="inline-flex rounded-2xl glass-pill p-1 gap-1">
             <button
               type="button"
               onClick={() => { setMode("single"); setBulkResult(null); }}
-              className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex-1 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 mode === "single"
-                  ? "bg-surface text-text-main shadow-xs"
+                  ? "bg-primary text-white shadow-sm"
                   : "text-text-muted hover:text-text-main"
               }`}
             >
@@ -261,9 +261,9 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
             <button
               type="button"
               onClick={() => { setMode("bulk"); setBulkResult(null); }}
-              className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex-1 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 mode === "bulk"
-                  ? "bg-surface text-text-main shadow-xs"
+                  ? "bg-primary text-white shadow-sm"
                   : "text-text-muted hover:text-text-main"
               }`}
             >
@@ -273,27 +273,27 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
         )}
 
         {mode === "bulk" && (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-4">
             <p className="text-xs text-text-muted leading-relaxed">
               {isCloudflareAi
-                ? <>One key per line. Format: <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">name|apiKey|accountId</code> or <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">apiKey</code>.</>
+                ? <>One key per line. Format: <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">name|apiKey|accountId</code> or <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">apiKey</code>.</>
                 : provider === "qoder" || provider === "qoder-cn"
-                  ? <>One PAT per line. Format: <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">name|pt-...</code> or <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">pt-...</code>.</>
-                  : <>One key per line. Format: <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">name|apiKey</code> or <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">apiKey</code>.</>
+                  ? <>One PAT per line. Format: <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">name|pt-...</code> or <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">pt-...</code>.</>
+                  : <>One key per line. Format: <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">name|apiKey</code> or <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">apiKey</code>.</>
               }
             </p>
             <textarea
-              className="w-full rounded-[10px] border border-border bg-surface-2 p-3 text-xs font-mono text-text-main resize-y min-h-[150px] focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/40"
+              className="glass-input w-full rounded-2xl p-4 text-xs font-mono text-text-main resize-y min-h-[160px] focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/40"
               placeholder={bulkPlaceholder}
               value={bulkText}
               onChange={(e) => setBulkText(e.target.value)}
             />
             {bulkResult && (
-              <div className={`text-xs font-medium px-3 py-2 rounded-lg ${bulkResult.failed > 0 ? "bg-amber-500/10 text-amber-500" : "bg-emerald-500/10 text-emerald-500"}`}>
+              <div className={`text-xs font-medium px-3.5 py-2.5 rounded-xl ${bulkResult.failed > 0 ? "bg-amber-500/10 text-amber-500" : "bg-emerald-500/10 text-emerald-500"}`}>
                 ✓ {bulkResult.success} added{bulkResult.failed > 0 ? `, ✗ ${bulkResult.failed} failed` : ""}
               </div>
             )}
-            <div className="flex flex-col-reverse sm:flex-row gap-2 pt-2 border-t border-border-subtle">
+            <div className="flex flex-col-reverse sm:flex-row gap-3 pt-3 border-t border-border-subtle">
               <Button onClick={onClose} variant="ghost" fullWidth>Cancel</Button>
               <Button onClick={handleBulkSubmit} fullWidth disabled={saving || !bulkText.trim()}>
                 {saving ? "Adding..." : "Add All Keys"}

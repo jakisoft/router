@@ -1,4 +1,3 @@
-
 const ICON_ALIASES = {
   "perplexity-agent": "perplexity",
   "gitlab-duo": "gitlab",
@@ -12,6 +11,8 @@ const ICON_ALIASES = {
   "gemini-web": "gemini",
   "chatgpt-web": "openai",
 };
+
+export const CUSTOM_PROVIDER_FALLBACK_ICON = "/providers/openai.png";
 
 const failedIds = new Set();
 
@@ -29,9 +30,25 @@ export function resolveProviderIconId(providerId) {
   return aliased;
 }
 
-export function getProviderIconSrc(providerId) {
+export function getCustomProviderFaviconSrc(baseUrl) {
+  if (!baseUrl || typeof baseUrl !== "string") return CUSTOM_PROVIDER_FALLBACK_ICON;
+  try {
+    const parsed = new URL(baseUrl.trim());
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return `/api/providers/favicon?url=${encodeURIComponent(parsed.origin)}`;
+    }
+  } catch {}
+  return CUSTOM_PROVIDER_FALLBACK_ICON;
+}
+
+export function getProviderIconSrc(providerId, baseUrl = null) {
+  if (baseUrl) return getCustomProviderFaviconSrc(baseUrl);
   const id = resolveProviderIconId(providerId);
-  return id ? `/providers/${id}.png` : null;
+  if (!id) return null;
+  if (id.startsWith("openai-compatible-") || id.startsWith("anthropic-compatible-")) {
+    return CUSTOM_PROVIDER_FALLBACK_ICON;
+  }
+  return `/providers/${id}.png`;
 }
 
 export function markProviderIconMissing(providerId) {

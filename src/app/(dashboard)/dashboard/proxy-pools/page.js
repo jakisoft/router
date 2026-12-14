@@ -654,13 +654,13 @@ export default function ProxyPoolsPage() {
             </Button>
 
             {showRelayMenu && (
-              <div className="absolute left-0 top-full z-50 mt-1 w-48 rounded-xl border border-black/10 bg-white p-1 shadow-xl dark:border-white/10 dark:bg-zinc-900 sm:left-auto sm:right-0">
+              <div className="glass-menu absolute left-0 top-full z-50 mt-2 w-52 rounded-2xl p-1.5 sm:left-auto sm:right-0">
                 <button
                   onClick={() => {
                     openCloudflareModal();
                     setShowRelayMenu(false);
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-text-main transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
                 >
                   <Cloud className="w-4 h-4 text-orange-500" />
                   Cloudflare Relay
@@ -670,7 +670,7 @@ export default function ProxyPoolsPage() {
                     openVercelModal();
                     setShowRelayMenu(false);
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-text-main transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
                 >
                   <UploadCloud className="w-4 h-4 text-blue-500" />
                   Vercel Relay
@@ -680,7 +680,7 @@ export default function ProxyPoolsPage() {
                     openDenoModal();
                     setShowRelayMenu(false);
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-text-main transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
                 >
                   <Terminal className="w-4 h-4 text-green-500" />
                   Deno Relay
@@ -690,7 +690,7 @@ export default function ProxyPoolsPage() {
                     openNetlifyModal();
                     setShowRelayMenu(false);
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-text-main transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
                 >
                   <Cpu className="w-4 h-4 text-teal-500" />
                   Netlify Relay
@@ -708,14 +708,14 @@ export default function ProxyPoolsPage() {
       </Card>
 
       <Card>
-        <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="mb-5 flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-xs text-text-muted">
             Status
             <select
               value={statusFilter}
               disabled={bulkBusy || healthChecking}
               onChange={(event) => { setStatusFilter(event.target.value); clearSelection(); }}
-              className="rounded-lg border border-border bg-background px-2 py-1.5 text-sm text-text-main"
+              className="glass-input h-9 rounded-xl px-3 text-xs font-medium text-text-main"
             >
               <option value="all">All</option>
               <option value="enabled">Enabled</option>
@@ -785,83 +785,85 @@ export default function ProxyPoolsPage() {
         ) : visiblePools.length === 0 ? (
           <p className="py-10 text-center text-sm text-text-muted">No proxy pools match this status.</p>
         ) : (
-          <div className="flex flex-col gap-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {visiblePools.map((pool) => (
-              <div key={pool.id} className="flex flex-col gap-3 rounded-xl border border-border/70 bg-bg/60 p-3.5 sm:flex-row sm:items-center sm:justify-between hover:border-border transition-colors">
-                <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div key={pool.id} className="glass-subcard flex flex-col justify-between gap-4 rounded-2xl p-4 sm:p-5 transition-all hover:border-border">
+                <div className="flex items-start gap-3 min-w-0">
                   <input
                     type="checkbox"
                     checked={selectedIds.includes(pool.id)}
                     onChange={(event) => toggleSelect(pool.id, event.target.checked, event.nativeEvent.shiftKey === true)}
                     disabled={bulkBusy || healthChecking}
                     aria-label={`Select ${pool.name}`}
-                    className="mt-1 size-4 shrink-0 rounded border-black/20 dark:border-white/20"
+                    className="mt-1 size-4 shrink-0 rounded border-black/20 dark:border-white/20 accent-primary cursor-pointer"
                   />
                   <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <p className="min-w-0 max-w-full truncate text-sm font-medium sm:max-w-[18rem]">{pool.name}</p>
-                    <Badge variant={getStatusVariant(pool.testStatus)} size="sm" dot>
-                      {pool.testStatus || "unknown"}
-                    </Badge>
-                    <Badge variant={pool.isActive ? "success" : "default"} size="sm">
-                      {pool.isActive ? "active" : "inactive"}
-                    </Badge>
-                    {pool.type === "vercel" && (
-                      <Badge variant="default" size="sm">vercel relay</Badge>
-                    )}
-                    {pool.type === "cloudflare" && (
-                      <Badge variant="default" size="sm">cloudflare relay</Badge>
-                    )}
-                    {pool.type === "deno" && (
-                      <Badge variant="default" size="sm">deno relay</Badge>
-                    )}
-                    {pool.type === "netlify" && (
-                      <Badge variant="default" size="sm">netlify relay</Badge>
-                    )}
-                    <Badge variant="default" size="sm">
-                      {pool.boundConnectionCount || 0} bound
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-text-muted truncate mt-1">{pool.proxyUrl}</p>
-                  {pool.noProxy ? (
-                    <p className="text-xs text-text-muted truncate">No proxy: {pool.noProxy}</p>
-                  ) : null}
-                  <p className="text-[11px] text-text-muted mt-1 break-words">
-                    Last tested: {formatDateTime(pool.lastTestedAt)}
-                    {pool.lastError ? ` · ${pool.lastError}` : ""}
-                  </p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="min-w-0 max-w-full truncate text-sm font-semibold text-text-main">{pool.name}</p>
+                      <Badge variant={getStatusVariant(pool.testStatus)} size="sm" dot>
+                        {pool.testStatus || "unknown"}
+                      </Badge>
+                      <Badge variant={pool.isActive ? "success" : "default"} size="sm">
+                        {pool.isActive ? "active" : "inactive"}
+                      </Badge>
+                      {pool.type === "vercel" && (
+                        <Badge variant="default" size="sm">vercel relay</Badge>
+                      )}
+                      {pool.type === "cloudflare" && (
+                        <Badge variant="default" size="sm">cloudflare relay</Badge>
+                      )}
+                      {pool.type === "deno" && (
+                        <Badge variant="default" size="sm">deno relay</Badge>
+                      )}
+                      {pool.type === "netlify" && (
+                        <Badge variant="default" size="sm">netlify relay</Badge>
+                      )}
+                      <Badge variant="default" size="sm">
+                        {pool.boundConnectionCount || 0} bound
+                      </Badge>
+                    </div>
+                    <p className="text-xs font-mono text-text-muted truncate mt-1.5">{pool.proxyUrl}</p>
+                    {pool.noProxy ? (
+                      <p className="text-xs text-text-muted truncate mt-0.5">No proxy: {pool.noProxy}</p>
+                    ) : null}
+                    <p className="text-[11px] text-text-muted mt-1.5 break-words">
+                      Last tested: {formatDateTime(pool.lastTestedAt)}
+                      {pool.lastError ? ` · ${pool.lastError}` : ""}
+                    </p>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-1.5 shrink-0">
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-border/40">
                   <Toggle
                     size="sm"
                     checked={pool.isActive === true}
                     onChange={() => handleToggleActive(pool)}
                     title={pool.isActive ? "Disable" : "Enable"}
                   />
-                  <button
-                    onClick={() => handleTest(pool.id)}
-                    className="inline-flex size-8 items-center justify-center rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-primary transition-colors cursor-pointer"
-                    title="Test proxy"
-                    disabled={testingId === pool.id}
-                  >
-                    <FlaskConical className={`w-3.5 h-3.5 ${testingId === pool.id ? "animate-spin" : ""}`} />
-                  </button>
-                  <button
-                    onClick={() => openEditModal(pool)}
-                    className="inline-flex size-8 items-center justify-center rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-primary transition-colors cursor-pointer"
-                    title="Edit"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(pool)}
-                    className="inline-flex size-8 items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 hover:bg-red-500/20 text-red-500 transition-colors cursor-pointer"
-                    title="Delete"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleTest(pool.id)}
+                      className="inline-flex size-8 items-center justify-center rounded-xl border border-border/70 bg-surface/80 hover:bg-surface-2 text-text-muted hover:text-primary transition-colors cursor-pointer"
+                      title="Test proxy"
+                      disabled={testingId === pool.id}
+                    >
+                      <FlaskConical className={`w-3.5 h-3.5 ${testingId === pool.id ? "animate-spin" : ""}`} />
+                    </button>
+                    <button
+                      onClick={() => openEditModal(pool)}
+                      className="inline-flex size-8 items-center justify-center rounded-xl border border-border/70 bg-surface/80 hover:bg-surface-2 text-text-muted hover:text-primary transition-colors cursor-pointer"
+                      title="Edit"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => handleDelete(pool)}
+                      className="inline-flex size-8 items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 hover:bg-red-500/20 text-red-500 transition-colors cursor-pointer"
+                      title="Delete"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}

@@ -91,13 +91,13 @@ export default function KeyAccessEditor({
     (modelMode === "custom" && models.length === 0);
 
   return (
-    <div className="flex flex-col gap-3.5 rounded-xl border border-border/70 bg-bg/50 p-3.5">
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/50">
+    <div className="flex flex-col gap-4 rounded-2xl glass-subcard p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-3 pb-3 border-b border-border/50">
         <div>
-          <p className="text-xs font-semibold text-text-main uppercase tracking-wide">
+          <p className="text-xs font-semibold text-text-main uppercase tracking-wider">
             Access Scope (Optional)
           </p>
-          <p className="text-[11px] text-text-muted mt-0.5">
+          <p className="text-xs text-text-muted mt-1">
             Leave on All for full access, or restrict by specific prefixes and models
           </p>
         </div>
@@ -105,7 +105,7 @@ export default function KeyAccessEditor({
           <button
             type="button"
             onClick={() => emit({ prefixMode: "all", prefixes: [], modelMode: "all", models: [] })}
-            className="text-[11px] font-medium text-primary hover:underline cursor-pointer shrink-0"
+            className="px-2.5 py-1 rounded-lg glass-pill text-xs font-medium text-primary hover:border-primary/35 cursor-pointer shrink-0"
           >
             Reset to All
           </button>

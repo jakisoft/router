@@ -17,11 +17,11 @@ export default function Modal({
   className,
 }) {
   const sizes = {
-    sm: "max-w-sm",
-    md: "max-w-md",
-    lg: "max-w-lg",
-    xl: "max-w-xl",
-    full: "max-w-4xl",
+    sm: "max-w-md",
+    md: "max-w-lg",
+    lg: "max-w-xl",
+    xl: "max-w-2xl",
+    full: "max-w-5xl",
   };
 
   useEffect(() => {
@@ -44,7 +44,7 @@ export default function Modal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
       <div
         className="absolute inset-0 bg-black/45 backdrop-blur-md fade-in"
         onClick={closeOnOverlay ? onClose : undefined}
@@ -53,15 +53,15 @@ export default function Modal({
       <div
         className={cn(
           "relative w-full glass-modal rounded-3xl overflow-hidden scale-in",
-          sizes[size],
+          sizes[size] || sizes.md,
           className
         )}
       >
         {(title || showTrafficLights) && (
-          <div className="flex items-center justify-between gap-2 px-5 sm:px-6 py-3.5 border-b border-border/60">
+          <div className="flex items-center justify-between gap-3 px-5 sm:px-7 py-4 border-b border-border/60">
             <div className="flex items-center min-w-0 flex-1">
               {showTrafficLights && (
-                <div className="hidden md:flex items-center gap-2 mr-3 shrink-0">
+                <div className="hidden md:flex items-center gap-2 mr-3.5 shrink-0">
                   <Tooltip text="Close" position="top" color="#FF5F56">
                     <button
                       onClick={onClose}
@@ -83,17 +83,17 @@ export default function Modal({
             <button
               onClick={onClose}
               aria-label="Close"
-              className="md:hidden shrink-0 p-1.5 rounded-xl text-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-main transition-colors"
+              className="md:hidden shrink-0 p-2 rounded-xl text-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-main transition-colors"
             >
               <span className="material-symbols-outlined text-[20px]">close</span>
             </button>
           </div>
         )}
 
-        <div className="p-5 sm:p-6 max-h-[calc(85vh-100px)] overflow-y-auto custom-scrollbar">{children}</div>
+        <div className="p-5 sm:p-7 max-h-[calc(86vh-110px)] overflow-y-auto custom-scrollbar">{children}</div>
 
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2.5 px-5 sm:px-6 py-4 border-t border-border/60">
+          <div className="flex flex-wrap items-center justify-end gap-3 px-5 sm:px-7 py-4 border-t border-border/60">
             {footer}
           </div>
         )}

@@ -25,7 +25,7 @@ import {
   Toggle,
 } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
-import { getProviderIconSrc } from "@/shared/utils/providerIcon";
+import { getProviderIconSrc, getCustomProviderFaviconSrc, CUSTOM_PROVIDER_FALLBACK_ICON } from "@/shared/utils/providerIcon";
 import { OAUTH_PROVIDERS, APIKEY_PROVIDERS } from "@/shared/constants/config";
 import {
   FREE_PROVIDERS,
@@ -279,6 +279,7 @@ export default function ProvidersPage() {
       color: "#10A37F",
       textIcon: "OC",
       apiType: node.apiType,
+      baseUrl: node.baseUrl || "",
     }))
     .filter(
       (p) => matchSearch(p.name) && matchStatus(getProviderStats(p.id, "apikey"))
@@ -291,6 +292,7 @@ export default function ProvidersPage() {
       name: node.name || "Anthropic Compatible",
       color: "#D97757",
       textIcon: "AC",
+      baseUrl: node.baseUrl || "",
     }))
     .filter(
       (p) => matchSearch(p.name) && matchStatus(getProviderStats(p.id, "apikey"))
@@ -721,18 +723,18 @@ function ProviderCard({ providerId, provider, stats, authType, onToggle }) {
   return (
     <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block">
       <div
-        className={`h-full rounded-2xl border p-3.5 sm:p-4 transition-all duration-200 cursor-pointer bg-surface hover:shadow-xs ${
+        className={`h-full rounded-2xl glass-card p-4 transition-all duration-200 cursor-pointer hover:-translate-y-[1px] ${
           isHealthy
             ? "border-emerald-500/35 hover:border-emerald-500/60"
             : error > 0
-            ? "border-red-500/35 hover:border-red-500/60"
-            : "border-border/70 hover:border-primary/50"
+            ? "border-rose-500/35 hover:border-rose-500/60"
+            : "hover:border-primary/45"
         } ${allDisabled ? "opacity-50" : ""}`}
       >
         <div className="flex items-center justify-between gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <div
-              className="size-9 shrink-0 rounded-xl flex items-center justify-center p-1 border border-black/5 dark:border-white/5"
+              className="size-10 shrink-0 rounded-xl flex items-center justify-center p-1.5 border border-black/5 dark:border-white/10"
               style={{
                 backgroundColor: `${provider.color?.length > 7 ? provider.color : provider.color + "18"}`,
               }}
@@ -830,36 +832,37 @@ function ApiKeyProviderCard({
   );
   const isHealthy = connected > 0 && error === 0;
 
+  const isCustomNode = isCompatible || isAnthropicCompatible;
+
   const getIconPath = () => {
-    if (isCompatible && provider.apiType)
-      return provider.apiType === "responses"
-        ? "/providers/oai-r.png"
-        : "/providers/oai-cc.png";
-    if (isAnthropicCompatible) return "/providers/anthropic-m.png";
+    if (isCustomNode) {
+      return getCustomProviderFaviconSrc(provider.baseUrl);
+    }
     return getProviderIconSrc(provider.id);
   };
 
   return (
     <Link href={`/dashboard/providers/${providerId}`} className="group min-w-0 block">
       <div
-        className={`h-full rounded-2xl border p-3.5 sm:p-4 transition-all duration-200 cursor-pointer bg-surface hover:shadow-xs ${
+        className={`h-full rounded-2xl glass-card p-4 transition-all duration-200 cursor-pointer hover:-translate-y-[1px] ${
           isHealthy
             ? "border-emerald-500/35 hover:border-emerald-500/60"
             : error > 0
-            ? "border-red-500/35 hover:border-red-500/60"
-            : "border-border/70 hover:border-primary/50"
+            ? "border-rose-500/35 hover:border-rose-500/60"
+            : "hover:border-primary/45"
         } ${allDisabled ? "opacity-50" : ""}`}
       >
         <div className="flex items-center justify-between gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <div
-              className="size-9 shrink-0 rounded-xl flex items-center justify-center p-1 border border-black/5 dark:border-white/5"
+              className="size-10 shrink-0 rounded-xl flex items-center justify-center p-1.5 border border-black/5 dark:border-white/10 overflow-hidden"
               style={{
                 backgroundColor: `${provider.color?.length > 7 ? provider.color : provider.color + "18"}`,
               }}
             >
               <ProviderIcon
                 src={getIconPath()}
+                fallbackSrc={isCustomNode ? CUSTOM_PROVIDER_FALLBACK_ICON : null}
                 alt={provider.name}
                 size={26}
                 className="object-contain rounded-lg max-w-[26px] max-h-[26px]"

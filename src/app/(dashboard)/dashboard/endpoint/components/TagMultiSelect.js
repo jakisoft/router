@@ -105,13 +105,13 @@ export default function TagMultiSelect({
     !options.some((o) => String(o.value).toLowerCase() === trimmedQuery.toLowerCase());
 
   return (
-    <div className="flex flex-col gap-2" ref={containerRef}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex flex-col gap-2.5" ref={containerRef}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           {label && <p className="text-xs font-semibold text-text-main">{label}</p>}
           {description && <p className="text-[11px] text-text-muted mt-0.5">{description}</p>}
         </div>
-        <div className="inline-flex items-center rounded-xl border border-border/70 bg-bg/70 p-0.5 shrink-0">
+        <div className="inline-flex items-center rounded-xl glass-pill p-1 gap-0.5 shrink-0">
           <button
             type="button"
             disabled={disabled}
@@ -119,9 +119,9 @@ export default function TagMultiSelect({
               onModeChange("all");
               setOpen(false);
             }}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
               mode === "all"
-                ? "bg-primary text-white shadow-2xs"
+                ? "bg-primary text-white shadow-sm"
                 : "text-text-muted hover:text-text-main"
             }`}
           >
@@ -134,9 +134,9 @@ export default function TagMultiSelect({
               onModeChange("custom");
               setOpen(true);
             }}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
               mode === "custom"
-                ? "bg-primary text-white shadow-2xs"
+                ? "bg-primary text-white shadow-sm"
                 : "text-text-muted hover:text-text-main"
             }`}
           >
@@ -154,8 +154,8 @@ export default function TagMultiSelect({
                 setTimeout(() => inputRef.current?.focus(), 0);
               }
             }}
-            className={`min-h-10 w-full rounded-xl border bg-surface px-2.5 py-1.5 flex flex-wrap items-center gap-1.5 transition-colors cursor-text ${
-              open ? "border-primary ring-2 ring-primary/15" : "border-border/70 hover:border-border"
+            className={`glass-input min-h-11 w-full rounded-xl px-3 py-2 flex flex-wrap items-center gap-2 transition-all cursor-text ${
+              open ? "border-primary ring-2 ring-primary/15" : ""
             }`}
           >
             {(selected || []).map((tag) => (
@@ -223,8 +223,8 @@ export default function TagMultiSelect({
           </div>
 
           {open && (
-            <div className="mt-1.5 w-full rounded-xl border border-border/80 bg-surface shadow-lg overflow-hidden z-30">
-              <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-border/60 bg-bg/60">
+            <div className="glass-menu mt-2 w-full rounded-2xl overflow-hidden z-30">
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-border/50 bg-black/[0.02] dark:bg-white/[0.02]">
                 <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
                   <Search className="size-3" />
                   <span>{loading ? "Loading..." : `${filteredOptions.length} available`}</span>

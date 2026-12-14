@@ -912,15 +912,15 @@ export default function PromptInjectionPage() {
                             <button
                               type="button"
                               onClick={() => handleOpenEditModal(v)}
-                              className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-border/70 bg-surface hover:bg-surface-2 text-xs text-text-main cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-3 h-8 rounded-xl border border-border/70 bg-surface/80 hover:bg-surface-2 text-xs text-text-main cursor-pointer"
                             >
-                              <Pencil className="size-3" />
+                              <Pencil className="size-3.5" />
                               <span>Edit</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => handleDeleteVariant(v.name)}
-                              className="inline-flex items-center justify-center size-7 rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
+                              className="inline-flex items-center justify-center size-8 rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
                               title="Delete variant"
                             >
                               <Trash2 className="size-3.5" />
@@ -937,7 +937,7 @@ export default function PromptInjectionPage() {
         )}
       </Card>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <Card className="space-y-4">
           <div className="flex items-center justify-between gap-3 pb-3 border-b border-border/60">
             <div className="flex items-center gap-2.5">
@@ -955,13 +955,13 @@ export default function PromptInjectionPage() {
             </Button>
           </div>
           {modelRules.length === 0 ? (
-            <p className="text-xs text-text-muted text-center py-6 rounded-xl border border-dashed border-border/70 bg-bg/40">
+            <p className="text-xs text-text-muted text-center py-6 rounded-2xl border border-dashed border-border/70 bg-bg/40">
               No per-model rules configured.
             </p>
           ) : (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-3">
               {modelRules.map((rule) => (
-                <div key={rule.target} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border/70 bg-bg/60">
+                <div key={rule.target} className="glass-subcard flex items-center justify-between gap-3 p-4 rounded-2xl">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <code className="text-xs font-mono font-semibold text-text-main truncate">{rule.target}</code>
@@ -970,20 +970,20 @@ export default function PromptInjectionPage() {
                         {rule.enabled !== false ? "Active" : "Disabled"}
                       </Badge>
                     </div>
-                    <p className="text-[11px] font-mono text-text-muted truncate mt-1">{rule.content || rule.prompt}</p>
+                    <p className="text-[11px] font-mono text-text-muted truncate mt-1.5">{rule.content || rule.prompt}</p>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => handleOpenRuleModal("model", rule)}
-                      className="size-7 inline-flex items-center justify-center rounded-lg border border-border/70 bg-surface text-text-muted hover:text-text-main cursor-pointer"
+                      className="size-8 inline-flex items-center justify-center rounded-xl border border-border/70 bg-surface/80 text-text-muted hover:text-text-main cursor-pointer"
                     >
                       <Pencil className="size-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteRule("model", rule.target)}
-                      className="size-7 inline-flex items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
+                      className="size-8 inline-flex items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
                     >
                       <Trash2 className="size-3.5" />
                     </button>
@@ -1011,15 +1011,15 @@ export default function PromptInjectionPage() {
             </Button>
           </div>
           {keyRules.length === 0 ? (
-            <p className="text-xs text-text-muted text-center py-6 rounded-xl border border-dashed border-border/70 bg-bg/40">
+            <p className="text-xs text-text-muted text-center py-6 rounded-2xl border border-dashed border-border/70 bg-bg/40">
               No per-API key rules configured.
             </p>
           ) : (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-3">
               {keyRules.map((rule) => {
                 const matchedKey = apiKeys.find((k) => k.id === rule.target);
                 return (
-                  <div key={rule.target} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border/70 bg-bg/60">
+                  <div key={rule.target} className="glass-subcard flex items-center justify-between gap-3 p-4 rounded-2xl">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-semibold text-text-main truncate">
@@ -1030,20 +1030,20 @@ export default function PromptInjectionPage() {
                           {rule.enabled !== false ? "Active" : "Disabled"}
                         </Badge>
                       </div>
-                      <p className="text-[11px] font-mono text-text-muted truncate mt-1">{rule.content || rule.prompt}</p>
+                      <p className="text-[11px] font-mono text-text-muted truncate mt-1.5">{rule.content || rule.prompt}</p>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleOpenRuleModal("key", rule)}
-                        className="size-7 inline-flex items-center justify-center rounded-lg border border-border/70 bg-surface text-text-muted hover:text-text-main cursor-pointer"
+                        className="size-8 inline-flex items-center justify-center rounded-xl border border-border/70 bg-surface/80 text-text-muted hover:text-text-main cursor-pointer"
                       >
                         <Pencil className="size-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteRule("key", rule.target)}
-                        className="size-7 inline-flex items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
+                        className="size-8 inline-flex items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
                       >
                         <Trash2 className="size-3.5" />
                       </button>
@@ -1077,9 +1077,9 @@ export default function PromptInjectionPage() {
             No per-prefix rules configured.
           </p>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {prefixRules.map((rule) => (
-              <div key={rule.target} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border/70 bg-bg/60">
+              <div key={rule.target} className="glass-subcard flex items-center justify-between gap-3 p-4 rounded-2xl">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <code className="text-xs font-mono font-semibold text-primary" data-i18n-skip="true">{rule.target}/*</code>
@@ -1088,13 +1088,13 @@ export default function PromptInjectionPage() {
                       {rule.enabled !== false ? "Active" : "Disabled"}
                     </Badge>
                   </div>
-                  <p className="text-[11px] font-mono text-text-muted truncate mt-1" data-i18n-skip="true">{rule.content || rule.prompt}</p>
+                  <p className="text-[11px] font-mono text-text-muted truncate mt-1.5" data-i18n-skip="true">{rule.content || rule.prompt}</p>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => handleOpenRuleModal("prefix", rule)}
-                    className="size-7 inline-flex items-center justify-center rounded-lg border border-border/70 bg-surface text-text-muted hover:text-text-main cursor-pointer"
+                    className="size-8 inline-flex items-center justify-center rounded-xl border border-border/70 bg-surface/80 text-text-muted hover:text-text-main cursor-pointer"
                   >
                     <Pencil className="size-3.5" />
                   </button>

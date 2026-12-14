@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { getProviderIconSrc, markProviderIconMissing } from "@/shared/utils/providerIcon";
+import { getProviderIconSrc, getCustomProviderFaviconSrc, CUSTOM_PROVIDER_FALLBACK_ICON, markProviderIconMissing } from "@/shared/utils/providerIcon";
+import ProviderIcon from "@/shared/components/ProviderIcon";
 import { Card, Button, Badge, Input, Modal, ProviderDetailSkeleton, OAuthModal, KiroOAuthWrapper, CursorAuthModal, ZedAuthModal, XiaomiMimoAuthModal, IFlowCookieModal, GitLabAuthModal, Toggle, Select, EditConnectionModal, NoAuthProxyCard, ConfirmModal } from "@/shared/components";
 import { OAUTH_PROVIDERS, APIKEY_PROVIDERS, FREE_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, USAGE_SUPPORTED_PROVIDERS, USAGE_APIKEY_PROVIDERS, getProviderAlias, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS } from "@/shared/constants/providers";
 import { parseQuotaData, getQuotaCache, setQuotaCache } from "@/app/(dashboard)/dashboard/usage/components/ProviderLimits/utils";
@@ -1114,7 +1115,7 @@ export default function ProviderDetailPage() {
   }, [providerId]);
 
   const connectionsList = (
-    <div className="grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-3.5 items-stretch">
+    <div className="grid min-w-0 grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
       {connections.map((conn, index) => (
         <ConnectionRow
           key={conn.id}
@@ -1461,11 +1462,8 @@ export default function ProviderDetailPage() {
   }
 
   const getHeaderIconPath = () => {
-    if (isOpenAICompatible && providerInfo.apiType) {
-      return providerInfo.apiType === "responses" ? "/providers/oai-r.png" : "/providers/oai-cc.png";
-    }
-    if (isAnthropicCompatible) {
-      return "/providers/anthropic-m.png";
+    if (isCompatible) {
+      return getCustomProviderFaviconSrc(providerInfo.baseUrl);
     }
     return getProviderIconSrc(providerInfo.id);
   };
@@ -1477,35 +1475,24 @@ export default function ProviderDetailPage() {
           <div className="flex min-w-0 items-center gap-3.5">
             <Link
               href="/dashboard/providers"
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-bg/60 text-text-muted hover:text-primary hover:border-primary/40 transition-colors"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl glass-pill text-text-muted hover:text-primary hover:border-primary/40 transition-colors"
               title="Back to Providers"
             >
               <span className="material-symbols-outlined text-[18px]">arrow_back</span>
             </Link>
             <div
-              className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border/50"
+              className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border/50 overflow-hidden"
               style={{ backgroundColor: `${providerInfo.color}15` }}
             >
-              {headerImgError || !getHeaderIconPath() ? (
-                <span className="text-sm font-bold" style={{ color: providerInfo.color }}>
-                  {providerInfo.textIcon || providerInfo.id.slice(0, 2).toUpperCase()}
-                </span>
-              ) : (
-                <Image
-                  src={getHeaderIconPath()}
-                  alt={providerInfo.name}
-                  width={44}
-                  height={44}
-                  className="max-h-10 max-w-10 rounded-lg object-contain"
-                  sizes="40px"
-                  onError={() => {
-                    markProviderIconMissing(providerInfo.id);
-                    setHeaderImgError(true);
-                  }}
-                  loading="lazy"
-                  decoding="async"
-                />
-              )}
+              <ProviderIcon
+                src={getHeaderIconPath()}
+                fallbackSrc={isCompatible ? CUSTOM_PROVIDER_FALLBACK_ICON : null}
+                alt={providerInfo.name}
+                size={34}
+                className="max-h-9 max-w-9 rounded-lg object-contain"
+                fallbackText={providerInfo.textIcon || providerInfo.id.slice(0, 2).toUpperCase()}
+                fallbackColor={providerInfo.color}
+              />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">

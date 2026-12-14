@@ -1,9 +1,33 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button } from "@/shared/components";
+import {
+  ChevronDown,
+  History,
+  Plus,
+  Trash2,
+  Paperclip,
+  ArrowUp,
+  Square,
+  Copy,
+  Check,
+  Search,
+  Sparkles,
+  X,
+  AlertCircle,
+} from "lucide-react";
+import { Badge, Skeleton } from "@/shared/components";
+import ProviderIcon from "@/shared/components/ProviderIcon";
 import { getModelsByProviderId } from "@/shared/constants/models";
 import { isAnthropicCompatibleProvider, isOpenAICompatibleProvider } from "@/shared/constants/providers";
+import { getProviderIconSrc, CUSTOM_PROVIDER_FALLBACK_ICON } from "@/shared/utils/providerIcon";
+
+const STARTER_PROMPTS = [
+  { title: "Test latency & streaming", text: "Reply with a short 3-bullet summary confirming you are online and ready." },
+  { title: "Write clean TypeScript", text: "Write a clean TypeScript debounce hook with cleanup on unmount." },
+  { title: "Debug an API error", text: "Explain the most common causes of HTTP 429 rate-limit errors and how to design exponential backoff." },
+  { title: "Compare architectures", text: "Briefly compare SSE streaming vs WebSockets for LLM chat gateways." },
+];
 
 const STORAGE_KEYS = {
   sessions: "basic-chat.sessions",
@@ -199,12 +223,15 @@ export default function BasicChatPageClient() {
   const [streamingText, setStreamingText] = useState("");
   const [isHydrated, setIsHydrated] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [modelSearch, setModelSearch] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState("");
   const fileInputRef = useRef(null);
   const abortRef = useRef(null);
   const initializedRef = useRef(false);
   const modelMenuRef = useRef(null);
   const historyMenuRef = useRef(null);
+  const messagesEndRef = useRef(null);
 
   useEffect(() => {
     setIsHydrated(true);
@@ -434,8 +461,9 @@ export default function BasicChatPageClient() {
   };
 
   const handleNewChat = () => {
-    if (!activeModel) return;
-    const session = ensureSessionForModel(activeModel);
+    const model = activeModel || activeProviderGroup?.models?.[0] || null;
+    if (!model) return;
+    const session = ensureSessionForModel(model);
     if (!session) return;
     setSessions((prev) => [session, ...prev]);
     setActiveSessionId(session.id);
@@ -445,6 +473,7 @@ export default function BasicChatPageClient() {
     setAttachments([]);
     setStreamingMessageId("");
     setStreamingText("");
+    setHistoryOpen(false);
   };
 
   const handleSelectSession = (sessionId) => {
@@ -733,64 +762,148 @@ export default function BasicChatPageClient() {
     }
   };
 
-  const modelLabel = activeModel ? `${activeModel.name}` : "Select model";
+  const handleCopyMessage = async (msg) => {
+    try {
+      await navigator.clipboard.writeText(textValue(msg.content));
+      setCopiedMsgId(msg.id);
+      setTimeout(() => setCopiedMsgId(""), 1500);
+    } catch {}
+  };
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [currentMessages.length, streamingText]);
+
+  const filteredProviderGroups = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase();
+    if (!q) return providerGroups;
+    return providerGroups
+      .map((group) => ({
+        ...group,
+        models: group.models.filter(
+          (m) =>
+            m.name.toLowerCase().includes(q) ||
+            m.requestModel.toLowerCase().includes(q) ||
+            group.providerName.toLowerCase().includes(q)
+        ),
+      }))
+      .filter((group) => group.models.length > 0);
+  }, [providerGroups, modelSearch]);
+
+  const modelLabel = activeModel ? `${activeModel.name}` : loadingData ? "Loading models..." : "Select model";
   const modelSubLabel = activeModel ? activeModel.requestModel : "Choose from connected providers";
+  const isCustomActive = Boolean(
+    activeModel?.providerId &&
+    (isOpenAICompatibleProvider(activeModel.providerId) || isAnthropicCompatibleProvider(activeModel.providerId))
+  );
 
   return (
-    <div className="relative flex-1 flex flex-col h-full min-h-0 min-w-0 bg-[#212121] text-white overflow-hidden">
-      <div className="relative mx-auto flex flex-1 h-full min-h-0 w-full max-w-4xl flex-col">
-        <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3 lg:px-6">
-          <div ref={modelMenuRef} className="relative min-w-0 flex-1">
+    <div className="relative flex-1 flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
+      <div className="relative mx-auto flex flex-1 h-full min-h-0 w-full max-w-5xl flex-col px-3.5 sm:px-6 pt-3 pb-3 sm:pb-5">
+        <div className="flex shrink-0 items-center justify-between gap-2.5 pb-3 border-b border-border/50">
+          <div ref={modelMenuRef} className="relative min-w-0 flex-1 max-w-md">
             <button
               type="button"
               onClick={() => setModelMenuOpen((value) => !value)}
-              className="flex max-w-full min-w-0 items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-left transition hover:bg-white/8"
+              className="flex w-full sm:w-auto max-w-full min-w-0 items-center gap-3 rounded-2xl glass-card px-3.5 h-11 text-left transition-all hover:border-primary/40 cursor-pointer"
             >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-sm font-semibold text-white truncate">{modelLabel}</span>
-                  <span className="material-symbols-outlined shrink-0 text-[18px] text-white/70">expand_more</span>
+              <div className="size-7 rounded-xl glass-pill flex items-center justify-center shrink-0 overflow-hidden">
+                <ProviderIcon
+                  src={activeModel ? getProviderIconSrc(activeModel.providerId) : null}
+                  fallbackSrc={isCustomActive ? CUSTOM_PROVIDER_FALLBACK_ICON : null}
+                  alt={modelLabel}
+                  size={20}
+                  className="size-5 object-contain rounded"
+                  fallbackText={(activeModel?.providerName || "AI").slice(0, 2).toUpperCase()}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs sm:text-sm font-semibold text-text-main truncate">{modelLabel}</span>
+                  <ChevronDown className={`size-3.5 shrink-0 text-text-muted transition-transform ${modelMenuOpen ? "rotate-180" : ""}`} />
                 </div>
-                <p className="truncate text-xs text-white/55">{modelSubLabel}</p>
+                <p className="truncate text-[10px] font-mono text-text-muted">{modelSubLabel}</p>
               </div>
             </button>
 
             {modelMenuOpen ? (
-              <div className="absolute left-0 top-[calc(100%+10px)] z-30 w-[min(520px,calc(100vw-2rem))] overflow-hidden rounded-[20px] border border-white/10 bg-[#262626] shadow-2xl shadow-black/50">
-                <div className="border-b border-white/10 px-4 py-3">
-                  <p className="text-xs uppercase tracking-[0.22em] text-white/45">Models</p>
-                  <p className="text-sm text-white/75">Only from connected providers</p>
+              <div className="absolute left-0 top-[calc(100%+10px)] z-30 w-[min(540px,calc(100vw-2rem))] overflow-hidden rounded-3xl glass-modal scale-in">
+                <div className="border-b border-border/60 p-3.5 flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-text-muted">Connected Models</p>
+                    <span className="px-2 py-0.5 rounded-full glass-pill text-[10px] font-mono text-text-muted">
+                      {providerGroups.reduce((sum, g) => sum + g.models.length, 0)} available
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <Search className="size-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={modelSearch}
+                      onChange={(e) => setModelSearch(e.target.value)}
+                      placeholder="Filter by provider or model..."
+                      className="w-full h-9 pl-9 pr-8 rounded-xl glass-input text-xs text-text-main placeholder:text-text-muted/65 focus:outline-none"
+                    />
+                    {modelSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setModelSearch("")}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-main"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="max-h-[60vh] overflow-y-auto p-2 custom-scrollbar">
-                  {providerGroups.map((group) => (
-                    <div key={group.providerId} className="mb-2 rounded-[16px] border border-white/10 bg-black/20 p-2">
-                      <div className="flex items-center justify-between px-2 py-2">
-                        <p className="text-sm font-semibold text-white">{group.providerName}</p>
-                        <Badge size="sm" variant="default">{group.models.length}</Badge>
-                      </div>
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        {group.models.map((model) => {
-                          const isActive = model.id === activeModelId;
-                          return (
-                            <button
-                              key={model.id}
-                              type="button"
-                              onClick={() => handleSelectModel(model.id)}
-                              className={`rounded-[14px] border px-3 py-3 text-left transition ${isActive ? "border-blue-400/40 bg-blue-500/15" : "border-white/10 bg-white/5 hover:bg-white/8"}`}
-                            >
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-medium text-white">{model.name}</p>
-                                  <p className="truncate text-[11px] text-white/45">{model.requestModel}</p>
+                <div className="max-h-[56vh] overflow-y-auto p-3 space-y-3 custom-scrollbar">
+                  {filteredProviderGroups.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-text-muted">No matching models found.</div>
+                  ) : filteredProviderGroups.map((group) => {
+                    const isCustomGroup = isOpenAICompatibleProvider(group.providerId) || isAnthropicCompatibleProvider(group.providerId);
+                    return (
+                      <div key={group.providerId} className="rounded-2xl glass-subcard p-3">
+                        <div className="flex items-center justify-between gap-2 mb-2.5 px-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ProviderIcon
+                              src={getProviderIconSrc(group.providerId)}
+                              fallbackSrc={isCustomGroup ? CUSTOM_PROVIDER_FALLBACK_ICON : null}
+                              alt={group.providerName}
+                              size={18}
+                              className="size-4.5 object-contain rounded"
+                              fallbackText={group.providerName.slice(0, 2).toUpperCase()}
+                            />
+                            <p className="text-xs font-semibold text-text-main truncate">{group.providerName}</p>
+                          </div>
+                          <Badge size="sm" variant="default">{group.models.length}</Badge>
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {group.models.map((model) => {
+                            const isActive = model.id === activeModelId;
+                            return (
+                              <button
+                                key={model.id}
+                                type="button"
+                                onClick={() => handleSelectModel(model.id)}
+                                className={`rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
+                                  isActive
+                                    ? "border-primary/45 bg-primary/12 text-text-main shadow-2xs"
+                                    : "glass-pill hover:border-primary/30 text-text-main"
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="truncate text-xs font-semibold text-text-main">{model.name}</p>
+                                    <p className="truncate text-[10px] font-mono text-text-muted mt-0.5">{model.requestModel}</p>
+                                  </div>
+                                  {isActive ? <Check className="size-3.5 text-primary shrink-0 mt-0.5" /> : null}
                                 </div>
-                                {isActive ? <span className="material-symbols-outlined text-[18px] text-blue-300">check_circle</span> : null}
-                              </div>
-                            </button>
-                          );
-                        })}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ) : null}
@@ -799,25 +912,53 @@ export default function BasicChatPageClient() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setHistoryOpen((value) => !value)}
-              className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80 transition hover:bg-white/8"
+              onClick={handleNewChat}
+              disabled={!activeModel}
+              className="inline-flex items-center justify-center gap-1.5 h-10 px-3 sm:px-3.5 rounded-2xl glass-pill hover:border-primary/35 text-xs font-medium text-text-main transition-all cursor-pointer disabled:opacity-45"
+              title="New conversation"
             >
-              History
+              <Plus className="size-4 text-primary" />
+              <span className="hidden sm:inline">New</span>
             </button>
-            <Button variant="ghost" size="sm" icon="delete" onClick={handleDeleteCurrentChat} disabled={!activeSessionId || sessions.length === 0}>
-              Clear
-            </Button>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((value) => !value)}
+              className={`inline-flex items-center justify-center gap-1.5 h-10 px-3 sm:px-3.5 rounded-2xl border text-xs font-medium transition-all cursor-pointer ${
+                historyOpen
+                  ? "border-primary/40 bg-primary/12 text-primary"
+                  : "glass-pill hover:border-primary/35 text-text-main"
+              }`}
+              title="Chat history"
+            >
+              <History className="size-4" />
+              <span className="hidden sm:inline">History</span>
+              {sessionItems.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-black/5 dark:bg-white/10 text-[10px] font-mono">
+                  {sessionItems.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteCurrentChat}
+              disabled={!activeSessionId || sessions.length === 0}
+              className="inline-flex items-center justify-center size-10 rounded-2xl border border-rose-500/20 bg-rose-500/8 text-rose-500 hover:bg-rose-500/18 transition-colors cursor-pointer disabled:opacity-40"
+              title="Clear current chat"
+            >
+              <Trash2 className="size-4" />
+            </button>
           </div>
         </div>
 
         {historyOpen ? (
-          <div ref={historyMenuRef} className="absolute right-4 top-[72px] z-20 w-[min(360px,calc(100vw-2rem))] rounded-[20px] border border-white/10 bg-[#262626] p-2 shadow-2xl shadow-black/50 lg:right-6">
-            <div className="px-3 py-2">
-              <p className="text-xs uppercase tracking-[0.22em] text-white/45">Recent chats</p>
+          <div ref={historyMenuRef} className="absolute right-3.5 sm:right-6 top-[64px] z-25 w-[min(360px,calc(100vw-2rem))] rounded-3xl glass-modal p-3 scale-in">
+            <div className="px-2 pb-2 mb-1 border-b border-border/50 flex items-center justify-between">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Recent Chats</p>
+              <span className="text-[10px] font-mono text-text-muted">{sessionItems.length} saved</span>
             </div>
-            <div className="max-h-[48vh] space-y-2 overflow-y-auto p-1 custom-scrollbar">
+            <div className="max-h-[48vh] space-y-1.5 overflow-y-auto pt-1 custom-scrollbar">
               {sessionItems.length === 0 ? (
-                <div className="rounded-[16px] border border-dashed border-white/10 bg-white/5 p-4 text-sm text-white/55">
+                <div className="rounded-2xl border border-dashed border-border/60 glass-subcard p-5 text-center text-xs text-text-muted">
                   No conversations yet.
                 </div>
               ) : sessionItems.map((session) => {
@@ -828,14 +969,18 @@ export default function BasicChatPageClient() {
                     key={session.id}
                     type="button"
                     onClick={() => handleSelectSession(session.id)}
-                    className={`w-full rounded-[16px] border px-3 py-3 text-left transition ${isActive ? "border-blue-400/40 bg-blue-500/15" : "border-white/10 bg-white/5 hover:bg-white/8"}`}
+                    className={`w-full rounded-2xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                      isActive
+                        ? "border-primary/40 bg-primary/12"
+                        : "glass-pill hover:border-primary/30"
+                    }`}
                   >
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start justify-between gap-2.5">
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-white">{session.title}</p>
-                        <p className="mt-1 truncate text-xs text-white/50">{textValue(latestMessage?.content) || "Empty chat"}</p>
+                        <p className="truncate text-xs font-semibold text-text-main">{session.title}</p>
+                        <p className="mt-0.5 truncate text-[11px] text-text-muted">{textValue(latestMessage?.content) || "Empty chat"}</p>
                       </div>
-                      <span className="text-[10px] text-white/40 shrink-0">{formatRelativeTime(session.updatedAt)}</span>
+                      <span className="text-[10px] font-mono text-text-muted shrink-0">{formatRelativeTime(session.updatedAt)}</span>
                     </div>
                   </button>
                 );
@@ -845,33 +990,68 @@ export default function BasicChatPageClient() {
         ) : null}
 
         {loadError ? (
-          <div className="mt-4 rounded-[18px] border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-rose-100">
-            <div className="flex items-start gap-3">
-              <span className="material-symbols-outlined text-[20px]">error</span>
-              <p className="text-sm leading-6">{loadError}</p>
+          <div className="mt-3 rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-rose-600 dark:text-rose-300 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AlertCircle className="size-4 shrink-0" />
+              <p className="text-xs leading-relaxed break-words">{loadError}</p>
             </div>
+            <button type="button" onClick={() => setLoadError("")} className="text-current/70 hover:text-current shrink-0">
+              <X className="size-3.5" />
+            </button>
           </div>
         ) : null}
 
         <div className="flex flex-1 flex-col min-h-0">
-          <div className="flex-1 overflow-y-auto py-4 custom-scrollbar">
-            {currentMessages.length === 0 ? (
-              <div className="flex min-h-[50vh] items-center justify-center px-4 text-center">
-                <div className="max-w-xl space-y-4">
-                  <div className="mx-auto flex size-16 items-center justify-center rounded-[20px] border border-white/10 bg-white/5 text-white/80">
-                    <span className="material-symbols-outlined text-[30px]">chat</span>
-                  </div>
-                  <div className="space-y-2">
-                    <h2 className="text-2xl font-semibold text-white">Start a conversation</h2>
-                    <p className="text-sm leading-6 text-white/60">
-                      Simple chat interface to interact with any AI model from connected providers. Select a model and start chatting!
+          <div className="flex-1 overflow-y-auto py-5 custom-scrollbar">
+            {loadingData && currentMessages.length === 0 ? (
+              <div className="max-w-3xl mx-auto space-y-4 pt-6">
+                <Skeleton className="h-8 w-56 rounded-xl" />
+                <Skeleton className="h-4 w-80 rounded-lg" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4">
+                  <Skeleton className="h-24 rounded-2xl" />
+                  <Skeleton className="h-24 rounded-2xl" />
+                  <Skeleton className="h-24 rounded-2xl" />
+                  <Skeleton className="h-24 rounded-2xl" />
+                </div>
+              </div>
+            ) : currentMessages.length === 0 ? (
+              <div className="flex min-h-[48vh] items-center justify-start px-1 sm:px-4">
+                <div className="w-full max-w-2xl space-y-6">
+                  <div className="space-y-2.5 text-left">
+                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full glass-pill text-[11px] font-semibold text-primary">
+                      <Sparkles className="size-3.5" />
+                      <span>Playground</span>
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-text-main">
+                      Test any model live.
+                    </h2>
+                    <p className="text-xs sm:text-sm leading-relaxed text-text-muted max-w-lg">
+                      Stream responses directly through your connected providers, attach vision images, and switch models seamlessly.
                     </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {STARTER_PROMPTS.map((item) => (
+                      <button
+                        key={item.title}
+                        type="button"
+                        onClick={() => setDraft(item.text)}
+                        className="group rounded-2xl glass-card p-4 text-left hover:border-primary/40 hover:-translate-y-[1px] transition-all cursor-pointer"
+                      >
+                        <p className="text-xs font-semibold text-text-main group-hover:text-primary transition-colors">
+                          {item.title}
+                        </p>
+                        <p className="text-[11px] text-text-muted mt-1 line-clamp-2 leading-relaxed">
+                          {item.text}
+                        </p>
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
             ) : null}
 
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4">
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 sm:gap-5 px-1 sm:px-2">
               {currentMessages.map((message) => {
                 const isUser = message.role === "user";
                 const isAssistant = message.role === "assistant";
@@ -879,85 +1059,130 @@ export default function BasicChatPageClient() {
                 const content = textValue(message.content) || (isAssistant ? streamingText : "");
 
                 return (
-                  <div key={message.id} className={`flex w-full ${isUser ? "justify-end" : "justify-start"} mb-6`}>
-                    <div className={`min-w-0 max-w-[min(88%,42rem)] ${isUser ? "rounded-3xl bg-[#2f2f2f] px-5 py-3.5 text-white" : "text-white/90"}`}>
-                      <div className="mb-1 flex items-center justify-between gap-3">
-                        <span className="text-xs font-semibold">{isUser ? "You" : activeModel?.name || "Assistant"}</span>
+                  <div key={message.id} className={`flex w-full ${isUser ? "justify-end" : "justify-start"}`}>
+                    <div
+                      className={`group relative min-w-0 max-w-[min(92%,44rem)] rounded-3xl px-4 sm:px-5 py-3.5 ${
+                        isUser
+                          ? "bg-primary/14 border border-primary/25 text-text-main shadow-2xs"
+                          : "glass-card text-text-main"
+                      }`}
+                    >
+                      <div className="mb-1.5 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className={`text-[11px] font-semibold ${isUser ? "text-primary" : "text-text-main"}`}>
+                            {isUser ? "You" : activeModel?.name || "Assistant"}
+                          </span>
+                          {isStreaming && (
+                            <span className="size-1.5 rounded-full bg-emerald-500 animate-ping" />
+                          )}
+                        </div>
+                        {content && !isStreaming && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyMessage(message)}
+                            className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg glass-pill text-[10px] text-text-muted hover:text-text-main transition-all cursor-pointer"
+                            title="Copy message"
+                          >
+                            {copiedMsgId === message.id ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+                            <span>{copiedMsgId === message.id ? "Copied" : "Copy"}</span>
+                          </button>
+                        )}
                       </div>
 
                       {message.attachments?.length ? (
-                        <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 mt-2">
+                        <div className="mb-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 mt-2">
                           {message.attachments.map((attachment) => (
-                            <a key={attachment.id} href={attachment.dataUrl} target="_blank" rel="noreferrer" className="overflow-hidden rounded-[18px] border border-white/10 bg-black/20">
+                            <a key={attachment.id} href={attachment.dataUrl} target="_blank" rel="noreferrer" className="overflow-hidden rounded-2xl border border-border/60 bg-black/10">
                               <img src={attachment.dataUrl} alt={attachment.name} className="h-28 w-full object-cover" loading="lazy" decoding="async" />
                             </a>
                           ))}
                         </div>
                       ) : null}
 
-                      <div className="whitespace-pre-wrap break-words text-[15px] leading-7">
+                      <div className="whitespace-pre-wrap break-words text-sm sm:text-[15px] leading-relaxed">
                         {content}
-                        {isAssistant && isStreaming && !streamingText ? <span className="inline-block animate-pulse">▋</span> : null}
+                        {isAssistant && isStreaming && !streamingText ? <span className="inline-block animate-pulse text-primary">▋</span> : null}
                       </div>
                     </div>
                   </div>
                 );
               })}
+              <div ref={messagesEndRef} />
             </div>
           </div>
 
           <div className="shrink-0 pt-2">
             {attachments.length > 0 ? (
-              <div className="mx-auto mb-3 flex w-full max-w-3xl flex-wrap gap-2 px-4">
+              <div className="mx-auto mb-2.5 flex w-full max-w-3xl flex-wrap gap-2 px-1">
                 {attachments.map((attachment) => (
-                  <div key={attachment.id} className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2">
-                    <span className="text-xs text-white/80 max-w-[12rem] truncate">{attachment.name}</span>
-                    <button type="button" onClick={() => removeAttachment(attachment.id)} className="text-white/55 hover:text-white" aria-label="Remove attachment">
-                      <span className="material-symbols-outlined text-[18px]">close</span>
+                  <div key={attachment.id} className="flex items-center gap-2 rounded-full glass-pill px-3 py-1.5">
+                    <span className="text-xs text-text-main max-w-[12rem] truncate">{attachment.name}</span>
+                    <button type="button" onClick={() => removeAttachment(attachment.id)} className="text-text-muted hover:text-rose-500 transition-colors" aria-label="Remove attachment">
+                      <X className="size-3.5" />
                     </button>
                   </div>
                 ))}
               </div>
             ) : null}
 
-            <div className="mx-auto w-full max-w-3xl px-4 pb-2">
-              <div className="rounded-[26px] bg-[#2f2f2f] px-3 pt-3 pb-2 shadow-[0_0_15px_rgba(0,0,0,0.10)] ring-1 ring-white/5">
+            <div className="mx-auto w-full max-w-3xl">
+              <div className="rounded-3xl glass-modal p-3 sm:p-3.5 transition-all focus-within:border-primary/45 focus-within:shadow-[var(--shadow-warm)]">
                 <textarea
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Message AI"
-                  rows={1}
-                  className="w-full resize-none bg-transparent px-2 text-[15px] leading-6 text-white outline-none placeholder:text-white/40 custom-scrollbar max-h-[25vh] overflow-y-auto"
+                  placeholder={activeModel ? `Message ${activeModel.name}...` : "Select a model to start chatting..."}
+                  rows={2}
+                  className="w-full resize-none bg-transparent px-2 text-sm sm:text-[15px] leading-6 text-text-main outline-none placeholder:text-text-muted/60 custom-scrollbar max-h-[24vh] overflow-y-auto"
                 />
 
-                <div className="mt-2 flex items-center justify-between gap-3">
+                <div className="mt-2.5 pt-2 border-t border-border/50 flex items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <button type="button" onClick={() => fileInputRef.current?.click()} disabled={!activeModel || loadingData} className="shrink-0 p-2 text-white/50 hover:text-white transition rounded-full hover:bg-white/5">
-                      <span className="material-symbols-outlined text-[20px]">attach_file</span>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={!activeModel || loadingData}
+                      className="shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl glass-pill text-text-muted hover:text-text-main hover:border-primary/35 transition-all cursor-pointer disabled:opacity-40"
+                      title="Attach image"
+                    >
+                      <Paperclip className="size-3.5" />
+                      <span className="hidden sm:inline text-xs font-medium">Image</span>
                     </button>
                     <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleAttachFiles} />
-                    <span className="text-xs font-medium text-white/30 truncate max-w-[120px]">{activeModel ? activeModel.name : "No model"}</span>
+                    <span className="text-[11px] font-mono text-text-muted truncate">
+                      {activeModel ? activeModel.requestModel : "No model selected"}
+                    </span>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
                     {isSending ? (
-                      <button type="button" onClick={handleStop} className="p-2 text-white bg-white/10 hover:bg-white/20 transition rounded-full h-8 w-8 flex items-center justify-center">
-                        <span className="material-symbols-outlined text-[16px]">stop</span>
+                      <button
+                        type="button"
+                        onClick={handleStop}
+                        className="h-9 px-3.5 rounded-xl border border-rose-500/30 bg-rose-500/12 text-rose-500 hover:bg-rose-500/20 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Square className="size-3 fill-current" />
+                        <span>Stop</span>
                       </button>
                     ) : null}
-                    <button onClick={sendMessage} disabled={!canSend} className={`h-8 w-8 rounded-full flex items-center justify-center transition ${canSend ? 'bg-white text-black hover:opacity-90' : 'bg-white/10 text-white/30 cursor-not-allowed'}`}>
-                      <span className="material-symbols-outlined text-[16px]">arrow_upward</span>
+                    <button
+                      type="button"
+                      onClick={sendMessage}
+                      disabled={!canSend}
+                      className={`h-9 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                        canSend
+                          ? "bg-gradient-to-b from-brand-400 to-brand-600 text-white shadow-[0_4px_14px_-4px_rgba(229,106,74,0.55)] hover:brightness-105"
+                          : "glass-pill text-text-muted/50 cursor-not-allowed"
+                      }`}
+                    >
+                      <span>Send</span>
+                      <ArrowUp className="size-3.5" />
                     </button>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-
-          <p className="mx-auto mt-2 max-w-3xl px-4 pb-4 text-center text-[11px] text-white/30">
-            Model list is filtered from connected providers.
-          </p>
         </div>
       </div>
     </div>

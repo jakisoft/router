@@ -366,7 +366,7 @@ export default function CombosPage() {
   };
 
   if (loading) {
-    return <GridCardsSkeleton count={4} cols="grid-cols-1 xl:grid-cols-2" />;
+    return <GridCardsSkeleton count={4} cols="grid-cols-1 md:grid-cols-2" />;
   }
 
   return (
@@ -494,12 +494,12 @@ export default function CombosPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-stretch">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             {(() => {
               const comboByName = Object.fromEntries(combos.map((c) => [c.name, c.models]));
               if (filteredCombos.length === 0) {
                 return (
-                  <Card className="xl:col-span-2">
+                  <Card className="md:col-span-2">
                     <div className="text-center py-10">
                       <p className="text-text-main font-medium mb-1">No combos match “{searchQuery.trim()}”</p>
                       <p className="text-sm text-text-muted mb-4">Try a shorter query, or clear the search to see all {combos.length} combos.</p>

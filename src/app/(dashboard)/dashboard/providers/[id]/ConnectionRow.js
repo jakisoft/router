@@ -19,7 +19,7 @@ import { getStatusVariant as getConnectionStatusVariant } from "@/shared/utils/c
 import { Badge, Toggle, Tooltip, Skeleton } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
-import { getProviderIconSrc } from "@/shared/utils/providerIcon";
+import { getProviderIconSrc, getCustomProviderFaviconSrc, CUSTOM_PROVIDER_FALLBACK_ICON } from "@/shared/utils/providerIcon";
 import { translate, onLocaleChange } from "@/i18n/runtime";
 import CooldownTimer from "./CooldownTimer";
 
@@ -309,7 +309,15 @@ export default function ConnectionRow({
   })();
 
   const resolvedProviderId = providerId || connection.provider;
-  const iconSrc = getProviderIconSrc(resolvedProviderId);
+  const isCustomProvider = Boolean(
+    providerInfo?.baseUrl ||
+    String(resolvedProviderId || "").startsWith("openai-compatible-") ||
+    String(resolvedProviderId || "").startsWith("anthropic-compatible-")
+  );
+  const iconSrc = isCustomProvider
+    ? getCustomProviderFaviconSrc(providerInfo?.baseUrl)
+    : getProviderIconSrc(resolvedProviderId);
+  const fallbackIconSrc = isCustomProvider ? CUSTOM_PROVIDER_FALLBACK_ICON : null;
   const fallbackText = providerInfo?.textIcon || (resolvedProviderId || "PR").slice(0, 2).toUpperCase();
   const providerColor = providerInfo?.color || "#E56A4A";
 
@@ -318,7 +326,7 @@ export default function ConnectionRow({
 
   return (
     <div
-      className={`group flex h-full min-w-0 flex-col justify-between gap-3 rounded-2xl glass-subcard p-4 transition-all duration-200 ${
+      className={`group flex h-full min-w-0 flex-col justify-between gap-3.5 rounded-2xl glass-subcard p-4 sm:p-5 transition-all duration-200 ${
         selected ? "ring-1 ring-primary/50 border-primary/40 bg-primary/[0.04]" : "hover:border-primary/30"
       } ${connection.isActive === false ? "opacity-65" : ""}`}
     >
@@ -343,6 +351,7 @@ export default function ConnectionRow({
             >
               <ProviderIcon
                 src={iconSrc}
+                fallbackSrc={fallbackIconSrc}
                 alt={providerInfo?.name || resolvedProviderId || "Provider"}
                 size={26}
                 className="object-contain max-w-7 max-h-7 rounded-md"
@@ -505,14 +514,14 @@ export default function ConnectionRow({
         </div>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-border/50">
-          <div className="flex items-center gap-1 shrink-0">
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-border/50">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onMoveUp}
               disabled={isFirst}
-              className={`size-7 inline-flex items-center justify-center rounded-lg glass-pill transition-colors ${
+              className={`size-8 inline-flex items-center justify-center rounded-xl glass-pill transition-colors ${
                 isFirst
                   ? "opacity-35 cursor-not-allowed"
                   : "text-text-muted hover:text-primary hover:border-primary/35 cursor-pointer"
@@ -520,13 +529,13 @@ export default function ConnectionRow({
               aria-label="Move connection up"
               title="Higher priority"
             >
-              <ChevronUp className="size-3.5" />
+              <ChevronUp className="size-4" />
             </button>
             <button
               type="button"
               onClick={onMoveDown}
               disabled={isLast}
-              className={`size-7 inline-flex items-center justify-center rounded-lg glass-pill transition-colors ${
+              className={`size-8 inline-flex items-center justify-center rounded-xl glass-pill transition-colors ${
                 isLast
                   ? "opacity-35 cursor-not-allowed"
                   : "text-text-muted hover:text-primary hover:border-primary/35 cursor-pointer"
@@ -534,18 +543,18 @@ export default function ConnectionRow({
               aria-label="Move connection down"
               title="Lower priority"
             >
-              <ChevronDown className="size-3.5" />
+              <ChevronDown className="size-4" />
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+          <div className="flex items-center gap-2 flex-wrap justify-end">
             {(proxyPools || []).length > 0 && (
               <div className="relative">
                 <button
                   ref={proxyBtnRef}
                   type="button"
                   onClick={toggleProxyDropdown}
-                  className={`h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs font-medium transition-all cursor-pointer border ${
+                  className={`h-8 inline-flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-all cursor-pointer border ${
                     hasAnyProxy
                       ? "border-primary/35 bg-primary/12 text-primary"
                       : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"
@@ -598,7 +607,7 @@ export default function ConnectionRow({
                 <button
                   type="button"
                   onClick={autoPing.onConfigure}
-                  className={`h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs font-medium transition-all cursor-pointer border ${
+                  className={`h-8 inline-flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-all cursor-pointer border ${
                     autoPing.isActive
                       ? "border-primary/35 bg-primary/12 text-primary"
                       : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"
@@ -613,7 +622,7 @@ export default function ConnectionRow({
             <button
               type="button"
               onClick={onEdit}
-              className="h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs text-text-muted hover:text-text-main glass-pill hover:border-primary/35 transition-all cursor-pointer"
+              className="h-8 inline-flex items-center gap-1.5 rounded-xl px-2.5 text-xs text-text-muted hover:text-text-main glass-pill hover:border-primary/35 transition-all cursor-pointer"
             >
               <Pencil className="size-3.5" />
               <span>Edit</span>
@@ -622,7 +631,7 @@ export default function ConnectionRow({
             <button
               type="button"
               onClick={onDelete}
-              className="h-7 inline-flex items-center justify-center rounded-lg px-2 text-xs text-rose-500 hover:bg-rose-500/15 border border-rose-500/20 bg-rose-500/8 transition-colors cursor-pointer"
+              className="h-8 inline-flex items-center justify-center rounded-xl px-2.5 text-xs text-rose-500 hover:bg-rose-500/15 border border-rose-500/20 bg-rose-500/8 transition-colors cursor-pointer"
               title="Delete connection"
             >
               <Trash2 className="size-3.5" />
