@@ -14,6 +14,7 @@ export const EMPTY_KEY_LIMITS = Object.freeze({
   maxCostTotal: null,
   expiresAt: null,
   allowedIps: Object.freeze([]),
+  note: "",
 });
 
 function parsePosInt(val) {
@@ -44,9 +45,14 @@ function normalizeAllowedIps(list) {
   return out.slice(0, 100);
 }
 
+function normalizeNote(val) {
+  if (typeof val !== "string") return "";
+  return val.trim().slice(0, 240);
+}
+
 export function normalizeKeyLimits(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { ...EMPTY_KEY_LIMITS, allowedIps: [] };
+    return { ...EMPTY_KEY_LIMITS, allowedIps: [], note: "" };
   }
   let expiresAt = null;
   if (typeof raw.expiresAt === "string" && raw.expiresAt.trim()) {
@@ -69,6 +75,7 @@ export function normalizeKeyLimits(raw) {
     maxCostTotal: parsePosFloat(raw.maxCostTotal),
     expiresAt,
     allowedIps: normalizeAllowedIps(raw.allowedIps),
+    note: normalizeNote(raw.note),
   };
 }
 
@@ -86,23 +93,23 @@ export function hasAnyKeyLimit(limits) {
 }
 
 export function keyLimitsFromColumn(col) {
-  if (!col || typeof col !== "string") return { ...EMPTY_KEY_LIMITS, allowedIps: [] };
+  if (!col || typeof col !== "string") return { ...EMPTY_KEY_LIMITS, allowedIps: [], note: "" };
   try {
     return normalizeKeyLimits(JSON.parse(col));
   } catch {
-    return { ...EMPTY_KEY_LIMITS, allowedIps: [] };
+    return { ...EMPTY_KEY_LIMITS, allowedIps: [], note: "" };
   }
 }
 
 export function keyLimitsToColumn(limits) {
   const norm = normalizeKeyLimits(limits);
-  if (!hasAnyKeyLimit(norm)) return null;
+  if (!hasAnyKeyLimit(norm) && !norm.note) return null;
   return JSON.stringify(norm);
 }
 
 export function validateKeyLimitsInput(input) {
   if (input === null || input === undefined) {
-    return { ok: true, value: { ...EMPTY_KEY_LIMITS, allowedIps: [] } };
+    return { ok: true, value: { ...EMPTY_KEY_LIMITS, allowedIps: [], note: "" } };
   }
   if (typeof input !== "object" || Array.isArray(input)) {
     return { ok: false, error: "limits must be an object" };

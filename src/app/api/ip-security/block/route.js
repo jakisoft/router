@@ -8,7 +8,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const ALLOWED_SCOPES = new Set(["api", "all"]);
+const ALLOWED_SCOPES = new Set(["api", "dashboard", "all"]);
 
 export async function POST(request) {
   try {

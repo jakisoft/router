@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Button, Input } from "@/shared/components";
+import { ShieldCheck, Lock, Radio } from "lucide-react";
+import { Button, Input, Skeleton, ThemeToggle } from "@/shared/components";
 
 export default function LoginPage() {
   const [password, setPassword] = useState("");
@@ -55,7 +56,7 @@ export default function LoginPage() {
         } else {
           setHasPassword(true);
         }
-      } catch (err) {
+      } catch {
         clearTimeout(timeoutId);
         setHasPassword(true);
       }
@@ -126,7 +127,7 @@ export default function LoginPage() {
         if (data.resetHint) setResetHint(data.resetHint);
         if (data.retryAfter) setRetryAfter(Number(data.retryAfter));
       }
-    } catch (err) {
+    } catch {
       setError("Terjadi kesalahan koneksi.");
     } finally {
       setLoading(false);
@@ -149,7 +150,7 @@ export default function LoginPage() {
         const data = await res.json();
         setError(data.error || "Gagal mengubah password");
       }
-    } catch (err) {
+    } catch {
       setError("Terjadi kesalahan.");
     } finally {
       setLoading(false);
@@ -174,71 +175,88 @@ export default function LoginPage() {
 
   if (hasPassword === null) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-bg">
-        <div className="flex flex-col items-center gap-3">
-          <div className="animate-spin rounded-full h-8 w-8 border-2 border-primary border-t-transparent" />
-          <span className="text-xs text-text-muted">Memuat...</span>
+      <div className="min-h-screen flex items-center justify-center glass-stage px-6">
+        <div className="w-full max-w-sm glass-modal rounded-3xl p-7 flex flex-col gap-5">
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-11 rounded-2xl" />
+            <div className="space-y-2 flex-1">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-3 w-24" />
+            </div>
+          </div>
+          <Skeleton className="h-10 w-full rounded-xl" />
+          <Skeleton className="h-10 w-full rounded-xl" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center lg:justify-start bg-bg relative overflow-y-auto px-6 sm:px-12 md:px-16 lg:pl-28 xl:pl-36 2xl:pl-48 py-10 sm:py-16">
-      <div className="landing-grid absolute inset-0 pointer-events-none opacity-40" aria-hidden="true" />
-      <div className="relative z-10 w-full max-w-sm text-left">
-        <div className="mb-7">
-          <div className="flex items-center gap-2.5 mb-2.5">
-            <img src="/favicon.svg" alt="JakyRouter Icon" className="w-6 h-6 rounded-md shadow-sm" />
-            <span className="px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider uppercase bg-primary/10 text-primary border border-primary/20">
-              Gateway
-            </span>
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-text">JakyRouter</h1>
-          <p className="text-xs text-text-muted mt-1">
-            {is2faPending ? "Konfirmasi Akses" : "Autentikasi Gateway"}
-          </p>
-        </div>
+    <div className="min-h-screen flex items-center justify-center glass-stage relative overflow-hidden px-5 py-10">
+      <div className="landing-grid absolute inset-0 pointer-events-none" aria-hidden="true" />
+      <div className="fixed top-5 right-5 z-20">
+        <ThemeToggle variant="card" />
+      </div>
 
-        <div className="rounded-2xl border border-border/80 bg-card/70 backdrop-blur-xl p-7 shadow-xl shadow-black/5">
+      <div className="relative z-10 w-full max-w-[400px] scale-in">
+        <div className="glass-modal rounded-3xl p-7 sm:p-8 flex flex-col gap-6">
+          <div className="flex flex-col items-center text-center gap-2.5">
+            <div className="size-13 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 shadow-[0_10px_28px_-6px_rgba(229,106,74,0.55)] ring-1 ring-white/25 flex items-center justify-center text-white">
+              {is2faPending ? <ShieldCheck className="size-6" /> : <Radio className="size-6" />}
+            </div>
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full glass-pill text-[10px] font-semibold uppercase tracking-wider text-primary">
+                AI Gateway
+              </div>
+              <h1 className="text-xl font-semibold tracking-tight text-text-main">JakyRouter</h1>
+              <p className="text-xs text-text-muted">
+                {mustChange
+                  ? "Perbarui password default sebelum lanjut"
+                  : is2faPending
+                  ? "Menunggu konfirmasi autentikasi 2FA"
+                  : "Masuk untuk mengelola gateway & provider"}
+              </p>
+            </div>
+          </div>
+
           {mustChange ? (
             <form onSubmit={handleSetNewPassword} className="flex flex-col gap-4">
-              <p className="text-xs text-amber-500">
+              <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-600 dark:text-amber-400">
                 Atur password baru sebelum mengakses dashboard dari jarak jauh.
-              </p>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-text-muted">Password Baru</label>
-                <Input
-                  type="password"
-                  placeholder="Masukkan password baru"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                  autoFocus
-                />
-                {error && <p className="text-xs text-red-500">{error}</p>}
               </div>
-              <Button type="submit" variant="primary" className="w-full text-xs py-2" loading={loading} disabled={!newPassword}>
+              <Input
+                label="Password Baru"
+                type="password"
+                placeholder="Masukkan password baru"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                error={error}
+                required
+                autoFocus
+              />
+              <Button type="submit" variant="primary" size="lg" fullWidth loading={loading} disabled={!newPassword}>
                 Simpan &amp; Masuk
               </Button>
             </form>
           ) : is2faPending ? (
             <div className="flex flex-col gap-4">
-              <div className="flex items-center gap-2.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-                <span className="text-xs font-medium text-text">Menunggu Persetujuan</span>
+              <div className="glass-subcard rounded-2xl p-4 flex flex-col gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="size-2.5 rounded-full bg-emerald-500 animate-ping" />
+                  <span className="text-xs font-semibold text-text-main">Menunggu Persetujuan</span>
+                </div>
+                <p className="text-xs text-text-muted leading-relaxed">
+                  Permintaan akses telah dikirim dan sedang menunggu otorisasi dari pemilik sistem.
+                </p>
               </div>
 
-              <p className="text-xs text-text-muted leading-relaxed">
-                Permintaan akses sedang menunggu otorisasi dari pemilik sistem.
-              </p>
-
-              {error && <p className="text-xs text-red-500">{error}</p>}
+              {error && <p className="text-xs text-rose-500 text-center">{error}</p>}
 
               <Button
                 type="button"
                 variant="secondary"
-                className="w-full text-xs mt-2"
+                size="md"
+                fullWidth
                 onClick={() => {
                   setIs2faPending(false);
                   setError("");
@@ -250,40 +268,47 @@ export default function LoginPage() {
           ) : (
             <div className="flex flex-col gap-4">
               {samlAvailable && (
-                <Button type="button" variant="primary" className="w-full text-xs" onClick={handleSamlLogin}>
+                <Button type="button" variant="primary" size="md" fullWidth onClick={handleSamlLogin}>
                   {samlLoginLabel}
                 </Button>
               )}
 
               {oidcAvailable && (
-                <Button type="button" variant="primary" className="w-full text-xs" onClick={handleOidcLogin}>
+                <Button type="button" variant="primary" size="md" fullWidth onClick={handleOidcLogin}>
                   {oidcLoginLabel}
                 </Button>
               )}
 
-              {ssoAvailable && passwordAvailable && <div className="h-px bg-border/60" />}
+              {ssoAvailable && passwordAvailable && (
+                <div className="flex items-center gap-3">
+                  <div className="h-px flex-1 bg-border/60" />
+                  <span className="text-[10px] uppercase tracking-wider text-text-muted">atau</span>
+                  <div className="h-px flex-1 bg-border/60" />
+                </div>
+              )}
 
               {passwordAvailable ? (
                 <form onSubmit={handleLogin} className="flex flex-col gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-medium text-text-muted">Password</label>
                     <Input
+                      label="Password"
                       type="password"
-                      placeholder="Masukkan password"
+                      placeholder="Masukkan password gateway"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
+                      error={error}
                       required
                       autoFocus={!oidcAvailable}
                     />
-                    {error && <p className="text-xs text-red-500">{error}</p>}
                     {retryAfter > 0 && (
-                      <p className="text-xs text-amber-500">
-                        Terkunci. Coba lagi dalam <span className="font-mono">{retryAfter}s</span>.
+                      <p className="text-xs text-amber-500 flex items-center gap-1.5">
+                        <Lock className="size-3.5" />
+                        Terkunci. Coba lagi dalam <span className="font-mono font-semibold">{retryAfter}s</span>.
                       </p>
                     )}
                     {resetHint && (
-                      <p className="text-xs text-text-muted">
-                        Reset via INITIAL_PASSWORD environment variable.
+                      <p className="text-[11px] text-text-muted">
+                        Reset via <code className="px-1 py-0.5 rounded glass-pill font-mono">INITIAL_PASSWORD</code> environment variable.
                       </p>
                     )}
                   </div>
@@ -291,15 +316,16 @@ export default function LoginPage() {
                   <Button
                     type="submit"
                     variant="primary"
-                    className="w-full text-xs py-2"
+                    size="lg"
+                    fullWidth
                     loading={loading}
                     disabled={retryAfter > 0}
                   >
-                    {retryAfter > 0 ? `Tunggu ${retryAfter}s` : "Masuk"}
+                    {retryAfter > 0 ? `Tunggu ${retryAfter}s` : "Masuk ke Dashboard"}
                   </Button>
                 </form>
               ) : (
-                error && <p className="text-xs text-red-500">{error}</p>
+                error && <p className="text-xs text-rose-500 text-center">{error}</p>
               )}
             </div>
           )}

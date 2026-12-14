@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import PropTypes from "prop-types";
-import { Copy, Check } from "lucide-react";
-import { Card, Button, Input, Modal, CardSkeleton, Toggle, ConfirmModal } from "@/shared/components";
+import { Copy, Check, Pencil, Code2, Eye, EyeOff, Trash2, KeyRound } from "lucide-react";
+import { Card, Button, Input, Modal, EndpointPageSkeleton, Toggle, ConfirmModal } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import {
   TUNNEL_BENEFITS,
@@ -51,9 +51,16 @@ export default function APIPageClient({ machineId }) {
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
+  const [newKeyNote, setNewKeyNote] = useState("");
   const [newKeyAccess, setNewKeyAccess] = useState(DEFAULT_KEY_ACCESS);
   const [newKeyLimits, setNewKeyLimits] = useState(DEFAULT_KEY_LIMITS);
   const [showNewKeyLimits, setShowNewKeyLimits] = useState(false);
+  const [editingKey, setEditingKey] = useState(null);
+  const [editKeyName, setEditKeyName] = useState("");
+  const [editKeyNote, setEditKeyNote] = useState("");
+  const [savingKeyMeta, setSavingKeyMeta] = useState(false);
+  const [snippetKey, setSnippetKey] = useState(null);
+  const [snippetLang, setSnippetLang] = useState("curl");
   const [accessOptions, setAccessOptions] = useState({ prefixes: [], modelsByPrefix: {}, allModels: [] });
   const [accessOptionsLoading, setAccessOptionsLoading] = useState(false);
   const [createdKey, setCreatedKey] = useState(null);
@@ -654,7 +661,7 @@ export default function APIPageClient({ machineId }) {
             modelMode: newKeyAccess.modelMode,
             models: newKeyAccess.modelMode === "custom" ? newKeyAccess.models : [],
           },
-          limits: newKeyLimits,
+          limits: { ...newKeyLimits, note: newKeyNote.trim() },
         }),
       });
       const data = await res.json();
@@ -663,6 +670,7 @@ export default function APIPageClient({ machineId }) {
         setCreatedKey(data.key);
         await fetchData();
         setNewKeyName("");
+        setNewKeyNote("");
         setNewKeyAccess(DEFAULT_KEY_ACCESS);
         setNewKeyLimits(DEFAULT_KEY_LIMITS);
         setShowNewKeyLimits(false);
@@ -757,6 +765,36 @@ export default function APIPageClient({ machineId }) {
     }
   };
 
+  const handleOpenEditKey = (key) => {
+    setEditingKey(key);
+    setEditKeyName(key.name || "");
+    setEditKeyNote(key.limits?.note || "");
+  };
+
+  const handleSaveKeyMeta = async () => {
+    if (!editingKey || !editKeyName.trim()) return;
+    setSavingKeyMeta(true);
+    try {
+      const res = await fetch(`/api/keys/${editingKey.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: editKeyName.trim(),
+          note: editKeyNote.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.key) {
+        setKeys((prev) => prev.map((k) => (k.id === editingKey.id ? { ...k, name: data.key.name, limits: data.key.limits } : k)));
+        setEditingKey(null);
+      }
+    } catch (error) {
+      console.log("Error updating key details:", error);
+    } finally {
+      setSavingKeyMeta(false);
+    }
+  };
+
   const maskKey = (fullKey) => {
     if (!fullKey || fullKey.length <= 10) return fullKey || "";
     return fullKey.slice(0, 6) + "•".repeat(fullKey.length - 10) + fullKey.slice(-4);
@@ -780,64 +818,82 @@ export default function APIPageClient({ machineId }) {
   }, []);
 
   if (loading) {
-    return (
-      <div className="flex flex-col gap-8">
-        <CardSkeleton />
-        <CardSkeleton />
-      </div>
-    );
+    return <EndpointPageSkeleton />;
   }
 
   const currentEndpoint = baseUrl;
+  const activeSnippetEndpoint =
+    tunnelEnabled && tunnelReachable && (tunnelPublicUrl || tunnelUrl)
+      ? `${tunnelPublicUrl || tunnelUrl}/v1`
+      : currentEndpoint;
+
+  const buildSnippet = (keyStr, lang) => {
+    const token = keyStr || "YOUR_API_KEY";
+    if (lang === "python") {
+      return `from openai import OpenAI\n\nclient = OpenAI(\n    base_url="${activeSnippetEndpoint}",\n    api_key="${token}",\n)\n\nres = client.chat.completions.create(\n    model="auto",\n    messages=[{"role": "user", "content": "Hello!"}],\n)\nprint(res.choices[0].message.content)`;
+    }
+    if (lang === "js") {
+      return `import OpenAI from "openai";\n\nconst client = new OpenAI({\n  baseURL: "${activeSnippetEndpoint}",\n  apiKey: "${token}",\n});\n\nconst res = await client.chat.completions.create({\n  model: "auto",\n  messages: [{ role: "user", content: "Hello!" }],\n});\nconsole.log(res.choices[0].message.content);`;
+    }
+    return `curl ${activeSnippetEndpoint}/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer ${token}" \\\n  -d '{\n    "model": "auto",\n    "messages": [{"role": "user", "content": "Hello!"}]\n  }'`;
+  };
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <Card>
         <div className="mb-4 pb-3 border-b border-border/60 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px]">api</span>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="size-9 rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[19px]">api</span>
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">API Endpoint</h2>
-              <p className="text-xs text-text-muted">Connect any OpenAI-compatible client using these endpoints</p>
+              <h2 className="text-sm font-semibold text-text-main tracking-tight">API Endpoint</h2>
+              <p className="text-xs text-text-muted">Connect any OpenAI, Anthropic, or Gemini client using these gateways</p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[11px] font-medium">
-              <span className="size-1.5 rounded-full bg-emerald-500" />
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/12 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[11px] font-medium">
+              <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
               Local Ready
             </span>
             {(tunnelEnabled || tsEnabled) && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/10 text-primary text-[11px] font-medium">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/12 border border-primary/20 text-primary text-[11px] font-medium">
                 <span className="size-1.5 rounded-full bg-primary" />
                 {[tunnelEnabled && "Tunnel", tsEnabled && "Tailscale"].filter(Boolean).join(" + ")}
               </span>
             )}
+            <button
+              type="button"
+              onClick={() => setSnippetKey(keys[0] || { name: "Gateway", key: "YOUR_API_KEY" })}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl glass-pill hover:border-primary/35 text-xs font-medium text-text-main transition-all cursor-pointer"
+            >
+              <Code2 className="size-3.5 text-primary" />
+              <span>Quick Snippet</span>
+            </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-          <div className="lg:col-span-5 flex flex-col justify-between gap-3 rounded-xl border border-border/60 bg-bg/60 p-4 min-w-0">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+          <div className="lg:col-span-5 flex flex-col justify-between gap-3 rounded-2xl glass-subcard p-4 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
                 <span className="text-xs font-semibold text-text-main uppercase tracking-wide">Local</span>
-                <span className="px-2 py-0.5 rounded-full bg-surface-2 text-[10px] font-medium text-text-muted">
+                <span className="px-2 py-0.5 rounded-full glass-pill text-[10px] font-medium text-text-muted">
                   Primary
                 </span>
               </div>
               <span className="text-[11px] font-mono text-text-muted shrink-0">/v1</span>
             </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-surface px-3 h-10 min-w-0">
+            <div className="flex items-center justify-between gap-2 rounded-xl glass-input px-3 h-10 min-w-0">
               <code className="text-xs font-mono text-text-main truncate select-all min-w-0 flex-1">
                 {currentEndpoint}
               </code>
               <button
                 type="button"
                 onClick={() => copy(currentEndpoint, "local_url")}
-                className="inline-flex items-center justify-center size-7 rounded-lg text-text-muted hover:text-text-main hover:bg-surface-2/80 transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center size-7 rounded-lg text-text-muted hover:text-text-main hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
                 title="Copy local URL"
                 aria-label="Copy local URL"
               >
@@ -855,8 +911,8 @@ export default function APIPageClient({ machineId }) {
             </div>
           </div>
 
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
-            <div className="flex flex-col justify-between gap-3 rounded-xl border border-border/60 bg-bg/60 p-4 min-w-0">
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
+            <div className="flex flex-col justify-between gap-3 rounded-2xl glass-subcard p-4 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
@@ -973,7 +1029,7 @@ export default function APIPageClient({ machineId }) {
               </div>
             </div>
 
-            <div className="flex flex-col justify-between gap-3 rounded-xl border border-border/60 bg-bg/60 p-4 min-w-0">
+            <div className="flex flex-col justify-between gap-3 rounded-2xl glass-subcard p-4 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
@@ -1169,7 +1225,7 @@ export default function APIPageClient({ machineId }) {
           </Button>
         </div>
 
-        <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl border border-border/60 bg-bg/60 mb-4">
+        <div className="flex items-center justify-between gap-4 p-3.5 rounded-2xl glass-subcard mb-4">
           <div className="min-w-0 flex-1">
             <p className="font-medium text-sm text-text-main">Require API key</p>
             <p className="text-xs text-text-muted mt-0.5">
@@ -1191,9 +1247,9 @@ export default function APIPageClient({ machineId }) {
         )}
 
         {keys.length === 0 ? (
-          <div className="text-center py-12 rounded-xl border border-dashed border-border/70 bg-bg/40">
-            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/10 text-primary mb-3">
-              <span className="material-symbols-outlined text-[28px]">vpn_key</span>
+          <div className="text-center py-12 rounded-2xl border border-dashed border-border/70 glass-subcard">
+            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/12 text-primary mb-3 ring-1 ring-primary/20">
+              <KeyRound className="size-6" />
             </div>
             <p className="text-text-main font-medium mb-1">No API keys yet</p>
             <p className="text-xs text-text-muted mb-4">Create your first API key to get started</p>
@@ -1210,87 +1266,117 @@ export default function APIPageClient({ machineId }) {
             </Button>
           </div>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-stretch">
             {keys.map((key) => (
               <div
                 key={key.id}
-                className={`group rounded-xl border border-border/70 bg-bg/60 p-3.5 sm:p-4 transition-colors hover:border-border ${key.isActive === false ? "opacity-65" : ""}`}
+                className={`group flex flex-col justify-between rounded-2xl glass-subcard p-4 transition-all hover:border-primary/30 ${key.isActive === false ? "opacity-65" : ""}`}
               >
-                <div className="flex items-start justify-between gap-3 mb-2.5">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-text-main truncate min-w-0 max-w-full">{key.name}</p>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
-                      key.isActive === false
-                        ? "bg-orange-500/10 text-orange-500 border border-orange-500/20"
-                        : "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
-                    }`}>
-                      {key.isActive === false ? "Paused" : "Active"}
-                    </span>
-                    <span className="text-[11px] text-text-muted shrink-0">
-                      Created {new Date(key.createdAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Toggle
-                      size="sm"
-                      checked={key.isActive ?? true}
-                      onChange={(checked) => {
-                        if (key.isActive && !checked) {
-                          setConfirmState({
-                            title: "Pause API Key",
-                            message: `Pause API key "${key.name}"?\n\nThis key will stop working immediately but can be resumed later.`,
-                            onConfirm: async () => {
-                              setConfirmState(null);
-                              handleToggleKey(key.id, checked);
-                            }
-                          });
-                        } else {
-                          handleToggleKey(key.id, checked);
-                        }
-                      }}
-                      title={key.isActive ? "Pause key" : "Resume key"}
-                    />
-                    <button
-                      onClick={() => handleDeleteKey(key.id)}
-                      className="inline-flex items-center justify-center size-8 rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-colors cursor-pointer"
-                      title="Delete key"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">delete</span>
-                    </button>
-                  </div>
-                </div>
+                <div>
+                  <div className="flex items-start justify-between gap-2.5 mb-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <div className="size-9 rounded-xl bg-primary/12 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0 mt-0.5">
+                        <KeyRound className="size-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <p className="text-sm font-semibold text-text-main truncate max-w-full">{key.name}</p>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 border ${
+                            key.isActive === false
+                              ? "bg-amber-500/12 text-amber-500 border-amber-500/20"
+                              : "bg-emerald-500/12 text-emerald-500 border-emerald-500/20"
+                          }`}>
+                            {key.isActive === false ? "Paused" : "Active"}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                          <span className="text-[11px] text-text-muted">
+                            Created {new Date(key.createdAt).toLocaleDateString()}
+                          </span>
+                          {key.limits?.note && (
+                            <span className="text-[11px] text-text-muted truncate max-w-[220px]" title={key.limits.note}>
+                              · {key.limits.note}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_168px] items-stretch sm:items-center gap-2 min-w-0">
-                  <div className="h-9 flex items-center px-3 rounded-xl border border-border/70 bg-surface-2/80 min-w-0">
-                    <code className="text-xs text-text-main font-mono truncate select-all w-full">
-                      {visibleKeys.has(key.id) ? key.key : maskKey(key.key)}
-                    </code>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditKey(key)}
+                        className="inline-flex items-center justify-center size-7 rounded-lg glass-pill text-text-muted hover:text-text-main hover:border-primary/35 transition-all cursor-pointer"
+                        title="Edit name & note"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSnippetKey(key)}
+                        className="inline-flex items-center justify-center size-7 rounded-lg glass-pill text-text-muted hover:text-primary hover:border-primary/35 transition-all cursor-pointer"
+                        title="Code snippet"
+                      >
+                        <Code2 className="size-3.5" />
+                      </button>
+                      <Toggle
+                        size="sm"
+                        checked={key.isActive ?? true}
+                        onChange={(checked) => {
+                          if (key.isActive && !checked) {
+                            setConfirmState({
+                              title: "Pause API Key",
+                              message: `Pause API key "${key.name}"?\n\nThis key will stop working immediately but can be resumed later.`,
+                              onConfirm: async () => {
+                                setConfirmState(null);
+                                handleToggleKey(key.id, checked);
+                              }
+                            });
+                          } else {
+                            handleToggleKey(key.id, checked);
+                          }
+                        }}
+                        title={key.isActive ? "Pause key" : "Resume key"}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteKey(key.id)}
+                        className="inline-flex items-center justify-center size-7 rounded-lg border border-rose-500/20 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 transition-colors cursor-pointer"
+                        title="Delete key"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
                   </div>
+
                   <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="h-9 flex flex-1 items-center px-3 rounded-xl glass-input min-w-0">
+                      <code className="text-xs text-text-main font-mono truncate select-all w-full">
+                        {visibleKeys.has(key.id) ? key.key : maskKey(key.key)}
+                      </code>
+                    </div>
                     <button
+                      type="button"
                       onClick={() => toggleKeyVisibility(key.id)}
-                      className="inline-flex flex-1 items-center justify-center gap-1 px-2.5 h-9 rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-text-main text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1 px-2.5 h-9 rounded-xl glass-pill hover:border-primary/35 text-text-muted hover:text-text-main text-xs font-medium transition-all cursor-pointer shrink-0"
                       title={visibleKeys.has(key.id) ? "Hide key" : "Show key"}
                     >
-                      <span className="material-symbols-outlined text-[15px]">
-                        {visibleKeys.has(key.id) ? "visibility_off" : "visibility"}
-                      </span>
-                      <span>{visibleKeys.has(key.id) ? "Hide" : "Show"}</span>
+                      {visibleKeys.has(key.id) ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                      <span className="hidden sm:inline">{visibleKeys.has(key.id) ? "Hide" : "Show"}</span>
                     </button>
                     <button
+                      type="button"
                       onClick={() => copy(key.key, key.id)}
-                      className="inline-flex flex-1 items-center justify-center gap-1 px-2.5 h-9 rounded-xl border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-text-main text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1 px-2.5 h-9 rounded-xl glass-pill hover:border-primary/35 text-text-muted hover:text-text-main text-xs font-medium transition-all cursor-pointer shrink-0"
                       title="Copy key"
                     >
-                      <span className="material-symbols-outlined text-[15px]">
-                        {copied === key.id ? "check" : "content_copy"}
-                      </span>
-                      <span>{copied === key.id ? "Copied" : "Copy"}</span>
+                      {copied === key.id ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                      <span className="hidden sm:inline">{copied === key.id ? "Copied" : "Copy"}</span>
                     </button>
                   </div>
                 </div>
 
-                <div className="mt-3 pt-2.5 border-t border-border/50">
+                <div className="mt-3 pt-3 border-t border-border/50">
                   <KeyAccessControls
                     apiKey={key}
                     onChange={(access) => handleUpdateKeyAccess(key.id, access)}
@@ -1325,6 +1411,12 @@ export default function APIPageClient({ machineId }) {
             value={newKeyName}
             onChange={(e) => setNewKeyName(e.target.value)}
             placeholder="Production Key"
+          />
+          <Input
+            label="Note (Optional)"
+            value={newKeyNote}
+            onChange={(e) => setNewKeyNote(e.target.value)}
+            placeholder="e.g. Cursor IDE / Mobile App / Team"
           />
           <KeyAccessEditor
             value={newKeyAccess}
@@ -1538,6 +1630,79 @@ export default function APIPageClient({ machineId }) {
             </Button>
             <Button onClick={() => setShowDisableTsModal(false)} variant="ghost" fullWidth disabled={tsLoading}>Cancel</Button>
           </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={!!editingKey}
+        title="Edit API Key"
+        size="sm"
+        onClose={() => !savingKeyMeta && setEditingKey(null)}
+      >
+        <div className="flex flex-col gap-4">
+          <Input
+            label="Key Name"
+            value={editKeyName}
+            onChange={(e) => setEditKeyName(e.target.value)}
+            placeholder="Production Key"
+          />
+          <Input
+            label="Note (Optional)"
+            value={editKeyNote}
+            onChange={(e) => setEditKeyNote(e.target.value)}
+            placeholder="e.g. Cursor IDE / Mobile App / Team member"
+          />
+          <div className="flex gap-2">
+            <Button variant="ghost" fullWidth disabled={savingKeyMeta} onClick={() => setEditingKey(null)}>
+              Cancel
+            </Button>
+            <Button fullWidth loading={savingKeyMeta} disabled={!editKeyName.trim()} onClick={handleSaveKeyMeta}>
+              Save
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={!!snippetKey}
+        title={`Quick Connect — ${snippetKey?.name || "Gateway"}`}
+        size="lg"
+        onClose={() => setSnippetKey(null)}
+      >
+        <div className="flex flex-col gap-3.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="inline-flex items-center p-1 rounded-2xl glass-pill gap-1">
+              {[
+                { id: "curl", label: "cURL" },
+                { id: "python", label: "Python" },
+                { id: "js", label: "Node.js" },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSnippetLang(tab.id)}
+                  className={`px-3 py-1 rounded-xl text-xs font-medium transition-all ${
+                    snippetLang === tab.id
+                      ? "bg-white/90 dark:bg-white/15 text-text-main font-semibold shadow-2xs"
+                      : "text-text-muted hover:text-text-main"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <Button
+              size="xs"
+              variant="secondary"
+              icon={copied === "quick_snippet" ? "check" : "content_copy"}
+              onClick={() => copy(buildSnippet(snippetKey?.key, snippetLang), "quick_snippet")}
+            >
+              {copied === "quick_snippet" ? "Copied" : "Copy Snippet"}
+            </Button>
+          </div>
+          <pre className="rounded-2xl glass-subcard p-4 text-xs font-mono text-text-main overflow-x-auto leading-relaxed">
+            <code>{buildSnippet(snippetKey?.key, snippetLang)}</code>
+          </pre>
         </div>
       </Modal>
 

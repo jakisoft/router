@@ -25,9 +25,9 @@ export default function Card({
   return (
     <div
       className={cn(
-        "bg-surface border border-border/70 rounded-2xl",
-        elev ? "shadow-[var(--shadow-elev)]" : "shadow-2xs",
-        hover && "hover:shadow-[var(--shadow-warm)] hover:border-primary/40 transition-all cursor-pointer",
+        "glass-card rounded-2xl transition-all duration-200",
+        elev && "shadow-[var(--shadow-elev)]",
+        hover && "hover:border-primary/35 hover:shadow-[var(--shadow-warm)] hover:-translate-y-[1px] cursor-pointer",
         paddings[padding],
         className
       )}
@@ -37,13 +37,13 @@ export default function Card({
         <div className="flex items-center justify-between gap-3 flex-wrap mb-4 pb-3 border-b border-border/60">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             {icon && (
-              <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <div className="size-8 rounded-xl bg-primary/12 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[18px]">{icon}</span>
               </div>
             )}
             <div className="min-w-0 flex-1">
               {title && (
-                <h3 className="text-sm font-semibold text-text-main uppercase tracking-wide break-words">{title}</h3>
+                <h3 className="text-sm font-semibold text-text-main tracking-tight break-words">{title}</h3>
               )}
               {subtitle && (
                 <p className="text-xs text-text-muted break-words mt-0.5">{subtitle}</p>
@@ -62,8 +62,7 @@ Card.Section = function CardSection({ children, className, ...props }) {
   return (
     <div
       className={cn(
-        "p-3.5 sm:p-4 rounded-xl",
-        "bg-bg/60 border border-border/60",
+        "p-3.5 sm:p-4 rounded-xl glass-subcard",
         className
       )}
       {...props}
@@ -79,7 +78,7 @@ Card.Row = function CardRow({ children, className, ...props }) {
       className={cn(
         "p-3 -mx-3 px-3 transition-colors",
         "border-b border-border/50 last:border-b-0",
-        "hover:bg-surface-2/40",
+        "hover:bg-white/40 dark:hover:bg-white/[0.04]",
         className
       )}
       {...props}
@@ -100,7 +99,7 @@ Card.ListItem = function CardListItem({
       className={cn(
         "group flex items-center justify-between gap-3 p-3 -mx-3 px-3",
         "border-b border-border/50 last:border-b-0",
-        "hover:bg-surface-2/40 transition-colors",
+        "hover:bg-white/40 dark:hover:bg-white/[0.04] transition-colors",
         className
       )}
       {...props}

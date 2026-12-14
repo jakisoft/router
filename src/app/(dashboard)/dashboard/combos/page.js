@@ -5,7 +5,7 @@ import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, us
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { restrictToVerticalAxis, restrictToParentElement } from "@dnd-kit/modifiers";
-import { Card, Button, Modal, Input, CardSkeleton, ModelSelectModal, ConfirmModal, CapacityBadges, Select, Toggle, Badge, SmartPolicyModal } from "@/shared/components";
+import { Card, Button, Modal, Input, GridCardsSkeleton, ModelSelectModal, ConfirmModal, CapacityBadges, Select, Toggle, Badge, SmartPolicyModal } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { useModelCaps } from "@/shared/hooks/useModelCaps";
 import { aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
@@ -366,12 +366,7 @@ export default function CombosPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex flex-col gap-6">
-        <CardSkeleton />
-        <CardSkeleton />
-      </div>
-    );
+    return <GridCardsSkeleton count={4} cols="grid-cols-1 xl:grid-cols-2" />;
   }
 
   return (
@@ -401,7 +396,7 @@ export default function CombosPage() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search combos…"
                 aria-label="Search combos"
-                className="w-full h-9 rounded-xl border border-border/70 bg-surface-2/80 pl-9 pr-9 text-xs text-text-main transition-all placeholder-text-muted/70 focus:border-brand-500/50 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+                className="w-full h-9 rounded-xl glass-input pl-9 pr-9 text-xs text-text-main transition-all placeholder-text-muted/70 focus:outline-none"
               />
               {searchQuery && (
                 <button
@@ -499,12 +494,12 @@ export default function CombosPage() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-3">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-stretch">
             {(() => {
               const comboByName = Object.fromEntries(combos.map((c) => [c.name, c.models]));
               if (filteredCombos.length === 0) {
                 return (
-                  <Card>
+                  <Card className="xl:col-span-2">
                     <div className="text-center py-10">
                       <p className="text-text-main font-medium mb-1">No combos match “{searchQuery.trim()}”</p>
                       <p className="text-sm text-text-muted mb-4">Try a shorter query, or clear the search to see all {combos.length} combos.</p>

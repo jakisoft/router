@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import PropTypes from "prop-types";
-import { Menu, ChevronRight, Search, X, Heart, User } from "lucide-react";
+import { Menu, ChevronRight, Search, X, Heart, User, Command } from "lucide-react";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import HeaderMenu from "@/shared/components/HeaderMenu";
 import HeaderLanguage from "@/shared/components/HeaderLanguage";
@@ -139,8 +139,7 @@ const getPageInfo = (pathname) => {
   if (pathname.includes("/usage"))
     return {
       title: "Usage & Analytics",
-      description:
-        "Monitor your API usage, token consumption, and request logs",
+      description: "Monitor your API usage, token consumption, and request logs",
       icon: "bar_chart",
       breadcrumbs: [],
     };
@@ -168,7 +167,7 @@ const getPageInfo = (pathname) => {
   if (pathname.includes("/ip-security"))
     return {
       title: "IP Security",
-      description: "Monitor API client IPs with geolocation details and block unwanted traffic",
+      description: "Monitor API & web frontend visitors, WAF threats, and IP access rules",
       icon: "shield",
       breadcrumbs: [],
     };
@@ -188,7 +187,7 @@ const getPageInfo = (pathname) => {
     };
   if (pathname.includes("/basic-chat"))
     return {
-      title: "Basic Chat",
+      title: "Playground Chat",
       description: "Test and chat directly with connected models",
       icon: "chat",
       breadcrumbs: [],
@@ -210,21 +209,21 @@ const getPageInfo = (pathname) => {
   if (pathname.includes("/skills"))
     return {
       title: "Agent Skills",
-      description: "Copy a link and paste to your AI to use JakyRouter — no install needed",
+      description: "Copy a link and paste to your AI to use JakyRouter",
       icon: "extension",
       breadcrumbs: [],
     };
   if (pathname.includes("/endpoint"))
     return {
       title: "Endpoint",
-      description: "API endpoint configuration",
+      description: "API gateway endpoints, tunnels, and access keys",
       icon: "api",
       breadcrumbs: [],
     };
   if (pathname.includes("/profile"))
     return {
       title: "Settings",
-      description: "Manage your preferences",
+      description: "Manage security, backups, and gateway preferences",
       icon: "settings",
       breadcrumbs: [],
     };
@@ -252,20 +251,20 @@ const getPageInfo = (pathname) => {
   if (pathname === "/dashboard")
     return {
       title: "Endpoint",
-      description: "API endpoint configuration",
+      description: "API gateway endpoints, tunnels, and access keys",
       icon: "api",
       breadcrumbs: [],
     };
   return { title: "", description: "", breadcrumbs: [] };
 };
 
-export default function Header({ onMenuClick, showMenuButton = true }) {
+export default function Header({ onMenuClick, onOpenCommand, showMenuButton = true }) {
   const pathname = usePathname();
   const [donateOpen, setDonateOpen] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [loginMethod, setLoginMethod] = useState("");
 
-  const { title, description, icon, breadcrumbs } = useMemo(
+  const { title, description, breadcrumbs } = useMemo(
     () => getPageInfo(pathname),
     [pathname]
   );
@@ -308,12 +307,12 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
   };
 
   return (
-    <header className="sticky top-0 shrink-0 flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-6 lg:px-8 pt-3 pb-2.5 border-b border-border/60 bg-surface/85 backdrop-blur-xl z-30">
+    <header className="sticky top-0 shrink-0 flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-6 lg:px-8 py-2.5 glass-header z-30">
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
         {showMenuButton && (
           <button
             onClick={onMenuClick}
-            className="p-1.5 -ml-1.5 rounded-lg text-text-muted hover:text-text-main hover:bg-surface-2 transition-colors lg:hidden shrink-0"
+            className="p-2 -ml-1 rounded-xl text-text-muted hover:text-text-main hover:bg-black/5 dark:hover:bg-white/10 transition-colors lg:hidden shrink-0"
             aria-label="Open navigation menu"
           >
             <Menu className="size-5" />
@@ -347,11 +346,11 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
                           src={crumb.image}
                           alt={crumb.label}
                           size={24}
-                          className="object-contain rounded max-w-[22px] max-h-[22px] sm:max-w-[26px] sm:max-h-[26px] shrink-0"
+                          className="object-contain rounded-lg max-w-[22px] max-h-[22px] sm:max-w-[26px] sm:max-h-[26px] shrink-0"
                           fallbackText={crumb.label.slice(0, 2).toUpperCase()}
                         />
                       )}
-                      <h1 className="text-sm sm:text-lg lg:text-xl font-semibold text-text-main tracking-tight truncate">
+                      <h1 className="text-sm sm:text-lg font-semibold text-text-main tracking-tight truncate">
                         {translate(crumb.label)}
                       </h1>
                     </div>
@@ -362,12 +361,12 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
           ) : title ? (
             <div className="min-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <h1 className="text-base sm:text-xl font-semibold tracking-tight text-text-main truncate">
+                <h1 className="text-base sm:text-lg font-semibold tracking-tight text-text-main truncate">
                   {translate(title)}
                 </h1>
               </div>
               {description && (
-                <p className="hidden md:block text-xs text-text-muted truncate mt-0.5">
+                <p className="hidden md:block text-[11px] text-text-muted truncate mt-0.5">
                   {translate(description)}
                 </p>
               )}
@@ -376,28 +375,44 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
         </div>
       </div>
 
-      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0">
         {displayName && (loginMethod === "OIDC" || loginMethod === "SAML") && (
           <div
-            className="hidden xl:flex items-center max-w-[200px] px-2.5 py-1 rounded-full border border-border bg-surface-2 text-xs text-text-muted truncate"
+            className="hidden xl:flex items-center max-w-[200px] px-2.5 py-1 rounded-full glass-pill text-xs text-text-muted truncate"
             title={displayName}
           >
             <User className="size-3.5 mr-1.5 text-primary shrink-0" />
             <span className="truncate">{displayName}</span>
-            <span className="ml-2 shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary">
+            <span className="ml-2 shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary">
               {loginMethod}
             </span>
           </div>
         )}
+
         <HeaderSearch />
+
+        {onOpenCommand && (
+          <button
+            type="button"
+            onClick={onOpenCommand}
+            className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl glass-pill text-xs text-text-muted hover:text-text-main hover:border-primary/35 transition-all"
+            title="Quick Jump (⌘K)"
+          >
+            <Command className="size-3.5 text-primary" />
+            <span className="hidden md:inline text-[11px]">Jump</span>
+            <kbd className="text-[10px] font-mono text-text-muted/80">⌘K</kbd>
+          </button>
+        )}
+
         <button
           onClick={() => setDonateOpen(true)}
-          className="hidden md:flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-pink-500/30 bg-pink-500/10 text-pink-600 dark:text-pink-400 hover:bg-pink-500/20 transition-colors text-xs font-medium"
+          className="hidden md:flex items-center gap-1.5 px-2.5 h-8 rounded-xl border border-pink-500/25 bg-pink-500/10 text-pink-600 dark:text-pink-400 hover:bg-pink-500/18 transition-colors text-xs font-medium"
           aria-label="Donate"
         >
           <Heart className="size-3.5 fill-current" />
           <span>Donate</span>
         </button>
+
         <ThemeToggle />
         <HeaderLanguage />
         <HeaderMenu onLogout={handleLogout} />
@@ -416,20 +431,20 @@ function HeaderSearch() {
   if (!visible) return null;
 
   return (
-    <div className="relative w-28 sm:w-48 lg:w-56">
+    <div className="relative w-32 sm:w-48 lg:w-56">
       <Search className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
       <input
         type="text"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder={placeholder}
-        className="w-full h-8 pl-8 pr-7 rounded-lg border border-border/80 bg-surface text-xs text-text-main placeholder:text-text-muted/70 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/20 transition-all"
+        className="w-full h-8 pl-8 pr-7 rounded-xl glass-input text-xs text-text-main placeholder:text-text-muted/70 focus:outline-none transition-all"
       />
       {query && (
         <button
           type="button"
           onClick={() => setQuery("")}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-main p-0.5 rounded"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-main p-0.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10"
           aria-label="Clear search"
         >
           <X className="size-3" />
@@ -441,5 +456,6 @@ function HeaderSearch() {
 
 Header.propTypes = {
   onMenuClick: PropTypes.func,
+  onOpenCommand: PropTypes.func,
   showMenuButton: PropTypes.bool,
 };

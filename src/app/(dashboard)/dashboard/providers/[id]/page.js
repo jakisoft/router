@@ -5,8 +5,9 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { getProviderIconSrc, markProviderIconMissing } from "@/shared/utils/providerIcon";
-import { Card, Button, Badge, Input, Modal, CardSkeleton, OAuthModal, KiroOAuthWrapper, CursorAuthModal, ZedAuthModal, XiaomiMimoAuthModal, IFlowCookieModal, GitLabAuthModal, Toggle, Select, EditConnectionModal, NoAuthProxyCard, ConfirmModal } from "@/shared/components";
-import { OAUTH_PROVIDERS, APIKEY_PROVIDERS, FREE_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, getProviderAlias, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS } from "@/shared/constants/providers";
+import { Card, Button, Badge, Input, Modal, ProviderDetailSkeleton, OAuthModal, KiroOAuthWrapper, CursorAuthModal, ZedAuthModal, XiaomiMimoAuthModal, IFlowCookieModal, GitLabAuthModal, Toggle, Select, EditConnectionModal, NoAuthProxyCard, ConfirmModal } from "@/shared/components";
+import { OAUTH_PROVIDERS, APIKEY_PROVIDERS, FREE_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, USAGE_SUPPORTED_PROVIDERS, USAGE_APIKEY_PROVIDERS, getProviderAlias, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS } from "@/shared/constants/providers";
+import { parseQuotaData, getQuotaCache, setQuotaCache } from "@/app/(dashboard)/dashboard/usage/components/ProviderLimits/utils";
 import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
@@ -95,6 +96,9 @@ export default function ProviderDetailPage() {
   const stopOneByOneRef = useRef(false);
   const [importingQoderModels, setImportingQoderModels] = useState(false);
   const [importingClineModels, setImportingClineModels] = useState(false);
+  const [connectionQuotas, setConnectionQuotas] = useState({});
+  const [connectionQuotaLoading, setConnectionQuotaLoading] = useState({});
+  const [connectionLocalUsage, setConnectionLocalUsage] = useState({});
   const { copied, copy } = useCopyToClipboard();
 
   const AG_RISK_STORAGE_KEY = "ag_risk_confirmed";
@@ -1017,65 +1021,154 @@ export default function ProviderDetailPage() {
 
   const isSelected = (connectionId) => selectedConnectionIds.includes(connectionId);
 
+  const supportsProviderQuota = (conn) => {
+    const p = conn?.provider || providerId;
+    if (!p) return false;
+    if (conn?.authType === "mcode-lease") return true;
+    if (conn?.authType === "apikey" || conn?.authType === "api_key") {
+      return Array.isArray(USAGE_APIKEY_PROVIDERS) && USAGE_APIKEY_PROVIDERS.includes(p);
+    }
+    return Array.isArray(USAGE_SUPPORTED_PROVIDERS) && USAGE_SUPPORTED_PROVIDERS.includes(p);
+  };
+
+  const fetchSingleConnectionQuota = useCallback(async (conn, force = false) => {
+    if (!conn?.id || !supportsProviderQuota(conn)) return;
+    if (!force) {
+      const cached = getQuotaCache(conn.id);
+      if (cached) {
+        setConnectionQuotas((prev) => ({ ...prev, [conn.id]: cached }));
+        return;
+      }
+    }
+    setConnectionQuotaLoading((prev) => ({ ...prev, [conn.id]: true }));
+    try {
+      const res = await fetch(`/api/usage/${encodeURIComponent(conn.id)}`, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && !data.error) {
+        const parsedQuotas = parseQuotaData(conn.provider || providerId, data);
+        const entry = {
+          quotas: parsedQuotas,
+          plan: data.plan || data.tier || data.subscription?.plan || null,
+          error: null,
+        };
+        setQuotaCache(conn.id, entry);
+        setConnectionQuotas((prev) => ({ ...prev, [conn.id]: entry }));
+      } else {
+        setConnectionQuotas((prev) => ({
+          ...prev,
+          [conn.id]: { quotas: [], plan: null, error: data.error || data.message || null },
+        }));
+      }
+    } catch {
+      setConnectionQuotas((prev) => ({
+        ...prev,
+        [conn.id]: { quotas: [], plan: null, error: "Quota check unavailable" },
+      }));
+    } finally {
+      setConnectionQuotaLoading((prev) => ({ ...prev, [conn.id]: false }));
+    }
+  }, [providerId]);
+
+  useEffect(() => {
+    if (!connections.length) return;
+    let cancelled = false;
+    const eligible = connections.filter((c) => c.isActive !== false && supportsProviderQuota(c));
+    if (!eligible.length) return;
+    const run = async () => {
+      const queue = [...eligible];
+      const workers = Array.from({ length: Math.min(3, queue.length) }, async () => {
+        while (queue.length && !cancelled) {
+          const next = queue.shift();
+          if (next) await fetchSingleConnectionQuota(next, false);
+        }
+      });
+      await Promise.all(workers);
+    };
+    run();
+    return () => {
+      cancelled = true;
+    };
+  }, [connections, fetchSingleConnectionQuota]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/usage/stats?period=all", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.byAccount) return;
+        const map = {};
+        for (const item of Object.values(data.byAccount)) {
+          if (!item?.connectionId) continue;
+          const prev = map[item.connectionId] || { requests: 0, totalTokens: 0, cost: 0 };
+          prev.requests += Number(item.requests || 0);
+          prev.totalTokens += Number(item.promptTokens || 0) + Number(item.completionTokens || 0);
+          prev.cost += Number(item.cost || 0);
+          map[item.connectionId] = prev;
+        }
+        setConnectionLocalUsage(map);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [providerId]);
+
   const connectionsList = (
-    <div className="flex min-w-0 flex-col gap-2.5 max-h-[500px] overflow-y-auto custom-scrollbar pr-1">
-      {connections
-        .map((conn, index) => (
-          <div key={conn.id} className="flex min-w-0 items-center gap-2 rounded-xl border border-border/70 bg-bg/60 hover:border-border transition-colors px-2.5 sm:px-3">
-            <div className="flex shrink-0 items-center">
-              <input
-                type="checkbox"
-                checked={isSelected(conn.id)}
-                onChange={() => toggleSelectConnection(conn.id)}
-                className="h-4 w-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
-              />
-            </div>
-            <div className="flex-1 min-w-0">
-              <ConnectionRow
-                connection={conn}
-                proxyPools={proxyPools}
-                isOAuth={isOAuth}
-                isFirst={index === 0}
-                isLast={index === connections.length - 1}
-                onMoveUp={() => handleSwapPriority(index, index - 1)}
-                onMoveDown={() => handleSwapPriority(index, index + 1)}
-                onToggleActive={(isActive) => handleUpdateConnectionStatus(conn.id, isActive)}
-                autoPing={AUTO_PING_SETTINGS_KEYS[providerId] && conn.authType === "oauth" ? {
-                  isActive: autoPing.connections[conn.id] === true || autoPing.schedules?.[conn.id]?.enabled === true,
-                  reactiveOn: autoPing.connections[conn.id] === true,
-                  provider: providerId,
-                  scheduleOn: autoPing.schedules?.[conn.id]?.enabled === true,
-                  scheduleSummary: getScheduleSlotLabels(autoPing.schedules?.[conn.id]).join(" / "),
-                  onConfigure: () => setScheduleConnection(conn),
-                } : null}
-                onUpdateProxy={async (proxyPoolId) => {
-                  try {
-                    const res = await fetch(`/api/providers/${conn.id}`, {
-                      method: "PUT",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ proxyPoolId: proxyPoolId || null }),
-                    });
-                    if (res.ok) {
-                      setConnections(prev => prev.map(c =>
-                        c.id === conn.id
-                          ? { ...c, providerSpecificData: { ...c.providerSpecificData, proxyPoolId: proxyPoolId || null } }
-                          : c
-                      ));
-                    }
-                  } catch (error) {
-                    console.log("Error updating proxy:", error);
-                  }
-                }}
-                onEdit={() => {
-                  setSelectedConnection(conn);
-                  setShowEditModal(true);
-                }}
-                onDelete={() => handleDelete(conn.id)}
-                oneByOneStatus={oneByOneResults[conn.id] || null}
-              />
-            </div>
-          </div>
-        ))}
+    <div className="grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-3.5 items-stretch">
+      {connections.map((conn, index) => (
+        <ConnectionRow
+          key={conn.id}
+          connection={conn}
+          providerId={providerId}
+          providerInfo={providerInfo}
+          selected={isSelected(conn.id)}
+          onToggleSelect={() => toggleSelectConnection(conn.id)}
+          proxyPools={proxyPools}
+          isOAuth={isOAuth}
+          isFirst={index === 0}
+          isLast={index === connections.length - 1}
+          onMoveUp={() => handleSwapPriority(index, index - 1)}
+          onMoveDown={() => handleSwapPriority(index, index + 1)}
+          onToggleActive={(isActive) => handleUpdateConnectionStatus(conn.id, isActive)}
+          supportsQuota={supportsProviderQuota(conn)}
+          quotaInfo={connectionQuotas[conn.id] || null}
+          quotaLoading={Boolean(connectionQuotaLoading[conn.id])}
+          onRefreshQuota={() => fetchSingleConnectionQuota(conn, true)}
+          localUsage={connectionLocalUsage[conn.id] || null}
+          autoPing={AUTO_PING_SETTINGS_KEYS[providerId] && conn.authType === "oauth" ? {
+            isActive: autoPing.connections[conn.id] === true || autoPing.schedules?.[conn.id]?.enabled === true,
+            reactiveOn: autoPing.connections[conn.id] === true,
+            provider: providerId,
+            scheduleOn: autoPing.schedules?.[conn.id]?.enabled === true,
+            scheduleSummary: getScheduleSlotLabels(autoPing.schedules?.[conn.id]).join(" / "),
+            onConfigure: () => setScheduleConnection(conn),
+          } : null}
+          onUpdateProxy={async (proxyPoolId) => {
+            try {
+              const res = await fetch(`/api/providers/${conn.id}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ proxyPoolId: proxyPoolId || null }),
+              });
+              if (res.ok) {
+                setConnections(prev => prev.map(c =>
+                  c.id === conn.id
+                    ? { ...c, providerSpecificData: { ...c.providerSpecificData, proxyPoolId: proxyPoolId || null } }
+                    : c
+                ));
+              }
+            } catch (error) {
+              console.log("Error updating proxy:", error);
+            }
+          }}
+          onEdit={() => {
+            setSelectedConnection(conn);
+            setShowEditModal(true);
+          }}
+          onDelete={() => handleDelete(conn.id)}
+          oneByOneStatus={oneByOneResults[conn.id] || null}
+        />
+      ))}
     </div>
   );
 
@@ -1353,13 +1446,8 @@ export default function ProviderDetailPage() {
   };
 
   if (loading) {
-    return (
-      <div className="flex flex-col gap-8">
-        <CardSkeleton />
-        <CardSkeleton />
-      </div>
-    );
-}
+    return <ProviderDetailSkeleton />;
+  }
 
   if (!providerInfo) {
     return (
@@ -1696,18 +1784,18 @@ export default function ProviderDetailPage() {
                 </div>
               )}
               {connections.length > 0 && (
-                <div className="mb-2 flex items-center justify-between gap-2 border-b border-border/40 pb-2.5 pl-1 sm:pl-2">
-                  <label className="flex cursor-pointer items-center gap-2 text-xs text-text-muted hover:text-primary">
+                <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/45 pb-2.5">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-xs text-text-muted hover:text-primary select-none">
                     <input
                       type="checkbox"
                       checked={allSelected}
                       onChange={toggleSelectAllConnections}
-                      className="h-4 w-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
+                      className="ios-checkbox"
                     />
-                    <span>Select All</span>
+                    <span className="font-medium">Select All ({connections.length})</span>
                   </label>
                   {selectedConnectionIds.length > 0 && (
-                    <span className="text-xs text-primary font-medium">
+                    <span className="px-2.5 py-0.5 rounded-full bg-primary/12 text-primary text-[11px] font-semibold">
                       {selectedConnectionIds.length} selected
                     </span>
                   )}

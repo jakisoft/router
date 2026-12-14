@@ -177,6 +177,9 @@ export const TABLES = {
       model: "TEXT",
       userAgent: "TEXT",
       countryCode: "TEXT",
+      trafficType: "TEXT DEFAULT 'api'",
+      authState: "TEXT DEFAULT 'unknown'",
+      referer: "TEXT",
       createdAt: "TEXT NOT NULL",
     },
     indexes: [
@@ -184,6 +187,7 @@ export const TABLES = {
       "CREATE INDEX IF NOT EXISTS idx_irl_created ON ipRequestLogs(createdAt DESC)",
       "CREATE INDEX IF NOT EXISTS idx_irl_blocked ON ipRequestLogs(blocked)",
       "CREATE INDEX IF NOT EXISTS idx_irl_ip_created ON ipRequestLogs(ip, createdAt DESC)",
+      "CREATE INDEX IF NOT EXISTS idx_irl_traffic_created ON ipRequestLogs(trafficType, createdAt DESC)",
     ],
   },
   ipGeoCache: {

@@ -131,20 +131,20 @@ export default function UsageTable({
   const totalColSpan = columns.length + valueColumns.length;
 
   return (
-    <div className="rounded-2xl border border-border/70 bg-surface overflow-hidden shadow-2xs">
+    <div className="glass-card rounded-2xl overflow-hidden">
       {title && (
-        <div className="px-4 py-3 border-b border-border/70 bg-surface-2/40">
+        <div className="px-4 py-3 border-b border-border/60 bg-white/30 dark:bg-white/[0.03]">
           <h3 className="font-semibold text-xs sm:text-sm text-text-main">{title}</h3>
         </div>
       )}
       <div className="overflow-x-auto custom-scrollbar">
         <table className="w-full text-xs text-left">
-          <thead className="bg-surface-2/60 text-text-muted uppercase text-[10px] font-semibold tracking-wider border-b border-border/70">
+          <thead className="bg-black/[0.025] dark:bg-white/[0.04] text-text-muted uppercase text-[10px] font-semibold tracking-wider border-b border-border/60">
             <tr>
               {columns.map((col) => (
                 <th
                   key={col.field}
-                  className={`px-4 py-3 cursor-pointer hover:bg-surface-2/90 select-none ${col.align === "right" ? "text-right" : ""}`}
+                  className={`px-4 py-3 cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.06] select-none transition-colors ${col.align === "right" ? "text-right" : ""}`}
                   onClick={() => onToggleSort(tableType, col.field)}
                 >
                   <span className="inline-flex items-center">
@@ -156,7 +156,7 @@ export default function UsageTable({
               {valueColumns.map((col) => (
                 <th
                   key={col.field}
-                  className="px-4 py-3 text-right cursor-pointer hover:bg-surface-2/90 select-none"
+                  className="px-4 py-3 text-right cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.06] select-none transition-colors"
                   onClick={() => onToggleSort(tableType, col.field)}
                 >
                   <span className="inline-flex items-center justify-end">

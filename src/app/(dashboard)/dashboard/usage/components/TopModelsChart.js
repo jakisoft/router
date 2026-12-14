@@ -14,7 +14,7 @@ import {
 } from "recharts";
 import Card from "@/shared/components/Card";
 
-const COLORS = ["#6366f1", "#14b8a6", "#f59e0b", "#ef4444", "#8b5cf6"];
+const COLORS = ["#6366f1", "#14b8a6", "#f59e0b", "#f43f5e", "#8b5cf6"];
 
 const fmtTokens = (n) => {
   if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
@@ -47,17 +47,22 @@ export default function TopModelsChart({ byModel }) {
   return (
     <Card className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
-        <span className="text-xs font-semibold text-text-main uppercase tracking-wider">Top Models</span>
-        <div className="grid grid-cols-2 items-center gap-1 rounded-xl border border-border/70 bg-surface-2 p-1">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold text-text-main uppercase tracking-wider">Top Models</span>
+          <span className="px-2 py-0.5 rounded-full glass-pill text-[10px] font-mono text-text-muted">Top 5</span>
+        </div>
+        <div className="grid grid-cols-2 items-center gap-1 rounded-2xl glass-pill p-1">
           <button
+            type="button"
             onClick={() => setViewMode("tokens")}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${viewMode === "tokens" ? "bg-surface text-text-main font-semibold shadow-xs" : "text-text-muted hover:text-text-main"}`}
+            className={`px-2.5 py-1 rounded-xl text-xs font-medium transition-all cursor-pointer ${viewMode === "tokens" ? "bg-white/90 dark:bg-white/15 text-text-main font-semibold shadow-2xs" : "text-text-muted hover:text-text-main"}`}
           >
             Tokens
           </button>
           <button
+            type="button"
             onClick={() => setViewMode("requests")}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${viewMode === "requests" ? "bg-surface text-text-main font-semibold shadow-xs" : "text-text-muted hover:text-text-main"}`}
+            className={`px-2.5 py-1 rounded-xl text-xs font-medium transition-all cursor-pointer ${viewMode === "requests" ? "bg-white/90 dark:bg-white/15 text-text-main font-semibold shadow-2xs" : "text-text-muted hover:text-text-main"}`}
           >
             Requests
           </button>
@@ -65,9 +70,9 @@ export default function TopModelsChart({ byModel }) {
       </div>
 
       {!chartData.length ? (
-        <div className="h-48 flex items-center justify-center text-text-muted text-sm">No model usage yet</div>
+        <div className="h-48 flex items-center justify-center text-text-muted text-sm rounded-2xl glass-subcard">No model usage yet</div>
       ) : (
-        <ResponsiveContainer width="100%" height={200}>
+        <ResponsiveContainer width="100%" height={205}>
           <BarChart
             key={chartKey}
             data={chartData}
@@ -88,19 +93,20 @@ export default function TopModelsChart({ byModel }) {
               tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.7 }}
               tickLine={false}
               axisLine={false}
-              width={100}
+              width={104}
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: "var(--color-surface)",
-                border: "1px solid var(--color-border)",
-                borderRadius: "12px",
+                backgroundColor: "var(--glass-bg-strong)",
+                backdropFilter: "blur(18px)",
+                border: "1px solid var(--glass-hairline)",
+                borderRadius: "14px",
                 fontSize: "12px",
-                boxShadow: "0 8px 24px rgba(0,0,0,0.15)",
+                boxShadow: "0 12px 32px rgba(0,0,0,0.22)",
               }}
               formatter={(value) => [fmt(value), label]}
             />
-            <Bar dataKey={viewMode} radius={[0, 6, 6, 0]} isAnimationActive animationDuration={450}>
+            <Bar dataKey={viewMode} radius={[0, 8, 8, 0]} isAnimationActive animationDuration={450}>
               {chartData.map((_, i) => (
                 <Cell key={i} fill={COLORS[i % COLORS.length]} fillOpacity={0.88} />
               ))}

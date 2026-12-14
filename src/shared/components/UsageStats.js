@@ -6,6 +6,7 @@ import { Radio, RefreshCw, Loader2, Clock, ArrowUp, ArrowDown } from "lucide-rea
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
 import Badge from "./Badge";
 import Card from "./Card";
+import { UsagePageSkeleton } from "./Loading";
 import OverviewCards from "@/app/(dashboard)/dashboard/usage/components/OverviewCards";
 import UsageTable, { fmt, fmtTime } from "@/app/(dashboard)/dashboard/usage/components/UsageTable";
 import dynamic from "next/dynamic";
@@ -42,10 +43,10 @@ function TimeAgo({ timestamp }) {
 
 function RecentRequests({ requests = [] }) {
   return (
-    <div className="flex min-w-0 flex-col overflow-hidden h-[320px] sm:h-[480px] rounded-2xl border border-border/70 bg-surface shadow-2xs">
-      <div className="px-3.5 py-2.5 border-b border-border/70 shrink-0 flex items-center justify-between">
+    <div className="flex min-w-0 flex-col overflow-hidden h-[320px] sm:h-[480px] rounded-2xl glass-card">
+      <div className="px-4 py-3 border-b border-border/60 shrink-0 flex items-center justify-between">
         <span className="text-xs font-semibold text-text-main uppercase tracking-wider">Recent Requests</span>
-        <span className="text-[10px] text-text-muted font-mono">{requests.length} logged</span>
+        <span className="px-2 py-0.5 rounded-full glass-pill text-[10px] text-text-muted font-mono">{requests.length} logged</span>
       </div>
 
       {!requests.length ? (
@@ -56,7 +57,7 @@ function RecentRequests({ requests = [] }) {
       ) : (
         <div className="flex-1 overflow-auto custom-scrollbar">
           <table className="w-full min-w-[280px] table-fixed border-collapse text-xs">
-            <thead className="sticky top-0 bg-surface-2/80 backdrop-blur-xs z-10 border-b border-border/60">
+            <thead className="sticky top-0 bg-white/75 dark:bg-[#1a1c23]/85 backdrop-blur-md z-10 border-b border-border/60">
               <tr>
                 <th className="py-2 pl-3 text-left font-semibold text-text-muted w-2"></th>
                 <th className="py-2 text-left font-semibold text-text-muted">Model</th>
@@ -68,7 +69,7 @@ function RecentRequests({ requests = [] }) {
               {requests.map((r, i) => {
                 const ok = !r.status || r.status === "ok" || r.status === "success";
                 return (
-                  <tr key={i} className="hover:bg-surface-2/40 transition-colors">
+                  <tr key={i} className="hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors">
                     <td className="py-2 pl-3">
                       <span className={`block size-1.5 rounded-full ${ok ? "bg-emerald-500" : "bg-rose-500"}`} />
                     </td>
@@ -449,42 +450,42 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
 
   if (!stats && !loading) return <div className="text-text-muted text-xs">Failed to load usage statistics.</div>;
 
-  const spinner = (
-    <div className="flex items-center justify-center py-12 text-text-muted">
-      <Loader2 className="size-6 animate-spin text-primary" />
-    </div>
-  );
+  if (loading) {
+    return <UsagePageSkeleton />;
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-border/50 pb-3">
         <div className="flex items-center gap-2">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-500/20 bg-emerald-500/10 text-emerald-500 text-xs">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-emerald-500/25 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 text-xs">
             <Radio className="size-2.5 animate-pulse" />
             <span className="text-[11px] font-medium">Live auto-poll</span>
           </div>
 
           <button
+            type="button"
             onClick={() => fetchStats(false)}
             disabled={fetching}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border/70 bg-surface hover:bg-surface-2 text-text-muted hover:text-text-main text-xs transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full glass-pill hover:border-primary/35 text-text-muted hover:text-text-main text-xs transition-all cursor-pointer"
             title="Refresh statistics now"
           >
             <RefreshCw className={`size-3 ${fetching ? "animate-spin text-primary" : ""}`} />
-            <span className="text-[11px]">Refresh</span>
+            <span className="text-[11px] font-medium">Refresh</span>
           </button>
         </div>
 
         {!hidePeriodSelector && (
-          <div className="flex items-center gap-1 bg-surface-2 p-1 rounded-xl border border-border/60 overflow-x-auto">
+          <div className="flex items-center gap-1 glass-pill p-1 rounded-2xl overflow-x-auto">
             {PERIODS.map((p) => (
               <button
                 key={p.value}
+                type="button"
                 onClick={() => setPeriod(p.value)}
                 disabled={fetching}
-                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
+                className={`rounded-xl px-2.5 py-1 text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                   period === p.value
-                    ? "bg-surface text-text-main font-semibold shadow-xs"
+                    ? "bg-white/90 dark:bg-white/15 text-text-main font-semibold shadow-2xs"
                     : "text-text-muted hover:text-text-main"
                 }`}
               >
@@ -495,23 +496,21 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         )}
       </div>
 
-      {loading ? spinner : <OverviewCards stats={stats} />}
+      <OverviewCards stats={stats} />
 
-      {loading ? spinner : (
-        <div className="grid min-w-0 grid-cols-1 items-stretch gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
-          <ProviderTopology
-            providers={providers}
-            activeRequests={stats.activeRequests || []}
-            lastProvider={stats.recentRequests?.[0]?.provider || ""}
-            errorProvider={stats.errorProvider || ""}
-          />
-          <RecentRequests requests={stats.recentRequests || []} />
-        </div>
-      )}
+      <div className="grid min-w-0 grid-cols-1 items-stretch gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+        <ProviderTopology
+          providers={providers}
+          activeRequests={stats.activeRequests || []}
+          lastProvider={stats.recentRequests?.[0]?.provider || ""}
+          errorProvider={stats.errorProvider || ""}
+        />
+        <RecentRequests requests={stats.recentRequests || []} />
+      </div>
 
-      {loading ? spinner : <UsageChart period={period} refreshKey={liveTick} />}
+      <UsageChart period={period} refreshKey={liveTick} />
 
-      {!loading && (stats.byProvider || stats.byModel) && (
+      {(stats.byProvider || stats.byModel) && (
         <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
           <ProviderBarChart byProvider={stats.byProvider} />
           <TopModelsChart byModel={stats.byModel} />
@@ -523,30 +522,32 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           <select
             value={tableView}
             onChange={(e) => setTableView(e.target.value)}
-            className="w-full sm:w-auto rounded-xl border border-border/80 bg-surface px-3 py-1.5 text-xs font-medium text-text-main focus:outline-none focus:ring-1 focus:ring-primary/40 cursor-pointer"
+            className="w-full sm:w-auto rounded-xl glass-input px-3 py-1.5 text-xs font-medium text-text-main focus:outline-none cursor-pointer"
           >
             {TABLE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value} className="bg-surface text-text-main">
+              <option key={opt.value} value={opt.value}>
                 {opt.label}
               </option>
             ))}
           </select>
-          <div className="grid grid-cols-2 items-center gap-1 rounded-xl border border-border/80 bg-surface-2 p-1 sm:flex">
+          <div className="grid grid-cols-2 items-center gap-1 rounded-2xl glass-pill p-1 sm:flex">
             <button
+              type="button"
               onClick={() => setViewMode("costs")}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 viewMode === "costs"
-                  ? "bg-surface text-text-main font-semibold shadow-xs"
+                  ? "bg-white/90 dark:bg-white/15 text-text-main font-semibold shadow-2xs"
                   : "text-text-muted hover:text-text-main"
               }`}
             >
               Costs
             </button>
             <button
+              type="button"
               onClick={() => setViewMode("tokens")}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 viewMode === "tokens"
-                  ? "bg-surface text-text-main font-semibold shadow-xs"
+                  ? "bg-white/90 dark:bg-white/15 text-text-main font-semibold shadow-2xs"
                   : "text-text-muted hover:text-text-main"
               }`}
             >
@@ -554,7 +555,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
             </button>
           </div>
         </div>
-        {loading ? spinner : activeTableConfig && (
+        {activeTableConfig && (
           <UsageTable
             title=""
             columns={activeTableConfig.columns}

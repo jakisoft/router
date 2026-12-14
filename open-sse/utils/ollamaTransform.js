@@ -1,11 +1,11 @@
-// Transform OpenAI SSE stream to Ollama JSON lines format
 export function transformToOllama(response, model) {
   let buffer = "";
   let pendingToolCalls = {};
+  const decoder = new TextDecoder();
   
   const transform = new TransformStream({
     transform(chunk, controller) {
-      const text = new TextDecoder().decode(chunk);
+      const text = decoder.decode(chunk, { stream: true });
       buffer += text;
       const lines = buffer.split("\n");
       buffer = lines.pop() || "";
@@ -65,7 +65,6 @@ export function transformToOllama(response, model) {
             }
           }
         } catch (e) {
-          // Silently ignore parse errors
         }
       }
     },

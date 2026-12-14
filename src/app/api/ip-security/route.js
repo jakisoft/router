@@ -72,9 +72,10 @@ export async function GET(request) {
     const limit = Math.min(500, Math.max(10, Number(searchParams.get("limit") || 200)));
     const refreshGeo = searchParams.get("refreshGeo") === "1";
 
-    const [stats, summaryRows, blockedRows, loginRows, threatRows, securityConfig] = await Promise.all([
+    const [stats, apiSummaryRows, webSummaryRows, blockedRows, loginRows, threatRows, securityConfig] = await Promise.all([
       getIpSecurityStats(),
-      getIpRequestSummary({ limit }),
+      getIpRequestSummary({ limit, trafficType: "api" }),
+      getIpRequestSummary({ limit, trafficType: "web" }),
       getBlockedIps({ includeExpired: false }),
       getLoginAttempts({ limit }),
       getSecurityThreats({ limit }),
@@ -82,7 +83,8 @@ export async function GET(request) {
     ]);
 
     const allBaseIps = new Set();
-    for (const r of summaryRows) allBaseIps.add(r.ip);
+    for (const r of apiSummaryRows) allBaseIps.add(r.ip);
+    for (const r of webSummaryRows) allBaseIps.add(r.ip);
     for (const l of loginRows) if (l.ip) allBaseIps.add(l.ip);
     for (const t of threatRows) if (t.ip) allBaseIps.add(t.ip);
     for (const b of blockedRows) {
@@ -105,24 +107,28 @@ export async function GET(request) {
 
     const findRule = (ip) => blockedRows.find((rule) => ipMatchesRule(ip, rule.ip)) || null;
 
-    const requestIps = summaryRows.map((row) => {
-      const matchedRule = findRule(row.ip);
-      return {
-        ...row,
-        isBlocked: Boolean(matchedRule),
-        blockedRule: matchedRule
-          ? {
-              id: matchedRule.id,
-              ip: matchedRule.ip,
-              scope: matchedRule.scope,
-              reason: matchedRule.reason,
-              expiresAt: matchedRule.expiresAt,
-            }
-          : null,
-        geo: resolveGeoWithFallback(row.ip, geoMap, row.countryCode),
-        clientInfo: parseClientAgent(row.lastUserAgent),
-      };
-    });
+    const enrichSummary = (rows) =>
+      rows.map((row) => {
+        const matchedRule = findRule(row.ip);
+        return {
+          ...row,
+          isBlocked: Boolean(matchedRule),
+          blockedRule: matchedRule
+            ? {
+                id: matchedRule.id,
+                ip: matchedRule.ip,
+                scope: matchedRule.scope,
+                reason: matchedRule.reason,
+                expiresAt: matchedRule.expiresAt,
+              }
+            : null,
+          geo: resolveGeoWithFallback(row.ip, geoMap, row.countryCode),
+          clientInfo: parseClientAgent(row.lastUserAgent),
+        };
+      });
+
+    const requestIps = enrichSummary(apiSummaryRows);
+    const webIps = enrichSummary(webSummaryRows);
 
     const loginAttempts = loginRows.map((row) => {
       const matchedRule = findRule(row.ip);
@@ -154,6 +160,7 @@ export async function GET(request) {
     return NextResponse.json({
       stats,
       requestIps,
+      webIps,
       loginAttempts,
       securityThreats,
       blockedIps,

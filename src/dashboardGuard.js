@@ -3,7 +3,7 @@ import { getSettings, validateApiKey } from "@/lib/localDb";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
 import { verifyDashboardAuthToken } from "@/lib/auth/dashboardSession";
 import { hasTrustedPeerHeaders } from "@/lib/auth/trustedPeer";
-import { extractRequestIp, checkIpBlocked, recordApiIpRequest } from "@/lib/ipSecurity";
+import { extractRequestIp, checkIpBlocked, recordApiIpRequest, recordWebIpRequest } from "@/lib/ipSecurity";
 import {
   getSecurityConfigCached,
   inspectSecurityThreat,
@@ -201,9 +201,21 @@ export const __test__ = {
   canAccessLocalOnlyRoute,
 };
 
+const STATIC_ASSET_RE = /\.(?:png|jpe?g|gif|webp|svg|ico|css|js|mjs|woff2?|ttf|eot|map|txt|xml)$/i;
+
+function shouldTrackWebRequest(pathname) {
+  if (!pathname) return false;
+  if (pathname.startsWith("/_next/") || pathname.startsWith("/providers/") || pathname.startsWith("/images/")) return false;
+  if (pathname === "/api/health" || pathname.startsWith("/api/ip-security")) return false;
+  if (pathname === "/manifest.webmanifest" || pathname === "/favicon.ico" || pathname === "/favicon.svg") return false;
+  if (STATIC_ASSET_RE.test(pathname)) return false;
+  return true;
+}
+
 export async function proxy(request) {
   const { pathname } = request.nextUrl;
   const isApiTraffic = isPublicLlmApi(pathname);
+  const trackWeb = !isApiTraffic && shouldTrackWebRequest(pathname);
   const clientIp = extractRequestIp(request);
   const secCfg = await getSecurityConfigCached().catch(() => null);
   const wrap = (res) => applySecurityHeaders(res, secCfg?.securityHeadersEnabled !== false);
@@ -219,6 +231,15 @@ export async function proxy(request) {
           blocked: true,
           blockedRuleId: blockedRule.id,
           apiKey: extractApiKey(request),
+        });
+      } else if (trackWeb) {
+        recordWebIpRequest({
+          request,
+          ip: clientIp,
+          status: 403,
+          blocked: true,
+          blockedRuleId: blockedRule.id,
+          authState: "blocked",
         });
       }
       return wrap(
@@ -244,6 +265,14 @@ export async function proxy(request) {
           blocked: true,
           apiKey: extractApiKey(request),
         });
+      } else if (trackWeb) {
+        recordWebIpRequest({
+          request,
+          ip: clientIp,
+          status: threat.status,
+          blocked: true,
+          authState: "blocked",
+        });
       }
       const headers = threat.retryAfter ? { "Retry-After": String(threat.retryAfter) } : {};
       return wrap(
@@ -257,13 +286,17 @@ export async function proxy(request) {
 
   if (LOCAL_ONLY_PATHS.some((p) => pathname.startsWith(p))) {
     if (!(await canAccessLocalOnlyRoute(request))) {
+      if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 403, authState: "unauthorized" });
       return wrap(NextResponse.json({ error: "Local only: CLI token required" }, { status: 403 }));
     }
   }
 
   if (ALWAYS_PROTECTED.some((p) => pathname.startsWith(p))) {
-    if (await hasValidCliToken(request) || await hasValidToken(request))
+    if (await hasValidCliToken(request) || await hasValidToken(request)) {
+      if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 200, authState: "authenticated" });
       return wrap(NextResponse.next());
+    }
+    if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 401, authState: "unauthorized" });
     return wrap(NextResponse.json({ error: "Unauthorized" }, { status: 401 }));
   }
 
@@ -283,9 +316,15 @@ export async function proxy(request) {
   }
 
   if (pathname.startsWith("/api/")) {
-    if (isPublicApi(pathname)) return wrap(NextResponse.next());
-    if (await hasValidCliToken(request) || await isAuthenticated(request))
+    if (isPublicApi(pathname)) {
+      if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 200, authState: "guest" });
       return wrap(NextResponse.next());
+    }
+    if (await hasValidCliToken(request) || await isAuthenticated(request)) {
+      if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 200, authState: "authenticated" });
+      return wrap(NextResponse.next());
+    }
+    if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 401, authState: "unauthorized" });
     return wrap(NextResponse.json({ error: "Unauthorized" }, { status: 401 }));
   }
 
@@ -304,29 +343,42 @@ export async function proxy(request) {
           const tunnelHost = settings.tunnelUrl ? new URL(settings.tunnelUrl).hostname.toLowerCase() : "";
           const tailscaleHost = settings.tailscaleUrl ? new URL(settings.tailscaleUrl).hostname.toLowerCase() : "";
           if ((tunnelHost && host === tunnelHost) || (tailscaleHost && host === tailscaleHost)) {
+            if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 307, authState: "guest" });
             return wrap(NextResponse.redirect(new URL("/login", request.url)));
           }
         }
       }
     } catch {}
 
-    if (!requireLogin) return wrap(NextResponse.next());
+    if (!requireLogin) {
+      if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 200, authState: "authenticated" });
+      return wrap(NextResponse.next());
+    }
 
     const token = request.cookies.get("auth_token")?.value;
     if (token) {
       if (await verifyDashboardAuthToken(token)) {
+        if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 200, authState: "authenticated" });
         return wrap(NextResponse.next());
       } else {
+        if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 307, authState: "unauthorized" });
         return wrap(NextResponse.redirect(new URL("/login", request.url)));
       }
     }
 
+    if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 307, authState: "guest" });
     return wrap(NextResponse.redirect(new URL("/login", request.url)));
   }
 
   if (pathname === "/") {
+    const authed = await hasValidToken(request);
+    if (trackWeb) recordWebIpRequest({ request, ip: clientIp, status: 307, authState: authed ? "authenticated" : "guest" });
     return wrap(NextResponse.redirect(new URL("/dashboard", request.url)));
   }
 
+  if (trackWeb) {
+    const authed = await hasValidToken(request);
+    recordWebIpRequest({ request, ip: clientIp, status: 200, authState: authed ? "authenticated" : "guest" });
+  }
   return wrap(NextResponse.next());
 }

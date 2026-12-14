@@ -3,12 +3,13 @@
 import { cn } from "@/shared/utils/cn";
 
 const variants = {
-  default: "bg-surface-2 text-text-muted",
-  primary: "bg-brand-500/10 text-brand-600 dark:text-brand-300",
-  success: "bg-green-500/10 text-green-600 dark:text-green-400",
-  warning: "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400",
-  error: "bg-red-500/10 text-red-600 dark:text-red-400",
-  info: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
+  default: "glass-pill text-text-muted",
+  neutral: "glass-pill text-text-muted",
+  primary: "bg-brand-500/12 text-brand-600 dark:text-brand-300 border border-brand-500/20",
+  success: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20",
+  warning: "bg-amber-500/12 text-amber-600 dark:text-amber-400 border border-amber-500/20",
+  error: "bg-rose-500/12 text-rose-600 dark:text-rose-400 border border-rose-500/20",
+  info: "bg-sky-500/12 text-sky-600 dark:text-sky-400 border border-sky-500/20",
 };
 
 const sizes = {
@@ -28,8 +29,8 @@ export default function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full font-semibold",
-        variants[variant],
+        "inline-flex items-center gap-1.5 rounded-full font-medium",
+        variants[variant] || variants.default,
         sizes[size],
         className
       )}
@@ -38,16 +39,16 @@ export default function Badge({
         <span
           className={cn(
             "size-1.5 rounded-full",
-            variant === "success" && "bg-green-500",
-            variant === "warning" && "bg-yellow-500",
-            variant === "error" && "bg-red-500",
-            variant === "info" && "bg-blue-500",
+            variant === "success" && "bg-emerald-500",
+            variant === "warning" && "bg-amber-500",
+            variant === "error" && "bg-rose-500",
+            variant === "info" && "bg-sky-500",
             variant === "primary" && "bg-brand-500",
-            variant === "default" && "bg-gray-500"
+            (variant === "default" || variant === "neutral") && "bg-slate-400"
           )}
         />
       )}
-      {icon && <span className="material-symbols-outlined text-[14px]">{icon}</span>}
+      {icon && <span className="material-symbols-outlined text-[13px]">{icon}</span>}
       {children}
     </span>
   );

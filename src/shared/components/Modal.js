@@ -46,22 +46,19 @@ export default function Modal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-[2px] fade-in"
+        className="absolute inset-0 bg-black/45 backdrop-blur-md fade-in"
         onClick={closeOnOverlay ? onClose : undefined}
       />
 
       <div
         className={cn(
-          "relative w-full bg-surface",
-          "border border-border/70",
-          "rounded-2xl shadow-[var(--shadow-elev)]",
-          "fade-in",
+          "relative w-full glass-modal rounded-3xl overflow-hidden scale-in",
           sizes[size],
           className
         )}
       >
         {(title || showTrafficLights) && (
-          <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 border-b border-border/60">
+          <div className="flex items-center justify-between gap-2 px-5 sm:px-6 py-3.5 border-b border-border/60">
             <div className="flex items-center min-w-0 flex-1">
               {showTrafficLights && (
                 <div className="hidden md:flex items-center gap-2 mr-3 shrink-0">
@@ -70,33 +67,33 @@ export default function Modal({
                       onClick={onClose}
                       aria-label="Close"
                       title="Close"
-                      className="w-4 h-4 rounded-full bg-[#FF5F56] hover:brightness-90 transition-all cursor-pointer flex items-center justify-center group/dot"
+                      className="w-3.5 h-3.5 rounded-full bg-[#FF5F56] hover:brightness-90 transition-all cursor-pointer flex items-center justify-center group/dot"
                     >
-                      <span className="text-[9px] font-bold text-white opacity-0 group-hover/dot:opacity-100 transition-opacity leading-none">✕</span>
+                      <span className="text-[8px] font-bold text-white opacity-0 group-hover/dot:opacity-100 transition-opacity leading-none">✕</span>
                     </button>
                   </Tooltip>
-                  <div className="w-4 h-4 rounded-full bg-[#3a3a3a]/20 dark:bg-white/15 cursor-not-allowed" />
-                  <div className="w-4 h-4 rounded-full bg-[#3a3a3a]/20 dark:bg-white/15 cursor-not-allowed" />
+                  <div className="w-3.5 h-3.5 rounded-full bg-black/10 dark:bg-white/15 cursor-not-allowed" />
+                  <div className="w-3.5 h-3.5 rounded-full bg-black/10 dark:bg-white/15 cursor-not-allowed" />
                 </div>
               )}
               {title && (
-                <h2 className="text-base sm:text-lg font-semibold text-text-main truncate min-w-0">{title}</h2>
+                <h2 className="text-base sm:text-lg font-semibold text-text-main tracking-tight truncate min-w-0">{title}</h2>
               )}
             </div>
             <button
               onClick={onClose}
               aria-label="Close"
-              className="md:hidden shrink-0 p-1.5 rounded-[10px] text-text-muted hover:bg-surface-2 hover:text-text-main transition-colors"
+              className="md:hidden shrink-0 p-1.5 rounded-xl text-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-main transition-colors"
             >
               <span className="material-symbols-outlined text-[20px]">close</span>
             </button>
           </div>
         )}
 
-        <div className="p-4 sm:p-6 max-h-[calc(85vh-100px)] overflow-y-auto custom-scrollbar">{children}</div>
+        <div className="p-5 sm:p-6 max-h-[calc(85vh-100px)] overflow-y-auto custom-scrollbar">{children}</div>
 
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-3 p-4 sm:p-6 border-t border-border-subtle">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 px-5 sm:px-6 py-4 border-t border-border/60">
             {footer}
           </div>
         )}
@@ -133,7 +130,7 @@ export function ConfirmModal({
         </>
       }
     >
-      <p className="text-text-muted">{message}</p>
+      <p className="text-sm text-text-muted leading-relaxed whitespace-pre-line">{message}</p>
     </Modal>
   );
 }

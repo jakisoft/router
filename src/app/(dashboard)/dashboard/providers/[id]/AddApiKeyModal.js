@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import PropTypes from "prop-types";
 import { Button, Badge, Input, Modal, Select } from "@/shared/components";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
@@ -26,6 +26,14 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   const providerRegions = AI_PROVIDERS?.[provider]?.regions || null;
   const defaultRegion = AI_PROVIDERS?.[provider]?.defaultRegion || providerRegions?.[0]?.id || "";
 
+  const computeNextFreeName = () => {
+    const base = (providerName || provider || "Key").trim();
+    const used = new Set((existingNames || []).map((n) => String(n || "").trim().toLowerCase()));
+    let idx = 1;
+    while (used.has(`${base} ${idx}`.toLowerCase())) idx += 1;
+    return `${base} ${idx}`;
+  };
+
   const [formData, setFormData] = useState({
     name: "",
     apiKey: "",
@@ -34,6 +42,12 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
     proxyPoolId: NONE_PROXY_POOL_VALUE,
     ollamaHostUrl: "",
   });
+
+  useEffect(() => {
+    if (isOpen) {
+      setFormData((prev) => (prev.name ? prev : { ...prev, name: computeNextFreeName() }));
+    }
+  }, [isOpen, provider, providerName]);
   const [azureData, setAzureData] = useState({
     azureEndpoint: "",
     apiVersion: "2024-10-01-preview",

@@ -425,7 +425,8 @@ export async function checkIpBlocked(clientIp, targetScope = "api") {
   for (const rule of rules) {
     if (rule.expiresAt && new Date(rule.expiresAt).getTime() <= nowMs) continue;
     const ruleScope = rule.scope || "api";
-    if (targetScope === "dashboard" && ruleScope !== "all") continue;
+    if (targetScope === "dashboard" && ruleScope !== "all" && ruleScope !== "dashboard") continue;
+    if (targetScope === "api" && ruleScope !== "all" && ruleScope !== "api") continue;
     if (ipMatchesRule(norm, rule.ip)) {
       return rule;
     }
@@ -434,7 +435,7 @@ export async function checkIpBlocked(clientIp, targetScope = "api") {
 }
 
 export function parseClientAgent(ua) {
-  if (!ua || typeof ua !== "string") return { client: "Unknown", os: "Unknown" };
+  if (!ua || typeof ua !== "string") return { client: "Unknown", os: "Unknown", isBot: false };
   let os = "Unknown";
   if (/windows nt 10/i.test(ua)) os = "Windows 10/11";
   else if (/windows/i.test(ua)) os = "Windows";
@@ -443,8 +444,14 @@ export function parseClientAgent(ua) {
   else if (/macintosh|mac os x|darwin/i.test(ua)) os = "macOS";
   else if (/linux/i.test(ua)) os = "Linux";
 
+  const isBot = /bot|crawler|spider|slurp|headlesschrome|playwright|puppeteer|scrapy|sqlmap|nikto|nmap|nuclei|zgrab|censys|shodan|masscan/i.test(ua);
+
   let client = "HTTP Client";
-  if (/claude-cli|claude-code/i.test(ua)) client = "Claude Code";
+  if (/googlebot/i.test(ua)) client = "Googlebot";
+  else if (/bingbot/i.test(ua)) client = "Bingbot";
+  else if (/bytespider|ahrefsbot|semrushbot|gptbot|claudebot/i.test(ua)) client = "Web Crawler";
+  else if (/headlesschrome|playwright|puppeteer/i.test(ua)) client = "Headless Browser";
+  else if (/claude-cli|claude-code/i.test(ua)) client = "Claude Code";
   else if (/cursor/i.test(ua)) client = "Cursor";
   else if (/cline/i.test(ua)) client = "Cline";
   else if (/opencode/i.test(ua)) client = "OpenCode";
@@ -458,11 +465,12 @@ export function parseClientAgent(ua) {
   else if (/postman/i.test(ua)) client = "Postman";
   else if (/undici|node-fetch|axios|node/i.test(ua)) client = "Node.js";
   else if (/edg\//i.test(ua)) client = "Edge";
+  else if (/opr\/|opera/i.test(ua)) client = "Opera";
   else if (/chrome\/|crios\//i.test(ua)) client = "Chrome";
   else if (/firefox\/|fxios\//i.test(ua)) client = "Firefox";
   else if (/safari/i.test(ua) && !/chrome/i.test(ua)) client = "Safari";
 
-  return { client, os };
+  return { client, os, isBot };
 }
 
 export function recordApiIpRequest({
@@ -511,6 +519,52 @@ export function recordApiIpRequest({
       apiKeyName,
       model,
       userAgent,
+      trafficType: "api",
+      authState: blocked ? "blocked" : status === 401 ? "unauthorized" : apiKeyId ? "api_key" : "local",
+      countryCode: cfCountry && /^[A-Za-z]{2}$/.test(cfCountry) ? cfCountry.toUpperCase() : null,
+    }).catch(() => {});
+    ensureGeoBackground(normIp, cfCountry);
+  }).catch(() => {});
+}
+
+export function recordWebIpRequest({
+  request,
+  ip,
+  status = 200,
+  blocked = false,
+  blockedRuleId = null,
+  authState = "guest",
+}) {
+  const normIp = normalizeIp(ip || extractRequestIp(request));
+  if (!normIp) return;
+  const method = request?.method || "GET";
+  let pathname = "";
+  try {
+    pathname = request?.nextUrl?.pathname || new URL(request.url).pathname;
+  } catch {
+    pathname = "";
+  }
+  const userAgent = request?.headers?.get?.("user-agent") || "";
+  const referer = request?.headers?.get?.("referer") || null;
+  const cfCountry = request?.headers?.get?.("cf-ipcountry") || null;
+
+  Promise.resolve().then(async () => {
+    if (blocked && blockedRuleId) {
+      await incrementBlockedIpHit(blockedRuleId).catch(() => {});
+    }
+    await insertIpRequestLog({
+      ip: normIp,
+      method,
+      path: pathname,
+      status,
+      blocked,
+      apiKeyId: null,
+      apiKeyName: null,
+      model: null,
+      userAgent,
+      trafficType: "web",
+      authState: blocked ? "blocked" : authState || "guest",
+      referer,
       countryCode: cfCountry && /^[A-Za-z]{2}$/.test(cfCountry) ? cfCountry.toUpperCase() : null,
     }).catch(() => {});
     ensureGeoBackground(normIp, cfCountry);

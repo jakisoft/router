@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import {
   Card,
-  CardSkeleton,
+  GridCardsSkeleton,
   Badge,
   Button,
   Toggle,
@@ -400,9 +400,8 @@ export default function ProvidersPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-6">
-        <CardSkeleton />
-        <CardSkeleton />
+      <div className="flex flex-col gap-5">
+        <GridCardsSkeleton count={8} cols="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" />
       </div>
     );
   }
@@ -417,10 +416,10 @@ export default function ProvidersPage() {
             <button
               key={cat.id}
               onClick={() => setActiveCategory(cat.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                 activeCategory === cat.id
-                  ? "bg-primary text-white shadow-xs font-semibold"
-                  : "bg-surface text-text-muted hover:text-text-main hover:bg-surface-2 border border-border/60"
+                  ? "bg-gradient-to-b from-brand-400 to-brand-600 text-white shadow-[0_4px_14px_-4px_rgba(229,106,74,0.55)] font-semibold"
+                  : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"
               }`}
             >
               {cat.label}

@@ -39,7 +39,6 @@ export default {
       ],
     },
   },
-  // Multi-endpoint: pick the transport matching client sourceFormat to skip translation.
   transports: [
     {
       format: "openai",
@@ -55,6 +54,8 @@ export default {
     },
   ],
   models: [
+    { id: "MiniMax-M3.1-Flash", name: "MiniMax M3.1 Flash" },
+    { id: "MiniMax-M4", name: "MiniMax M4", targetFormat: "claude" },
     { id: "MiniMax-M3", name: "MiniMax M3", targetFormat: "claude" },
     { id: "MiniMax-M2.7", name: "MiniMax M2.7" },
     { id: "MiniMax-M2.5", name: "MiniMax M2.5" },

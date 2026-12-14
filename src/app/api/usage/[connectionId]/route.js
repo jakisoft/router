@@ -106,6 +106,41 @@ export async function refreshAndUpdateCredentials(connection, force = false, pro
   };
 }
 
+function hasRecoverableQuota(usage) {
+  if (!usage || typeof usage !== "object" || usage.error) return false;
+  const quotas = usage.quotas && typeof usage.quotas === "object" ? Object.values(usage.quotas) : [];
+  if (quotas.length === 0) return false;
+  return quotas.some((q) => {
+    if (!q || typeof q !== "object") return false;
+    if (q.unlimited) return true;
+    if (typeof q.remainingPercentage === "number" && q.remainingPercentage > 1) return true;
+    if (typeof q.remaining === "number" && q.remaining > 0) return true;
+    if (typeof q.total === "number" && q.total > 0 && (q.used || 0) < q.total) return true;
+    return false;
+  });
+}
+
+async function releaseRateLimitLockIfRecovered(connection, usage) {
+  if (!connection?.id || !hasRecoverableQuota(usage)) return;
+  const hasLock =
+    Boolean(connection.rateLimitedUntil) ||
+    Object.keys(connection).some((k) => k.startsWith("modelLock_") && connection[k]);
+  if (!hasLock) return;
+  const status = connection.testStatus;
+  if (status === "expired" || connection.errorCode === 401 || connection.errorCode === 403) return;
+  const updates = {
+    rateLimitedUntil: null,
+    testStatus: status === "unavailable" ? "active" : status,
+    lastError: status === "unavailable" ? null : connection.lastError,
+  };
+  for (const key of Object.keys(connection)) {
+    if (key.startsWith("modelLock_") && connection[key]) {
+      updates[key] = null;
+    }
+  }
+  await updateProviderConnection(connection.id, updates).catch(() => {});
+}
+
 export async function GET(request, { params }) {
   let connection;
   try {
@@ -160,6 +195,8 @@ export async function GET(request, { params }) {
         console.warn(`[Usage] ${connection.provider}: force refresh failed: ${retryError.message}`);
       }
     }
+
+    await releaseRateLimitLockIfRecovered(connection, usage);
 
     return Response.json(usage);
   } catch (error) {

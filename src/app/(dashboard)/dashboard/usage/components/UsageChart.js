@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { Radio } from "lucide-react";
 import Card from "@/shared/components/Card";
+import { Skeleton } from "@/shared/components/Loading";
 
 const fmtTokens = (n) => {
   if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
@@ -56,8 +57,7 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
         hasLoadedRef.current = true;
         setData(Array.isArray(json) ? json : []);
       }
-    } catch (_) {
-    } finally {
+    } catch {} finally {
       if (mountedRef.current) setLoading(false);
     }
   }, [period]);
@@ -78,10 +78,16 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
 
   const cfg = VIEW_CONFIG[viewMode];
   const hasData = data.some((d) => (d[cfg.dataKey] || 0) > 0);
-  const periodTotal = useMemo(
-    () => data.reduce((sum, item) => sum + (item[cfg.dataKey] || 0), 0),
-    [data, cfg.dataKey]
-  );
+  const { periodTotal, peakVal } = useMemo(() => {
+    let sum = 0;
+    let peak = 0;
+    for (const item of data) {
+      const v = item[cfg.dataKey] || 0;
+      sum += v;
+      if (v > peak) peak = v;
+    }
+    return { periodTotal: sum, peakVal: peak };
+  }, [data, cfg.dataKey]);
 
   return (
     <Card className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
@@ -90,28 +96,34 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
           <span className="text-xs font-semibold text-text-main uppercase tracking-wider">
             Traffic &amp; Usage Trend
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 text-emerald-500 text-[10px] font-medium">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-500/25 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium">
             <Radio className="size-2.5 animate-pulse" />
             Realtime
           </span>
           {!loading && (
-            <span className="text-xs font-mono text-text-muted">
-              Total: <strong className="text-text-main">{cfg.formatter(periodTotal)}</strong>
-            </span>
+            <div className="flex items-center gap-1.5 text-[11px] font-mono text-text-muted">
+              <span className="px-2 py-0.5 rounded-full glass-pill">
+                Total: <strong className="text-text-main">{cfg.formatter(periodTotal)}</strong>
+              </span>
+              <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full glass-pill">
+                Peak: <strong className="text-text-main">{cfg.formatter(peakVal)}</strong>
+              </span>
+            </div>
           )}
         </div>
 
         <div
-          className="grid w-full items-center gap-1 rounded-xl border border-border/70 bg-surface-2 p-1 sm:w-auto"
+          className="grid w-full items-center gap-1 rounded-2xl glass-pill p-1 sm:w-auto"
           style={{ gridTemplateColumns: `repeat(${VIEW_MODES.length}, minmax(0, 1fr))` }}
         >
           {VIEW_MODES.map((m) => (
             <button
               key={m.value}
+              type="button"
               onClick={() => setViewMode(m.value)}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 viewMode === m.value
-                  ? "bg-surface text-text-main font-semibold shadow-xs"
+                  ? "bg-white/90 dark:bg-white/15 text-text-main font-semibold shadow-2xs"
                   : "text-text-muted hover:text-text-main"
               }`}
             >
@@ -122,23 +134,23 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
       </div>
 
       {loading ? (
-        <div className="h-56 flex items-center justify-center text-text-muted text-sm">Loading...</div>
+        <Skeleton className="h-60 w-full rounded-2xl" />
       ) : !hasData ? (
-        <div className="h-56 flex items-center justify-center text-text-muted text-sm">No data for this period</div>
+        <div className="h-60 flex items-center justify-center text-text-muted text-sm rounded-2xl glass-subcard">No data for this period</div>
       ) : (
         <ResponsiveContainer width="100%" height={240}>
           <AreaChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="gradTokens" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#6366f1" stopOpacity={0.32} />
+                <stop offset="5%" stopColor="#6366f1" stopOpacity={0.34} />
                 <stop offset="95%" stopColor="#6366f1" stopOpacity={0.02} />
               </linearGradient>
               <linearGradient id="gradRequests" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#14b8a6" stopOpacity={0.32} />
+                <stop offset="5%" stopColor="#14b8a6" stopOpacity={0.34} />
                 <stop offset="95%" stopColor="#14b8a6" stopOpacity={0.02} />
               </linearGradient>
               <linearGradient id="gradCost" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.32} />
+                <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.34} />
                 <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.02} />
               </linearGradient>
             </defs>
@@ -160,11 +172,12 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: "var(--color-surface)",
-                border: "1px solid var(--color-border)",
-                borderRadius: "12px",
+                backgroundColor: "var(--glass-bg-strong)",
+                backdropFilter: "blur(18px)",
+                border: "1px solid var(--glass-hairline)",
+                borderRadius: "14px",
                 fontSize: "12px",
-                boxShadow: "0 8px 24px rgba(0,0,0,0.15)",
+                boxShadow: "0 12px 32px rgba(0,0,0,0.22)",
               }}
               formatter={(value) => [cfg.formatter(value), cfg.label]}
             />

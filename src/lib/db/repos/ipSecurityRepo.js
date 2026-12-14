@@ -153,11 +153,14 @@ export async function insertIpRequestLog({
   model = null,
   userAgent = "",
   countryCode = null,
+  trafficType = "api",
+  authState = "unknown",
+  referer = null,
 }) {
   const db = await getAdapter();
   const now = new Date().toISOString();
   db.run(
-    `INSERT INTO ipRequestLogs(ip, method, path, status, blocked, apiKeyId, apiKeyName, model, userAgent, countryCode, createdAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO ipRequestLogs(ip, method, path, status, blocked, apiKeyId, apiKeyName, model, userAgent, countryCode, trafficType, authState, referer, createdAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       ip,
       method || "GET",
@@ -169,6 +172,9 @@ export async function insertIpRequestLog({
       model || null,
       userAgent ? String(userAgent).slice(0, 512) : "",
       countryCode || null,
+      trafficType === "web" ? "web" : "api",
+      authState ? String(authState).slice(0, 48) : "unknown",
+      referer ? String(referer).slice(0, 512) : null,
       now,
     ]
   );
@@ -261,19 +267,28 @@ export async function upsertIpGeoCache(geo) {
   return getIpGeoCache(geo.ip);
 }
 
-export async function getIpRequestSummary({ limit = 200 } = {}) {
+export async function getIpRequestSummary({ limit = 200, trafficType = null } = {}) {
   const db = await getAdapter();
   const safeLimit = Math.min(500, Math.max(1, Number(limit) || 200));
+  const whereClause =
+    trafficType === "web"
+      ? `WHERE COALESCE(trafficType, 'api') = 'web'`
+      : trafficType === "api"
+      ? `WHERE COALESCE(trafficType, 'api') = 'api'`
+      : "";
+
   const aggRows = db.all(
     `SELECT
        ip,
        COUNT(*) AS totalRequests,
+       COUNT(DISTINCT path) AS uniquePaths,
        SUM(CASE WHEN blocked = 1 THEN 1 ELSE 0 END) AS blockedRequests,
        SUM(CASE WHEN status >= 400 AND blocked = 0 THEN 1 ELSE 0 END) AS errorRequests,
        MIN(createdAt) AS firstSeen,
        MAX(createdAt) AS lastSeen,
        MAX(id) AS lastLogId
      FROM ipRequestLogs
+     ${whereClause}
      GROUP BY ip
      ORDER BY lastSeen DESC
      LIMIT ?`,
@@ -295,6 +310,7 @@ export async function getIpRequestSummary({ limit = 200 } = {}) {
     return {
       ip: r.ip,
       totalRequests: Number(r.totalRequests || 0),
+      uniquePaths: Number(r.uniquePaths || 0),
       blockedRequests: Number(r.blockedRequests || 0),
       errorRequests: Number(r.errorRequests || 0),
       firstSeen: r.firstSeen,
@@ -307,6 +323,9 @@ export async function getIpRequestSummary({ limit = 200 } = {}) {
       lastApiKeyName: last.apiKeyName || null,
       lastModel: last.model || null,
       lastUserAgent: last.userAgent || "",
+      lastAuthState: last.authState || "unknown",
+      lastReferer: last.referer || null,
+      trafficType: last.trafficType || trafficType || "api",
       countryCode: last.countryCode || null,
     };
   });
@@ -319,7 +338,12 @@ export async function getIpSecurityStats() {
     `SELECT
        COUNT(*) AS totalRequests,
        COUNT(DISTINCT ip) AS uniqueIps,
-       SUM(CASE WHEN blocked = 1 THEN 1 ELSE 0 END) AS blockedRequests
+       SUM(CASE WHEN blocked = 1 THEN 1 ELSE 0 END) AS blockedRequests,
+       SUM(CASE WHEN COALESCE(trafficType, 'api') = 'api' THEN 1 ELSE 0 END) AS totalApiRequests,
+       COUNT(DISTINCT CASE WHEN COALESCE(trafficType, 'api') = 'api' THEN ip END) AS uniqueApiIps,
+       SUM(CASE WHEN COALESCE(trafficType, 'api') = 'web' THEN 1 ELSE 0 END) AS totalWebRequests,
+       COUNT(DISTINCT CASE WHEN COALESCE(trafficType, 'api') = 'web' THEN ip END) AS uniqueWebIps,
+       SUM(CASE WHEN COALESCE(trafficType, 'api') = 'web' AND blocked = 1 THEN 1 ELSE 0 END) AS webBlockedRequests
      FROM ipRequestLogs`
   ) || {};
   const blockStats = db.get(
@@ -344,6 +368,11 @@ export async function getIpSecurityStats() {
     uniqueIps: Number(logStats.uniqueIps || 0),
     totalRequests: Number(logStats.totalRequests || 0),
     blockedRequests: Number(logStats.blockedRequests || 0),
+    uniqueApiIps: Number(logStats.uniqueApiIps || 0),
+    totalApiRequests: Number(logStats.totalApiRequests || 0),
+    uniqueWebIps: Number(logStats.uniqueWebIps || 0),
+    totalWebRequests: Number(logStats.totalWebRequests || 0),
+    webBlockedRequests: Number(logStats.webBlockedRequests || 0),
     activeBlockedIps: Number(blockStats.activeBlockedIps || 0),
     totalBlockedHits: Number(blockStats.totalBlockedHits || 0),
     totalLoginAttempts: Number(loginStats.totalLoginAttempts || 0),
@@ -358,6 +387,8 @@ export async function getIpDetailLogs(ip, { limit = 100 } = {}) {
   const stats = db.get(
     `SELECT
        COUNT(*) AS totalRequests,
+       SUM(CASE WHEN COALESCE(trafficType, 'api') = 'api' THEN 1 ELSE 0 END) AS apiRequests,
+       SUM(CASE WHEN COALESCE(trafficType, 'api') = 'web' THEN 1 ELSE 0 END) AS webRequests,
        SUM(CASE WHEN blocked = 1 THEN 1 ELSE 0 END) AS blockedRequests,
        SUM(CASE WHEN status >= 400 AND blocked = 0 THEN 1 ELSE 0 END) AS errorRequests,
        MIN(createdAt) AS firstSeen,
@@ -368,12 +399,12 @@ export async function getIpDetailLogs(ip, { limit = 100 } = {}) {
   ) || {};
 
   const endpoints = db.all(
-    `SELECT path, COUNT(*) AS count
+    `SELECT path, COALESCE(trafficType, 'api') AS trafficType, COUNT(*) AS count
      FROM ipRequestLogs
      WHERE ip = ? AND path IS NOT NULL AND path != ''
-     GROUP BY path
+     GROUP BY path, COALESCE(trafficType, 'api')
      ORDER BY count DESC
-     LIMIT 10`,
+     LIMIT 15`,
     [ip]
   );
 
@@ -398,7 +429,7 @@ export async function getIpDetailLogs(ip, { limit = 100 } = {}) {
   );
 
   const logs = db.all(
-    `SELECT id, ip, method, path, status, blocked, apiKeyId, apiKeyName, model, userAgent, countryCode, createdAt
+    `SELECT id, ip, method, path, status, blocked, apiKeyId, apiKeyName, model, userAgent, countryCode, COALESCE(trafficType, 'api') AS trafficType, authState, referer, createdAt
      FROM ipRequestLogs
      WHERE ip = ?
      ORDER BY id DESC
@@ -408,30 +439,41 @@ export async function getIpDetailLogs(ip, { limit = 100 } = {}) {
     ...r,
     blocked: r.blocked === 1 || r.blocked === true,
     status: Number(r.status || 200),
+    trafficType: r.trafficType || "api",
+    authState: r.authState || "unknown",
   }));
 
   return {
     stats: {
       totalRequests: Number(stats.totalRequests || 0),
+      apiRequests: Number(stats.apiRequests || 0),
+      webRequests: Number(stats.webRequests || 0),
       blockedRequests: Number(stats.blockedRequests || 0),
       errorRequests: Number(stats.errorRequests || 0),
       firstSeen: stats.firstSeen || null,
       lastSeen: stats.lastSeen || null,
     },
-    endpoints: endpoints.map((e) => ({ path: e.path, count: Number(e.count || 0) })),
+    endpoints: endpoints.map((e) => ({ path: e.path, trafficType: e.trafficType || "api", count: Number(e.count || 0) })),
     apiKeys: apiKeys.map((k) => ({ id: k.apiKeyId, name: k.apiKeyName, count: Number(k.count || 0) })),
     models: models.map((m) => ({ model: m.model, count: Number(m.count || 0) })),
     logs,
   };
 }
 
-export async function clearIpRequestLogs(ip = null) {
+export async function clearIpRequestLogs(ip = null, trafficType = null) {
   const db = await getAdapter();
+  const clauses = [];
+  const params = [];
   if (ip) {
-    const res = db.run(`DELETE FROM ipRequestLogs WHERE ip = ?`, [ip]);
-    return res?.changes ?? 0;
+    clauses.push(`ip = ?`);
+    params.push(ip);
   }
-  const res = db.run(`DELETE FROM ipRequestLogs`);
+  if (trafficType === "web" || trafficType === "api") {
+    clauses.push(`COALESCE(trafficType, 'api') = ?`);
+    params.push(trafficType);
+  }
+  const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
+  const res = db.run(`DELETE FROM ipRequestLogs${where}`, params);
   return res?.changes ?? 0;
 }
 

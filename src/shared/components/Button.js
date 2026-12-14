@@ -3,19 +3,19 @@
 import { cn } from "@/shared/utils/cn";
 
 const variants = {
-  primary: "bg-brand-500 hover:bg-brand-600 text-white shadow-sm disabled:bg-surface-3 disabled:text-text-muted",
-  secondary: "bg-surface-2 hover:bg-surface-3 text-text-main border border-border disabled:opacity-50",
-  outline: "border border-border text-text-main hover:bg-surface-2 hover:border-brand-500/40",
-  ghost: "text-text-muted hover:bg-surface-2 hover:text-text-main",
-  danger: "bg-red-500 hover:bg-red-600 text-white shadow-sm disabled:bg-surface-3 disabled:text-text-muted",
-  success: "bg-green-600 hover:bg-green-700 text-white shadow-sm disabled:bg-surface-3 disabled:text-text-muted",
+  primary: "bg-gradient-to-b from-brand-400 to-brand-600 hover:from-brand-500 hover:to-brand-700 text-white shadow-[0_4px_14px_-4px_rgba(229,106,74,0.55)] ring-1 ring-white/20 inset-ring disabled:from-surface-3 disabled:to-surface-3 disabled:text-text-muted disabled:shadow-none",
+  secondary: "glass-pill hover:bg-white/80 dark:hover:bg-white/10 text-text-main disabled:opacity-50",
+  outline: "border border-border bg-transparent text-text-main hover:bg-white/50 dark:hover:bg-white/[0.06] hover:border-brand-500/40",
+  ghost: "text-text-muted hover:bg-black/[0.045] dark:hover:bg-white/[0.07] hover:text-text-main",
+  danger: "bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-600 hover:to-rose-700 text-white shadow-[0_4px_14px_-4px_rgba(244,63,94,0.5)] ring-1 ring-white/20 disabled:from-surface-3 disabled:to-surface-3 disabled:text-text-muted",
+  success: "bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white shadow-[0_4px_14px_-4px_rgba(16,185,129,0.5)] ring-1 ring-white/20 disabled:from-surface-3 disabled:to-surface-3 disabled:text-text-muted",
 };
 
 const sizes = {
-  xs: "h-6 px-2.5 text-[11px] rounded-[6px] gap-1.5",
-  sm: "h-7 px-3 text-xs rounded-[8px]",
-  md: "h-9 px-4 text-sm rounded-[10px]",
-  lg: "h-11 px-6 text-sm rounded-[10px]",
+  xs: "h-7 px-2.5 text-[11px] rounded-lg gap-1",
+  sm: "h-8 px-3 text-xs rounded-xl gap-1.5",
+  md: "h-9 px-4 text-sm rounded-xl gap-2",
+  lg: "h-11 px-6 text-sm rounded-2xl gap-2",
 };
 
 export default function Button({
@@ -33,7 +33,7 @@ export default function Button({
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 ease-out cursor-pointer",
+        "inline-flex items-center justify-center font-medium transition-all duration-150 ease-out cursor-pointer",
         "active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100",
         variants[variant],
         sizes[size],
@@ -44,13 +44,13 @@ export default function Button({
       {...props}
     >
       {loading ? (
-        <span className={cn("material-symbols-outlined animate-spin", size === "xs" ? "text-[14px]" : "text-[18px]")}>progress_activity</span>
+        <span className={cn("material-symbols-outlined animate-spin", size === "xs" ? "text-[14px]" : "text-[17px]")}>progress_activity</span>
       ) : icon ? (
-        <span className={cn("material-symbols-outlined", size === "xs" ? "text-[14px]" : "text-[18px]")}>{icon}</span>
+        <span className={cn("material-symbols-outlined", size === "xs" ? "text-[14px]" : "text-[17px]")}>{icon}</span>
       ) : null}
       {children}
       {iconRight && !loading && (
-        <span className={cn("material-symbols-outlined", size === "xs" ? "text-[14px]" : "text-[18px]")}>{iconRight}</span>
+        <span className={cn("material-symbols-outlined", size === "xs" ? "text-[14px]" : "text-[17px]")}>{iconRight}</span>
       )}
     </button>
   );

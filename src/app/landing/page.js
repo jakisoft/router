@@ -12,19 +12,15 @@ export default function LandingPage() {
   const router = useRouter();
   return (
     <div className="relative text-white font-sans overflow-x-hidden antialiased selection:bg-[#f97815] selection:text-white">
-      <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none bg-[#181411]">
-        <div className="absolute inset-0 opacity-[0.06]" style={{
-          backgroundImage: `linear-gradient(to right, #f97815 1px, transparent 1px), linear-gradient(to bottom, #f97815 1px, transparent 1px)`,
-          backgroundSize: '50px 50px'
+      <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none bg-[#0c0d10]">
+        <div className="absolute inset-0 opacity-[0.045]" style={{
+          backgroundImage: `linear-gradient(to right, #E56A4A 1px, transparent 1px), linear-gradient(to bottom, #E56A4A 1px, transparent 1px)`,
+          backgroundSize: '48px 48px'
         }}></div>
         
-        <div className="absolute top-0 left-1/4 w-[700px] h-[700px] bg-[#f97815]/12 rounded-full blur-[130px] animate-blob"></div>
-        <div className="absolute top-1/3 right-1/4 w-[600px] h-[600px] bg-purple-500/10 rounded-full blur-[130px] animate-blob" style={{ animationDelay: '2s', animationDuration: '22s' }}></div>
-        <div className="absolute bottom-0 left-1/2 w-[650px] h-[650px] bg-blue-500/8 rounded-full blur-[130px] animate-blob" style={{ animationDelay: '4s', animationDuration: '25s' }}></div>
-        
-        <div className="absolute inset-0" style={{
-          background: 'radial-gradient(circle at center, transparent 0%, rgba(24, 20, 17, 0.4) 100%)'
-        }}></div>
+        <div className="absolute top-0 left-1/4 w-[680px] h-[680px] bg-[#E56A4A]/14 rounded-full blur-[130px] animate-blob"></div>
+        <div className="absolute top-1/3 right-1/4 w-[580px] h-[580px] bg-sky-500/10 rounded-full blur-[130px] animate-blob" style={{ animationDelay: '2s', animationDuration: '22s' }}></div>
+        <div className="absolute bottom-0 left-1/2 w-[620px] h-[620px] bg-violet-500/9 rounded-full blur-[130px] animate-blob" style={{ animationDelay: '4s', animationDuration: '25s' }}></div>
       </div>
 
       <div className="relative z-10">

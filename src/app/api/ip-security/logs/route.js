@@ -16,6 +16,10 @@ export async function DELETE(request) {
       deleted = await clearLoginAttempts(ip);
     } else if (type === "threats") {
       deleted = await clearSecurityThreats(ip);
+    } else if (type === "web") {
+      deleted = await clearIpRequestLogs(ip, "web");
+    } else if (type === "api") {
+      deleted = await clearIpRequestLogs(ip, "api");
     } else if (type === "all") {
       const [a, b, c] = await Promise.all([
         clearIpRequestLogs(ip),
@@ -24,7 +28,7 @@ export async function DELETE(request) {
       ]);
       deleted = a + b + c;
     } else {
-      deleted = await clearIpRequestLogs(ip);
+      deleted = await clearIpRequestLogs(ip, "api");
     }
     return NextResponse.json({ success: true, deleted });
   } catch (error) {

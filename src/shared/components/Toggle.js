@@ -9,10 +9,11 @@ export default function Toggle({
   description,
   disabled = false,
   size = "md",
+  title,
   className,
 }) {
   const sizes = {
-    sm: { track: "w-8 h-4", thumb: "size-3", translate: "translate-x-4" },
+    sm: { track: "w-9 h-5", thumb: "size-4", translate: "translate-x-4" },
     md: { track: "w-11 h-6", thumb: "size-5", translate: "translate-x-5" },
     lg: { track: "w-14 h-7", thumb: "size-6", translate: "translate-x-7" },
   };
@@ -34,23 +35,25 @@ export default function Toggle({
         role="switch"
         aria-checked={checked}
         disabled={disabled}
+        title={title}
         onClick={handleClick}
         className={cn(
-          "relative inline-flex shrink-0 cursor-pointer rounded-full",
-          "transition-colors duration-200 ease-in-out",
+          "relative inline-flex shrink-0 cursor-pointer rounded-full p-0.5",
+          "transition-all duration-200 ease-out",
           "focus:outline-none focus:ring-2 focus:ring-brand-500/30",
-          checked ? "bg-brand-500" : "bg-surface-3",
+          checked
+            ? "bg-gradient-to-r from-brand-500 to-brand-400 shadow-[inset_0_1px_2px_rgba(0,0,0,0.12),0_2px_8px_-2px_rgba(229,106,74,0.5)]"
+            : "bg-black/12 dark:bg-white/15 shadow-[inset_0_1px_2px_rgba(0,0,0,0.12)]",
           sizes[size].track,
           disabled && "cursor-not-allowed"
         )}
       >
         <span
           className={cn(
-            "pointer-events-none inline-block rounded-full bg-white shadow-sm",
-            "transform transition duration-200 ease-in-out",
-            checked ? sizes[size].translate : "translate-x-0.5",
-            sizes[size].thumb,
-            "mt-0.5"
+            "pointer-events-none inline-block rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.22)]",
+            "transform transition-transform duration-200 ease-out",
+            checked ? sizes[size].translate : "translate-x-0",
+            sizes[size].thumb
           )}
         />
       </button>

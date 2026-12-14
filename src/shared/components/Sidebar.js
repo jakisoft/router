@@ -26,6 +26,7 @@ import {
   Copy,
   PowerOff,
   Radio,
+  MessageSquare,
 } from "lucide-react";
 import { cn } from "@/shared/utils/cn";
 import { APP_CONFIG, UPDATER_CONFIG } from "@/shared/constants/config";
@@ -41,9 +42,10 @@ const COMBINED_WEB_ITEM = { id: "web", label: "Web Fetch & Search", Icon: Globe,
 const navItems = [
   { href: "/dashboard/endpoint", label: "Endpoint & Key", Icon: KeyRound },
   { href: "/dashboard/providers", label: "Providers", Icon: Server },
-  { href: "/dashboard/combos", label: "Combo & Vision Adapter", Icon: Layers },
-  { href: "/dashboard/usage", label: "Usage", Icon: BarChart3 },
+  { href: "/dashboard/combos", label: "Combos & Vision", Icon: Layers },
+  { href: "/dashboard/usage", label: "Usage & Analytics", Icon: BarChart3 },
   { href: "/dashboard/quota", label: "Quota Tracker", Icon: Gauge },
+  { href: "/dashboard/basic-chat", label: "Playground Chat", Icon: MessageSquare },
   { href: "/dashboard/prompt-injection", label: "Prompt Injection", Icon: ShieldAlert },
   { href: "/dashboard/ip-security", label: "IP Security", Icon: ShieldBan },
   { href: "/dashboard/token-saver", label: "Token Saver", Icon: Zap },
@@ -125,36 +127,51 @@ export default function Sidebar({ onClose }) {
     setShutdownCountdown(0);
   };
 
+  const itemClass = (active) =>
+    cn(
+      "flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-all duration-150 group",
+      active
+        ? "bg-primary/14 text-primary font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] ring-1 ring-primary/20"
+        : "text-text-muted hover:bg-black/[0.045] dark:hover:bg-white/[0.06] hover:text-text-main"
+    );
+
   return (
     <>
-      <aside className="flex w-72 flex-col border-r border-border/60 bg-sidebar/95 backdrop-blur-xl transition-colors duration-300 h-full min-h-0 select-none">
-        <div className="flex items-center gap-2 px-6 pt-5 pb-2">
-          <div className="w-2.5 h-2.5 rounded-full bg-[#FF5F56]/90" />
-          <div className="w-2.5 h-2.5 rounded-full bg-[#FFBD2E]/90" />
-          <div className="w-2.5 h-2.5 rounded-full bg-[#27C93F]/90" />
+      <aside className="flex w-[264px] flex-col border-r border-border/70 glass-shell transition-colors duration-300 h-full min-h-0 select-none">
+        <div className="flex items-center justify-between px-5 pt-4 pb-1">
+          <div className="flex items-center gap-1.5">
+            <div className="w-2.5 h-2.5 rounded-full bg-[#FF5F56]/90 shadow-2xs" />
+            <div className="w-2.5 h-2.5 rounded-full bg-[#FFBD2E]/90 shadow-2xs" />
+            <div className="w-2.5 h-2.5 rounded-full bg-[#27C93F]/90 shadow-2xs" />
+          </div>
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/20 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            Gateway Live
+          </span>
         </div>
 
-        <div className="px-6 py-3.5 flex flex-col gap-2">
-          <Link href="/dashboard" className="flex items-center gap-3 group">
-            <div className="flex items-center justify-center size-9 rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 shadow-sm text-white transition-transform group-hover:scale-105">
-              <Radio className="size-5" />
+        <div className="px-4 py-3 flex flex-col gap-2">
+          <Link href="/dashboard" onClick={onClose} className="flex items-center gap-3 p-2 rounded-2xl hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors group">
+            <div className="flex items-center justify-center size-9 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 shadow-[0_6px_18px_-4px_rgba(229,106,74,0.55)] ring-1 ring-white/25 text-white transition-transform group-hover:scale-105 shrink-0">
+              <Radio className="size-4.5" />
             </div>
             <div className="flex flex-col min-w-0">
-              <h1 className="text-base font-semibold tracking-tight text-text-main truncate">
+              <h1 className="text-sm font-semibold tracking-tight text-text-main truncate">
                 {APP_CONFIG.name}
               </h1>
               <span className="text-[11px] text-text-muted font-mono">v{APP_CONFIG.version}</span>
             </div>
           </Link>
+
           {updateInfo && (
-            <div className="flex flex-col gap-1.5 rounded-lg p-2 bg-green-500/10 border border-green-500/20">
-              <span className="text-[11px] font-semibold text-green-600 dark:text-green-400">
+            <div className="flex flex-col gap-1.5 rounded-2xl p-2.5 bg-emerald-500/10 border border-emerald-500/20">
+              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                 Update available: v{updateInfo.latestVersion}
               </span>
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => setShowUpdateModal(true)}
-                  className="px-2 py-0.5 rounded bg-green-600 hover:bg-green-700 text-white text-[10px] font-semibold transition-colors cursor-pointer"
+                  className="px-2.5 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold transition-colors cursor-pointer"
                 >
                   Update
                 </button>
@@ -163,7 +180,7 @@ export default function Sidebar({ onClose }) {
                   title="Copy install command"
                   className="flex-1 text-left hover:opacity-80 transition-opacity cursor-pointer min-w-0"
                 >
-                  <code className="block text-[9px] text-green-700 dark:text-green-300 font-mono truncate">
+                  <code className="block text-[9px] text-emerald-700 dark:text-emerald-300 font-mono truncate">
                     {copied ? "copied!" : INSTALL_CMD}
                   </code>
                 </button>
@@ -172,7 +189,7 @@ export default function Sidebar({ onClose }) {
           )}
         </div>
 
-        <nav className="flex-1 px-3 py-2 space-y-0.5 overflow-y-auto custom-scrollbar min-h-0">
+        <nav className="flex-1 px-3 py-1.5 space-y-0.5 overflow-y-auto custom-scrollbar min-h-0">
           {navItems.map((item) => {
             const ItemIcon = item.Icon;
             const active = isActive(item.href);
@@ -181,12 +198,7 @@ export default function Sidebar({ onClose }) {
                 key={item.href}
                 href={item.href}
                 onClick={onClose}
-                className={cn(
-                  "flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all group",
-                  active
-                    ? "bg-primary/10 text-primary font-semibold shadow-xs"
-                    : "text-text-muted hover:bg-surface-2 hover:text-text-main"
-                )}
+                className={itemClass(active)}
               >
                 <ItemIcon className={cn("size-4 shrink-0 transition-colors", active ? "text-primary" : "group-hover:text-primary")} />
                 <span className="truncate">{item.label}</span>
@@ -194,19 +206,15 @@ export default function Sidebar({ onClose }) {
             );
           })}
 
-          <div className="pt-3 mt-2 space-y-0.5 border-t border-border/40">
-            <p className="px-3 text-[10px] font-bold text-text-muted/60 uppercase tracking-wider mb-1.5">
+          <div className="pt-3 mt-2.5 space-y-0.5 border-t border-border/50">
+            <p className="px-3 text-[10px] font-semibold text-text-muted/65 uppercase tracking-wider mb-1.5">
               System
             </p>
 
             <button
+              type="button"
               onClick={() => setMediaOpen((v) => !v)}
-              className={cn(
-                "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all group",
-                pathname.startsWith("/dashboard/media-providers")
-                  ? "bg-primary/10 text-primary font-semibold shadow-xs"
-                  : "text-text-muted hover:bg-surface-2 hover:text-text-main"
-              )}
+              className={cn("w-full", itemClass(pathname.startsWith("/dashboard/media-providers")))}
             >
               <Film className="size-4 shrink-0" />
               <span className="flex-1 text-left truncate">Media Providers</span>
@@ -215,20 +223,20 @@ export default function Sidebar({ onClose }) {
               />
             </button>
             {mediaOpen && (
-              <div className="pl-4 space-y-0.5">
+              <div className="pl-4 py-0.5 space-y-0.5">
                 {MEDIA_PROVIDER_KINDS.filter((k) => VISIBLE_MEDIA_KINDS.includes(k.id)).map((kind) => (
                   <Link
                     key={kind.id}
                     href={`/dashboard/media-providers/${kind.id}`}
                     onClick={onClose}
                     className={cn(
-                      "flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs transition-all",
+                      "flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs transition-all",
                       pathname.startsWith(`/dashboard/media-providers/${kind.id}`)
-                        ? "bg-primary/10 text-primary font-semibold"
-                        : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                        ? "bg-primary/12 text-primary font-semibold"
+                        : "text-text-muted hover:bg-black/[0.04] dark:hover:bg-white/[0.05] hover:text-text-main"
                     )}
                   >
-                    <span className="size-1.5 rounded-full bg-primary/60" />
+                    <span className="size-1.5 rounded-full bg-primary/65" />
                     <span className="truncate">{kind.label}</span>
                   </Link>
                 ))}
@@ -237,13 +245,13 @@ export default function Sidebar({ onClose }) {
                   href={COMBINED_WEB_ITEM.href}
                   onClick={onClose}
                   className={cn(
-                    "flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs transition-all",
+                    "flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs transition-all",
                     pathname.startsWith(COMBINED_WEB_ITEM.href)
-                      ? "bg-primary/10 text-primary font-semibold"
-                      : "text-text-muted hover:bg-surface-2 hover:text-text-main"
+                      ? "bg-primary/12 text-primary font-semibold"
+                      : "text-text-muted hover:bg-black/[0.04] dark:hover:bg-white/[0.05] hover:text-text-main"
                   )}
                 >
-                  <span className="size-1.5 rounded-full bg-primary/60" />
+                  <span className="size-1.5 rounded-full bg-primary/65" />
                   <span className="truncate">{COMBINED_WEB_ITEM.label}</span>
                 </Link>
               </div>
@@ -257,12 +265,7 @@ export default function Sidebar({ onClose }) {
                   key={item.href}
                   href={item.href}
                   onClick={onClose}
-                  className={cn(
-                    "flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all group",
-                    active
-                      ? "bg-primary/10 text-primary font-semibold shadow-xs"
-                      : "text-text-muted hover:bg-surface-2 hover:text-text-main"
-                  )}
+                  className={itemClass(active)}
                 >
                   <ItemIcon className={cn("size-4 shrink-0 transition-colors", active ? "text-primary" : "group-hover:text-primary")} />
                   <span className="truncate">{item.label}</span>
@@ -280,12 +283,7 @@ export default function Sidebar({ onClose }) {
                   key={item.href}
                   href={item.href}
                   onClick={onClose}
-                  className={cn(
-                    "flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all group",
-                    active
-                      ? "bg-primary/10 text-primary font-semibold shadow-xs"
-                      : "text-text-muted hover:bg-surface-2 hover:text-text-main"
-                  )}
+                  className={itemClass(active)}
                 >
                   <ItemIcon className={cn("size-4 shrink-0 transition-colors", active ? "text-primary" : "group-hover:text-primary")} />
                   <span className="truncate">{item.label}</span>
@@ -298,11 +296,11 @@ export default function Sidebar({ onClose }) {
               target="_blank"
               rel="noreferrer"
               onClick={onClose}
-              className="flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all group w-full text-text-muted hover:bg-surface-2 hover:text-text-main"
+              className="flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-all group w-full text-text-muted hover:bg-black/[0.045] dark:hover:bg-white/[0.06] hover:text-text-main"
             >
               <Laptop className="size-4 shrink-0 group-hover:text-primary transition-colors" />
               <span className="truncate">9Remote</span>
-              <span className="ml-auto text-[9px] font-semibold px-1 py-0.5 rounded bg-orange-500/15 text-orange-400">
+              <span className="ml-auto text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-orange-500/15 text-orange-500 border border-orange-500/20">
                 HOT
               </span>
             </a>
@@ -310,18 +308,18 @@ export default function Sidebar({ onClose }) {
             <Link
               href="/dashboard/profile"
               onClick={onClose}
-              className={cn(
-                "flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all group",
-                isActive("/dashboard/profile")
-                  ? "bg-primary/10 text-primary font-semibold shadow-xs"
-                  : "text-text-muted hover:bg-surface-2 hover:text-text-main"
-              )}
+              className={itemClass(isActive("/dashboard/profile"))}
             >
               <Settings className={cn("size-4 shrink-0 transition-colors", isActive("/dashboard/profile") ? "text-primary" : "group-hover:text-primary")} />
               <span className="truncate">Settings</span>
             </Link>
           </div>
         </nav>
+
+        <div className="px-4 py-3 border-t border-border/50 flex items-center justify-between text-[11px] text-text-muted">
+          <span>Quick Jump</span>
+          <kbd className="px-1.5 py-0.5 rounded-md glass-pill text-[10px] font-mono text-text-main">⌘K</kbd>
+        </div>
       </aside>
 
       <ConfirmModal
@@ -336,7 +334,7 @@ export default function Sidebar({ onClose }) {
       />
 
       {(isDisconnected || isUpdating) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-6">
           {isUpdating ? (
             <ManualUpdatePanel
               latestVersion={updateInfo?.latestVersion}
@@ -348,13 +346,13 @@ export default function Sidebar({ onClose }) {
               isDisconnected={isDisconnected}
             />
           ) : (
-            <div className="text-center p-8">
-              <div className="flex items-center justify-center size-16 rounded-full bg-red-500/20 text-red-500 mx-auto mb-4">
+            <div className="glass-modal rounded-3xl text-center p-8 max-w-sm w-full">
+              <div className="flex items-center justify-center size-16 rounded-2xl bg-rose-500/15 text-rose-500 mx-auto mb-4">
                 <PowerOff className="size-8" />
               </div>
-              <h2 className="text-xl font-semibold text-white mb-2">Server Disconnected</h2>
-              <p className="text-text-muted mb-6">The proxy server has been stopped.</p>
-              <Button variant="secondary" onClick={() => globalThis.location.reload()}>
+              <h2 className="text-xl font-semibold text-text-main mb-2">Server Disconnected</h2>
+              <p className="text-sm text-text-muted mb-6">The proxy server has been stopped.</p>
+              <Button variant="secondary" fullWidth onClick={() => globalThis.location.reload()}>
                 Reload Page
               </Button>
             </div>
@@ -372,14 +370,14 @@ Sidebar.propTypes = {
 function ManualUpdatePanel({ latestVersion, installCmd, copied, onCopyAndShutdown, onCancel, countdown, isDisconnected }) {
   const isCountingDown = countdown > 0;
   return (
-    <div className="w-full max-w-lg rounded-xl bg-neutral-900/95 border border-white/10 p-6 text-white">
+    <div className="w-full max-w-lg rounded-3xl glass-modal p-6">
       <div className="flex items-center gap-3 mb-4 min-w-0">
-        <div className="flex items-center justify-center size-11 shrink-0 rounded-full bg-amber-500/20 text-amber-400">
+        <div className="flex items-center justify-center size-11 shrink-0 rounded-2xl bg-amber-500/15 text-amber-500">
           <Copy className="size-5" />
         </div>
         <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold">Update JakyRouter{latestVersion ? ` to v${latestVersion}` : ""}</h2>
-          <p className="text-xs text-white/60">
+          <h2 className="text-lg font-semibold text-text-main">Update JakyRouter{latestVersion ? ` to v${latestVersion}` : ""}</h2>
+          <p className="text-xs text-text-muted">
             {isDisconnected
               ? "Server stopped. Paste the command into a terminal to install."
               : isCountingDown
@@ -389,15 +387,15 @@ function ManualUpdatePanel({ latestVersion, installCmd, copied, onCopyAndShutdow
         </div>
       </div>
 
-      <p className="text-sm text-white/80 mb-2">Install command:</p>
-      <div className="w-full px-3 py-2 rounded bg-white/5 mb-4">
-        <code className="text-xs font-mono text-amber-400 break-all">{installCmd}</code>
+      <p className="text-xs font-medium text-text-muted mb-2">Install command:</p>
+      <div className="w-full px-3.5 py-2.5 rounded-xl glass-subcard mb-4">
+        <code className="text-xs font-mono text-primary break-all">{installCmd}</code>
       </div>
 
-      <ol className="text-xs text-white/70 space-y-1 list-decimal list-inside mb-4">
-        <li>Click <strong>Copy & Shutdown</strong> below.</li>
+      <ol className="text-xs text-text-muted space-y-1 list-decimal list-inside mb-5">
+        <li>Click <strong className="text-text-main">Copy &amp; Shutdown</strong> below.</li>
         <li>Paste the command into your terminal and press Enter.</li>
-        <li>Run <code className="px-1 rounded bg-white/10 text-green-400">jakyrouter</code> again after install.</li>
+        <li>Run <code className="px-1.5 py-0.5 rounded-md glass-pill text-emerald-500">jakyrouter</code> again after install.</li>
       </ol>
 
       {isDisconnected ? (

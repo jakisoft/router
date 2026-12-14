@@ -10,19 +10,77 @@ import {
   Zap,
   Pencil,
   Trash2,
-  Key,
-  Shield,
+  RefreshCw,
+  Gauge,
+  Activity,
   Clock,
-  AlertTriangle,
 } from "lucide-react";
 import { getStatusVariant as getConnectionStatusVariant } from "@/shared/utils/connectionStatus";
-import { Badge, Toggle, Tooltip } from "@/shared/components";
+import { Badge, Toggle, Tooltip, Skeleton } from "@/shared/components";
+import ProviderIcon from "@/shared/components/ProviderIcon";
 import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
+import { getProviderIconSrc } from "@/shared/utils/providerIcon";
 import { translate, onLocaleChange } from "@/i18n/runtime";
 import CooldownTimer from "./CooldownTimer";
 
+function formatCompact(n) {
+  const v = Number(n || 0);
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+  return String(v);
+}
+
+function formatResetCountdown(iso) {
+  if (!iso) return "";
+  const ms = new Date(iso).getTime() - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return "resetting";
+  const mins = Math.ceil(ms / 60000);
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remMin = mins % 60;
+  if (hrs < 24) return remMin > 0 ? `${hrs}h ${remMin}m` : `${hrs}h`;
+  const days = Math.floor(hrs / 24);
+  const remHr = hrs % 24;
+  return remHr > 0 ? `${days}d ${remHr}h` : `${days}d`;
+}
+
+function resolveQuotaPct(q) {
+  if (!q) return null;
+  if (q.unlimited) return 100;
+  if (typeof q.remainingPercentage === "number" && Number.isFinite(q.remainingPercentage)) {
+    return Math.max(0, Math.min(100, Math.round(q.remainingPercentage)));
+  }
+  if (typeof q.percentage === "number" && Number.isFinite(q.percentage)) {
+    const val = q.percentageIsUsed ? 100 - q.percentage : q.percentage;
+    return Math.max(0, Math.min(100, Math.round(val)));
+  }
+  if (typeof q.total === "number" && q.total > 0) {
+    const rem = typeof q.remaining === "number" ? q.remaining : q.total - (q.used || 0);
+    return Math.max(0, Math.min(100, Math.round((rem / q.total) * 100)));
+  }
+  return null;
+}
+
+function quotaBarColor(pct) {
+  if (pct === null) return "bg-primary";
+  if (pct <= 15) return "bg-rose-500";
+  if (pct <= 40) return "bg-amber-500";
+  return "bg-emerald-500";
+}
+
+function quotaTextColor(pct) {
+  if (pct === null) return "text-text-main";
+  if (pct <= 15) return "text-rose-500";
+  if (pct <= 40) return "text-amber-500";
+  return "text-emerald-600 dark:text-emerald-400";
+}
+
 export default function ConnectionRow({
   connection,
+  providerId,
+  providerInfo,
+  selected = false,
+  onToggleSelect,
   proxyPools,
   isOAuth,
   isFirst,
@@ -35,6 +93,11 @@ export default function ConnectionRow({
   onDelete,
   oneByOneStatus = null,
   autoPing = null,
+  quotaInfo = null,
+  quotaLoading = false,
+  supportsQuota = false,
+  onRefreshQuota = null,
+  localUsage = null,
 }) {
   const [showProxyDropdown, setShowProxyDropdown] = useState(false);
   const [updatingProxy, setUpdatingProxy] = useState(false);
@@ -86,9 +149,6 @@ export default function ConnectionRow({
     }
   }
 
-  const noProxyText =
-    boundProxyPool?.noProxy || connection.providerSpecificData?.connectionNoProxy || "";
-
   let proxyBadgeVariant = "default";
   if (boundProxyPool?.isActive === true) {
     proxyBadgeVariant = "success";
@@ -113,8 +173,8 @@ export default function ConnectionRow({
       position: "fixed",
       right: window.innerWidth - rect.right,
       ...(flipUp
-        ? { bottom: window.innerHeight - rect.top + 4, maxHeight: Math.max(rect.top - 8, 120) }
-        : { top: rect.bottom + 4, maxHeight: Math.max(spaceBelow - 8, 120) }),
+        ? { bottom: window.innerHeight - rect.top + 6, maxHeight: Math.max(rect.top - 8, 120) }
+        : { top: rect.bottom + 6, maxHeight: Math.max(spaceBelow - 8, 120) }),
     });
     setShowProxyDropdown(true);
   };
@@ -159,10 +219,10 @@ export default function ConnectionRow({
     if (connection.name) {
       displayName = connection.name;
       if (connection.apiKey) {
-        secondaryDisplayName = `${connection.apiKey.slice(0, 6)}...${connection.apiKey.slice(-4)}`;
+        secondaryDisplayName = `${connection.apiKey.slice(0, 6)}•••${connection.apiKey.slice(-4)}`;
       }
     } else if (connection.apiKey) {
-      displayName = `${connection.apiKey.slice(0, 6)}...${connection.apiKey.slice(-4)}`;
+      displayName = `${connection.apiKey.slice(0, 6)}•••${connection.apiKey.slice(-4)}`;
     }
   } else if (connection.authType === "cookie") {
     authLabel = "Cookie";
@@ -173,6 +233,8 @@ export default function ConnectionRow({
   } else {
     displayName = connection.displayName || connection.name || connection.email || connection.id;
     if (connection.displayName && connection.email && connection.displayName !== connection.email) {
+      secondaryDisplayName = connection.email;
+    } else if (connection.name && connection.email && connection.name !== connection.email) {
       secondaryDisplayName = connection.email;
     }
   }
@@ -246,196 +308,336 @@ export default function ConnectionRow({
     return null;
   })();
 
+  const resolvedProviderId = providerId || connection.provider;
+  const iconSrc = getProviderIconSrc(resolvedProviderId);
+  const fallbackText = providerInfo?.textIcon || (resolvedProviderId || "PR").slice(0, 2).toUpperCase();
+  const providerColor = providerInfo?.color || "#E56A4A";
+
+  const quotas = Array.isArray(quotaInfo?.quotas) ? quotaInfo.quotas.slice(0, 3) : [];
+  const planName = quotaInfo?.plan || connection.providerSpecificData?.plan || null;
+
   return (
     <div
-      className={`group flex min-w-0 flex-col gap-2 rounded-xl px-3 py-2.5 transition-all ${
-        connection.isActive === false ? "opacity-60" : ""
-      }`}
+      className={`group flex h-full min-w-0 flex-col justify-between gap-3 rounded-2xl glass-subcard p-4 transition-all duration-200 ${
+        selected ? "ring-1 ring-primary/50 border-primary/40 bg-primary/[0.04]" : "hover:border-primary/30"
+      } ${connection.isActive === false ? "opacity-65" : ""}`}
     >
-      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-center md:justify-between">
-      <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
-        <div className="flex shrink-0 flex-col -space-y-1">
-          <button
-            onClick={onMoveUp}
-            disabled={isFirst}
-            className={`p-0.5 rounded transition-colors ${
-              isFirst
-                ? "text-text-muted/30 cursor-not-allowed"
-                : "hover:bg-surface-2 text-text-muted hover:text-primary cursor-pointer"
-            }`}
-            aria-label="Move connection up"
-          >
-            <ChevronUp className="size-3.5" />
-          </button>
-          <button
-            onClick={onMoveDown}
-            disabled={isLast}
-            className={`p-0.5 rounded transition-colors ${
-              isLast
-                ? "text-text-muted/30 cursor-not-allowed"
-                : "hover:bg-surface-2 text-text-muted hover:text-primary cursor-pointer"
-            }`}
-            aria-label="Move connection down"
-          >
-            <ChevronDown className="size-3.5" />
-          </button>
-        </div>
-
-        <div className="size-8 rounded-lg bg-surface-2 flex items-center justify-center shrink-0 border border-border/50 text-text-muted">
-          {authLabel === "API Key" ? <Key className="size-4" /> : <Shield className="size-4" />}
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 min-w-0 flex-wrap">
-            <p className="text-xs sm:text-sm font-semibold truncate max-w-full text-text-main">{displayName}</p>
-            {secondaryDisplayName && (
-              <code className="px-1.5 py-0.5 rounded bg-surface-2 border border-border/40 text-[11px] text-text-muted font-mono truncate max-w-full">
-                {secondaryDisplayName}
-              </code>
+      <div className="flex flex-col gap-3 min-w-0">
+        <div className="flex items-start justify-between gap-2.5 min-w-0">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            {onToggleSelect && (
+              <div className="pt-2 shrink-0">
+                <input
+                  type="checkbox"
+                  checked={selected}
+                  onChange={onToggleSelect}
+                  aria-label={`Select ${displayName}`}
+                  className="ios-checkbox"
+                />
+              </div>
             )}
-          </div>
 
-          <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
-            <Badge variant={getStatusVariant()} size="sm" dot>
-              {connection.isActive === false ? "disabled" : effectiveStatus || "Unknown"}
-            </Badge>
-            <span className="px-1.5 py-0.5 rounded text-[10px] bg-surface-2 text-text-muted font-medium border border-border/60">
-              {authLabel}
-            </span>
-            {hasAnyProxy && (
-              <Badge variant={proxyBadgeVariant} size="sm">
-                Proxy
-              </Badge>
-            )}
-            {isCooldown && connection.isActive !== false && <CooldownTimer until={modelLockUntil} />}
-            <span className="text-[10px] text-text-muted font-mono">#{connection.priority}</span>
-            {connection.globalPriority && (
-              <span className="text-[10px] text-text-muted font-mono">Auto:{connection.globalPriority}</span>
-            )}
-            {getOneByOneLabel() && (
-              <Badge variant={getOneByOneVariant()} size="sm">
-                {getOneByOneLabel()}
-              </Badge>
-            )}
-          </div>
+            <div
+              className="size-10 rounded-xl flex items-center justify-center shrink-0 border border-border/60 overflow-hidden shadow-2xs"
+              style={{ backgroundColor: `${providerColor}18` }}
+            >
+              <ProviderIcon
+                src={iconSrc}
+                alt={providerInfo?.name || resolvedProviderId || "Provider"}
+                size={26}
+                className="object-contain max-w-7 max-h-7 rounded-md"
+                fallbackText={fallbackText}
+                fallbackColor={providerColor}
+              />
+            </div>
 
-          {hasAnyProxy && (
-            <div className="mt-1.5 flex items-center gap-1.5 flex-wrap min-w-0">
-              <span className="max-w-full truncate text-[10px] text-text-muted" title={proxyDisplayText}>
-                {proxyDisplayText}
-              </span>
-              {maskedProxyUrl && (
-                <code className="max-w-full truncate rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9px] text-text-muted border border-border/50">
-                  {maskedProxyUrl}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                <p className="text-sm font-semibold truncate max-w-full text-text-main" title={displayName}>
+                  {displayName}
+                </p>
+                {planName && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-primary/12 text-primary border border-primary/20 text-[10px] font-semibold uppercase tracking-wide shrink-0">
+                    {planName}
+                  </span>
+                )}
+              </div>
+              {secondaryDisplayName && (
+                <code className="inline-block mt-0.5 px-1.5 py-0.5 rounded-md glass-pill text-[10px] text-text-muted font-mono truncate max-w-full">
+                  {secondaryDisplayName}
                 </code>
               )}
             </div>
+          </div>
+
+          <div className="shrink-0 pt-0.5">
+            <Toggle
+              size="sm"
+              checked={connection.isActive ?? true}
+              onChange={onToggleActive}
+              title={connection.isActive ?? true ? translate("Disable connection") : translate("Enable connection")}
+            />
+          </div>
+        </div>
+
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <Badge variant={getStatusVariant()} size="sm" dot>
+            {connection.isActive === false ? "disabled" : effectiveStatus || "Unknown"}
+          </Badge>
+          <span className="px-2 py-0.5 rounded-full text-[10px] glass-pill text-text-muted font-medium">
+            {authLabel}
+          </span>
+          <span className="px-2 py-0.5 rounded-full text-[10px] glass-pill text-text-muted font-mono">
+            #{connection.priority}
+          </span>
+          {connection.globalPriority && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] glass-pill text-text-muted font-mono">
+              Auto:{connection.globalPriority}
+            </span>
           )}
+          {hasAnyProxy && (
+            <Badge variant={proxyBadgeVariant} size="sm">
+              {boundProxyPool?.name || "Proxy"}
+            </Badge>
+          )}
+          {isCooldown && connection.isActive !== false && <CooldownTimer until={modelLockUntil} />}
+          {getOneByOneLabel() && (
+            <Badge variant={getOneByOneVariant()} size="sm">
+              {getOneByOneLabel()}
+            </Badge>
+          )}
+        </div>
+
+        <div className="rounded-xl glass-pill p-2.5 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
+              <Gauge className="size-3 text-primary" />
+              {supportsQuota ? "Provider Quota & Telemetry" : "Connection Telemetry"}
+            </span>
+            {supportsQuota && onRefreshQuota && (
+              <button
+                type="button"
+                onClick={onRefreshQuota}
+                disabled={quotaLoading}
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-text-muted hover:text-primary transition-colors cursor-pointer disabled:opacity-50"
+                title="Refresh provider quota"
+              >
+                <RefreshCw className={`size-3 ${quotaLoading ? "animate-spin text-primary" : ""}`} />
+                <span>Refresh</span>
+              </button>
+            )}
+          </div>
+
+          {supportsQuota && quotaLoading && quotas.length === 0 ? (
+            <div className="space-y-2 py-0.5">
+              <Skeleton className="h-2.5 w-full rounded-full" />
+              <Skeleton className="h-2.5 w-3/4 rounded-full" />
+            </div>
+          ) : quotas.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              {quotas.map((q, idx) => {
+                const pct = resolveQuotaPct(q);
+                const resetTxt = formatResetCountdown(q.resetAt);
+                const valueLabel = q.unlimited
+                  ? "Unlimited"
+                  : q.isCreditBalance
+                  ? `${q.currency || "$"}${Number(q.remaining ?? Math.max(0, (q.total || 0) - (q.used || 0))).toFixed(2)}`
+                  : pct !== null
+                  ? `${pct}% left`
+                  : q.message || "Active";
+                return (
+                  <div key={`${q.name || idx}`} className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-text-muted truncate capitalize" title={q.name}>
+                        {q.name || "Quota"}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0 font-mono">
+                        <span className={`font-semibold ${quotaTextColor(pct)}`}>{valueLabel}</span>
+                        {resetTxt && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] text-text-muted">
+                            <Clock className="size-2.5" />
+                            {resetTxt}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {pct !== null && (
+                      <div className="h-1.5 w-full rounded-full bg-black/8 dark:bg-white/10 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${quotaBarColor(pct)}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : quotaInfo?.error ? (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400 truncate" title={quotaInfo.error}>
+              {quotaInfo.error}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-text-muted pt-0.5 border-t border-border/40">
+            <span className="inline-flex items-center gap-1">
+              <Activity className="size-3 text-primary/80" />
+              <strong className="text-text-main font-mono">{formatCompact(localUsage?.requests || 0)}</strong> req
+              <span className="opacity-45">·</span>
+              <strong className="text-text-main font-mono">{formatCompact(localUsage?.totalTokens || 0)}</strong> tok
+              {localUsage?.cost > 0 && (
+                <>
+                  <span className="opacity-45">·</span>
+                  <strong className="text-amber-500 font-mono">${Number(localUsage.cost).toFixed(2)}</strong>
+                </>
+              )}
+            </span>
+            {maskedProxyUrl ? (
+              <code className="truncate max-w-[170px] font-mono text-[10px] text-text-muted" title={proxyDisplayText}>
+                {maskedProxyUrl}
+              </code>
+            ) : (
+              <span className="text-[10px] font-mono text-text-muted/80">
+                {connection.updatedAt ? new Date(connection.updatedAt).toLocaleDateString() : "Ready"}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
-      <div className="flex items-center justify-between md:justify-end gap-2 shrink-0 pt-2 md:pt-0 border-t border-border/40 md:border-t-0">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {(proxyPools || []).length > 0 && (
-            <div className="relative">
-              <button
-                ref={proxyBtnRef}
-                onClick={toggleProxyDropdown}
-                className={`h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer border ${
-                  hasAnyProxy
-                    ? "border-primary/40 bg-primary/10 text-primary"
-                    : "border-border/60 hover:bg-surface-2 text-text-muted hover:text-text-main"
-                }`}
-                disabled={updatingProxy}
-              >
-                <Network className="size-3.5" />
-                <span>Proxy</span>
-              </button>
-              {showProxyDropdown &&
-                createPortal(
-                  <div
-                    ref={proxyDropdownRef}
-                    style={proxyDropdownStyle}
-                    className="z-50 max-w-[78vw] min-w-[160px] overflow-y-auto rounded-xl border border-border bg-surface p-1 shadow-xl"
-                  >
-                    <button
-                      onClick={() => handleSelectProxy("__none__")}
-                      className={`w-full text-left px-3 py-1.5 text-xs rounded-lg transition-colors ${
-                        !boundProxyPoolId
-                          ? "text-primary font-semibold bg-primary/10"
-                          : "text-text-main hover:bg-surface-2"
-                      }`}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-border/50">
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onMoveUp}
+              disabled={isFirst}
+              className={`size-7 inline-flex items-center justify-center rounded-lg glass-pill transition-colors ${
+                isFirst
+                  ? "opacity-35 cursor-not-allowed"
+                  : "text-text-muted hover:text-primary hover:border-primary/35 cursor-pointer"
+              }`}
+              aria-label="Move connection up"
+              title="Higher priority"
+            >
+              <ChevronUp className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onMoveDown}
+              disabled={isLast}
+              className={`size-7 inline-flex items-center justify-center rounded-lg glass-pill transition-colors ${
+                isLast
+                  ? "opacity-35 cursor-not-allowed"
+                  : "text-text-muted hover:text-primary hover:border-primary/35 cursor-pointer"
+              }`}
+              aria-label="Move connection down"
+              title="Lower priority"
+            >
+              <ChevronDown className="size-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            {(proxyPools || []).length > 0 && (
+              <div className="relative">
+                <button
+                  ref={proxyBtnRef}
+                  type="button"
+                  onClick={toggleProxyDropdown}
+                  className={`h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs font-medium transition-all cursor-pointer border ${
+                    hasAnyProxy
+                      ? "border-primary/35 bg-primary/12 text-primary"
+                      : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"
+                  }`}
+                  disabled={updatingProxy}
+                >
+                  <Network className="size-3.5" />
+                  <span>Proxy</span>
+                </button>
+                {showProxyDropdown &&
+                  createPortal(
+                    <div
+                      ref={proxyDropdownRef}
+                      style={proxyDropdownStyle}
+                      className="z-50 max-w-[78vw] min-w-[170px] overflow-y-auto rounded-2xl glass-popover p-1.5 space-y-0.5"
                     >
-                      None
-                    </button>
-                    {(proxyPools || []).map((pool) => (
                       <button
-                        key={pool.id}
-                        onClick={() => handleSelectProxy(pool.id)}
-                        className={`w-full text-left px-3 py-1.5 text-xs rounded-lg transition-colors ${
-                          boundProxyPoolId === pool.id
-                            ? "text-primary font-semibold bg-primary/10"
-                            : "text-text-main hover:bg-surface-2"
+                        type="button"
+                        onClick={() => handleSelectProxy("__none__")}
+                        className={`w-full text-left px-3 py-1.5 text-xs rounded-xl transition-colors ${
+                          !boundProxyPoolId
+                            ? "text-primary font-semibold bg-primary/12"
+                            : "text-text-main hover:bg-black/5 dark:hover:bg-white/10"
                         }`}
                       >
-                        {pool.name}
+                        None
                       </button>
-                    ))}
-                  </div>,
-                  document.body
-                )}
-            </div>
-          )}
+                      {(proxyPools || []).map((pool) => (
+                        <button
+                          key={pool.id}
+                          type="button"
+                          onClick={() => handleSelectProxy(pool.id)}
+                          className={`w-full text-left px-3 py-1.5 text-xs rounded-xl transition-colors ${
+                            boundProxyPoolId === pool.id
+                              ? "text-primary font-semibold bg-primary/12"
+                              : "text-text-main hover:bg-black/5 dark:hover:bg-white/10"
+                          }`}
+                        >
+                          {pool.name}
+                        </button>
+                      ))}
+                    </div>,
+                    document.body
+                  )}
+              </div>
+            )}
 
-          {autoPing && (
-            <Tooltip text={autoPingTooltip}>
-              <button
-                onClick={autoPing.onConfigure}
-                className={`h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer border ${
-                  autoPing.isActive
-                    ? "border-primary/40 bg-primary/10 text-primary"
-                    : "border-border/60 hover:bg-surface-2 text-text-muted hover:text-text-main"
-                }`}
-              >
-                <Zap className="size-3.5" />
-                <span>Auto-ping</span>
-              </button>
-            </Tooltip>
-          )}
+            {autoPing && (
+              <Tooltip text={autoPingTooltip}>
+                <button
+                  type="button"
+                  onClick={autoPing.onConfigure}
+                  className={`h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs font-medium transition-all cursor-pointer border ${
+                    autoPing.isActive
+                      ? "border-primary/35 bg-primary/12 text-primary"
+                      : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"
+                  }`}
+                >
+                  <Zap className="size-3.5" />
+                  <span>Ping</span>
+                </button>
+              </Tooltip>
+            )}
 
-          <button
-            onClick={onEdit}
-            className="h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs text-text-muted hover:text-text-main hover:bg-surface-2 border border-border/60 transition-colors cursor-pointer"
-          >
-            <Pencil className="size-3.5" />
-            <span>Edit</span>
-          </button>
+            <button
+              type="button"
+              onClick={onEdit}
+              className="h-7 inline-flex items-center gap-1 rounded-lg px-2 text-xs text-text-muted hover:text-text-main glass-pill hover:border-primary/35 transition-all cursor-pointer"
+            >
+              <Pencil className="size-3.5" />
+              <span>Edit</span>
+            </button>
 
-          <button
-            onClick={onDelete}
-            className="h-7 inline-flex items-center justify-center rounded-lg px-2 text-xs text-red-500 hover:bg-red-500/10 border border-red-500/20 transition-colors cursor-pointer"
-            title="Delete connection"
-          >
-            <Trash2 className="size-3.5" />
-          </button>
+            <button
+              type="button"
+              onClick={onDelete}
+              className="h-7 inline-flex items-center justify-center rounded-lg px-2 text-xs text-rose-500 hover:bg-rose-500/15 border border-rose-500/20 bg-rose-500/8 transition-colors cursor-pointer"
+              title="Delete connection"
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          </div>
         </div>
 
-        <Toggle
-          size="sm"
-          checked={connection.isActive ?? true}
-          onChange={onToggleActive}
-          title={connection.isActive ?? true ? translate("Disable connection") : translate("Enable connection")}
-        />
+        {connectionResponseResult && (
+          <ModelTestResponseDropdown
+            result={connectionResponseResult}
+            defaultOpen={connectionResponseResult.defaultOpen}
+            label={connectionResponseResult.label}
+          />
+        )}
       </div>
-      </div>
-
-      {connectionResponseResult && (
-        <ModelTestResponseDropdown
-          result={connectionResponseResult}
-          defaultOpen={connectionResponseResult.defaultOpen}
-          label={connectionResponseResult.label}
-        />
-      )}
     </div>
   );
 }
@@ -443,6 +645,7 @@ export default function ConnectionRow({
 ConnectionRow.propTypes = {
   connection: PropTypes.shape({
     id: PropTypes.string,
+    provider: PropTypes.string,
     name: PropTypes.string,
     email: PropTypes.string,
     displayName: PropTypes.string,
@@ -452,7 +655,12 @@ ConnectionRow.propTypes = {
     lastError: PropTypes.string,
     priority: PropTypes.number,
     globalPriority: PropTypes.number,
+    updatedAt: PropTypes.string,
   }).isRequired,
+  providerId: PropTypes.string,
+  providerInfo: PropTypes.object,
+  selected: PropTypes.bool,
+  onToggleSelect: PropTypes.func,
   proxyPools: PropTypes.arrayOf(
     PropTypes.shape({
       id: PropTypes.string,
@@ -472,4 +680,9 @@ ConnectionRow.propTypes = {
   onDelete: PropTypes.func.isRequired,
   oneByOneStatus: PropTypes.object,
   autoPing: PropTypes.object,
+  quotaInfo: PropTypes.object,
+  quotaLoading: PropTypes.bool,
+  supportsQuota: PropTypes.bool,
+  onRefreshQuota: PropTypes.func,
+  localUsage: PropTypes.object,
 };

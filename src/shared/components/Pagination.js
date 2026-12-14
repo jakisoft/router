@@ -15,6 +15,8 @@ export default function Pagination({
   const startItem = totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0;
   const endItem = Math.min(currentPage * pageSize, totalItems);
 
+  if (totalPages <= 1 && !onPageSizeChange) return null;
+
   const getPageNumbers = () => {
     const pages = [];
     const showMax = 5;
@@ -37,31 +39,26 @@ export default function Pagination({
   return (
     <div
       className={cn(
-        "flex flex-col sm:flex-row items-center justify-between gap-4 py-4 px-2",
+        "flex flex-col sm:flex-row items-center justify-between gap-3 py-3 px-2",
         className
       )}
     >
       {totalItems > 0 && (
-        <div className="text-sm text-text-muted">
-          Showing <span className="font-medium text-text-main">{startItem}</span> to{" "}
-          <span className="font-medium text-text-main">{endItem}</span> of{" "}
-          <span className="font-medium text-text-main">{totalItems}</span> results
+        <div className="text-xs text-text-muted">
+          Showing <span className="font-semibold text-text-main">{startItem}</span> to{" "}
+          <span className="font-semibold text-text-main">{endItem}</span> of{" "}
+          <span className="font-semibold text-text-main">{totalItems}</span> results
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4">
+      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
         {onPageSizeChange && (
           <div className="flex items-center gap-2">
-            <span className="text-sm text-text-muted">Rows:</span>
+            <span className="text-xs text-text-muted">Rows:</span>
             <select
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className={cn(
-                "h-9 rounded-lg border border-black/10 dark:border-white/10 bg-surface",
-                "text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/20",
-                "cursor-pointer"
-              )}
-              style={{ colorScheme: 'auto' }}
+              className="h-8 rounded-xl px-2.5 glass-input text-xs text-text-main focus:outline-none cursor-pointer"
             >
               {[10, 20, 50].map((size) => (
                 <option key={size} value={size}>
@@ -73,29 +70,29 @@ export default function Pagination({
         )}
 
         {totalPages > 1 && (
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 p-1 rounded-2xl glass-pill">
             <Button
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="xs"
               onClick={() => onPageChange(currentPage - 1)}
               disabled={currentPage === 1}
-              className="w-9 px-0"
+              className="w-7 px-0"
             >
-              <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+              <span className="material-symbols-outlined text-[16px]">chevron_left</span>
             </Button>
 
             {pageNumbers[0] > 1 && (
               <>
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="xs"
                   onClick={() => onPageChange(1)}
-                  className="w-9 px-0 hidden sm:inline-flex"
+                  className="w-7 px-0 hidden sm:inline-flex"
                 >
                   1
                 </Button>
                 {pageNumbers[0] > 2 && (
-                  <span className="text-text-muted px-1 hidden sm:inline">...</span>
+                  <span className="text-text-muted px-1 text-xs hidden sm:inline">…</span>
                 )}
               </>
             )}
@@ -104,10 +101,10 @@ export default function Pagination({
               <Button
                 key={page}
                 variant={currentPage === page ? "primary" : "ghost"}
-                size="sm"
+                size="xs"
                 onClick={() => onPageChange(page)}
                 className={cn(
-                  "w-9 px-0",
+                  "w-7 px-0",
                   currentPage === page ? "inline-flex" : "hidden sm:inline-flex"
                 )}
               >
@@ -118,13 +115,13 @@ export default function Pagination({
             {pageNumbers[pageNumbers.length - 1] < totalPages && (
               <>
                 {pageNumbers[pageNumbers.length - 1] < totalPages - 1 && (
-                  <span className="text-text-muted px-1 hidden sm:inline">...</span>
+                  <span className="text-text-muted px-1 text-xs hidden sm:inline">…</span>
                 )}
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="xs"
                   onClick={() => onPageChange(totalPages)}
-                  className="w-9 px-0 hidden sm:inline-flex"
+                  className="w-7 px-0 hidden sm:inline-flex"
                 >
                   {totalPages}
                 </Button>
@@ -132,13 +129,13 @@ export default function Pagination({
             )}
 
             <Button
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="xs"
               onClick={() => onPageChange(currentPage + 1)}
               disabled={currentPage === totalPages}
-              className="w-9 px-0"
+              className="w-7 px-0"
             >
-              <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+              <span className="material-symbols-outlined text-[16px]">chevron_right</span>
             </Button>
           </div>
         )}

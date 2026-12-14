@@ -31,7 +31,7 @@ export async function PUT(request, { params }) {
   try {
     const { id } = await params;
     const body = await request.json();
-    const { isActive, access, limits, name } = body;
+    const { isActive, access, limits, name, note } = body;
 
     const existing = await getApiKeyById(id);
     if (!existing) {
@@ -46,8 +46,10 @@ export async function PUT(request, { params }) {
       if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
       updateData.access = checked.value;
     }
-    if (limits !== undefined) {
-      const checkedLimits = validateKeyLimitsInput(limits);
+    if (limits !== undefined || typeof note === "string") {
+      const baseLimits = limits !== undefined ? limits : (existing.limits || {});
+      const mergedInput = typeof note === "string" ? { ...baseLimits, note } : { note: existing.limits?.note || "", ...baseLimits };
+      const checkedLimits = validateKeyLimitsInput(mergedInput);
       if (!checkedLimits.ok) return NextResponse.json({ error: checkedLimits.error }, { status: 400 });
       updateData.limits = checkedLimits.value;
     }
