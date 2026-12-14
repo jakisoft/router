@@ -767,6 +767,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           artifacts: snap.artifacts || [],
           sources: snap.sources || [],
           modeSwitchSuggestion: snap.modeSwitchSuggestion || null,
+          selfImprovement: snap.selfImprovement || null,
           usage: snap.usage || null,
           status: snap.status === "running" ? "streaming" : snap.status,
         };
@@ -2755,6 +2756,57 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                         })()}
 
                         {!isStreaming && sources.length > 0 && <CitationsCluster sources={sources} />}
+
+                        {!isStreaming && message.selfImprovement && (
+                          <div className="mt-2.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const si = message.selfImprovement;
+                                if (si.action === "save_memory") {
+                                  refreshMemories();
+                                  setWorkspaceTab("memory");
+                                  setWorkspaceOpen(true);
+                                  return;
+                                }
+                                if (si.slug) {
+                                  refreshSkills();
+                                  try {
+                                    const res = await fetch(`/api/dashboard/chat/skills?slug=${encodeURIComponent(si.slug)}`, { cache: "no-store" });
+                                    const data = await res.json().catch(() => ({}));
+                                    if (data?.skill) {
+                                      openInWorkspaceArtifact({
+                                        id: `skill_${data.skill.slug}`,
+                                        name: `${data.skill.slug}.md`,
+                                        title: `${data.skill.slug}/SKILL.md`,
+                                        ext: "md",
+                                        kind: "document",
+                                        previewText: data.skill.content || "",
+                                      });
+                                      return;
+                                    }
+                                  } catch {}
+                                  setWorkspaceTab("skills");
+                                  setWorkspaceOpen(true);
+                                }
+                              }}
+                              className="group inline-flex items-center gap-2 max-w-full rounded-xl glass-pill hover:border-primary/40 px-3 py-1.5 text-left transition-all cursor-pointer"
+                              title={message.selfImprovement.detail || "Inspect learned skill or memory"}
+                            >
+                              {message.selfImprovement.action === "save_memory" ? (
+                                <Brain className="size-3.5 text-primary shrink-0" />
+                              ) : (
+                                <Sparkles className="size-3.5 text-primary shrink-0" />
+                              )}
+                              <span className="text-[11.5px] font-medium text-text-main group-hover:text-primary transition-colors truncate">
+                                {message.selfImprovement.label}
+                              </span>
+                              {message.selfImprovement.version > 1 && (
+                                <span className="text-[10px] font-mono text-text-muted shrink-0">v{message.selfImprovement.version}</span>
+                              )}
+                            </button>
+                          </div>
+                        )}
 
                         {!isStreaming && mode === "chat" && message.modeSwitchSuggestion && !dismissedModeHints[message.id] && (
                           <div className="mt-3.5 rounded-2xl glass-menu border border-primary/35 p-4 space-y-3 max-w-xl scale-in">

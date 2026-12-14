@@ -5,8 +5,8 @@ import { initTranslators } from "open-sse/translator/index.js";
 import { executeAgentTool } from "@/lib/agentToolExecutor";
 import { getSessionDir, listWorkspaceFiles, readWorkspaceFile } from "@/lib/agentWorkspace";
 import { getChatSession, saveChatSession, createUuidV4, isValidUuidV4 } from "@/lib/chatSessionsStore";
-import { listAgentSkills, getAgentSkill } from "@/lib/agentSkills";
-import { listMemories } from "@/lib/agentMemory";
+import { listAgentSkills, getAgentSkill, patchAgentSkill, findRelevantLearnedSkills } from "@/lib/agentSkills";
+import { listMemories, saveMemory } from "@/lib/agentMemory";
 
 const RUNS_MAP = globalThis.__jaky_chat_runs || (globalThis.__jaky_chat_runs = new Map());
 const SESSION_ACTIVE_RUN = globalThis.__jaky_session_active_run || (globalThis.__jaky_session_active_run = new Map());
@@ -173,31 +173,43 @@ function buildUserContent(message, sessionId) {
   return content;
 }
 
+function stripInternalContextTags(text = "") {
+  return String(text || "")
+    .replace(/<previous_turn_context>[\s\S]*?<\/previous_turn_context>/gi, "")
+    .replace(/<previous_turn_context>[\s\S]*$/gi, "")
+    .trim();
+}
+
 function buildPreviousAssistantContent(message) {
-  const baseText = textValue(message?.content).trim();
-  const steps = Array.isArray(message?.steps) ? message.steps : [];
-  const artifacts = Array.isArray(message?.artifacts) ? message.artifacts : [];
-  const plan = Array.isArray(message?.plan) ? message.plan : [];
-  if (steps.length === 0 && artifacts.length === 0 && plan.length === 0) {
-    return baseText;
+  return stripInternalContextTags(textValue(message?.content));
+}
+
+function buildRecentToolHistorySummary(baseMessages = []) {
+  const lines = [];
+  for (const m of baseMessages.slice(-6)) {
+    if (m.role !== "assistant") continue;
+    const steps = Array.isArray(m.steps) ? m.steps : [];
+    const artifacts = Array.isArray(m.artifacts) ? m.artifacts : [];
+    if (steps.length === 0 && artifacts.length === 0) continue;
+    const parts = [];
+    if (steps.length > 0) {
+      parts.push(
+        steps.slice(-8).map((s) => {
+          const arg = s.name === "run_terminal"
+            ? String(s.arguments?.command || "").slice(0, 60)
+            : s.arguments?.path || s.arguments?.slug || s.arguments?.query || "";
+          return `${s.name}(${arg})=${s.status}`;
+        }).join(", ")
+      );
+    }
+    if (artifacts.length > 0) {
+      parts.push(`delivered: ${artifacts.map((a) => a.path || a.name).join(", ")}`);
+    }
+    lines.push(`- ${parts.join(" | ")}`);
   }
-  const summaryParts = [];
-  if (steps.length > 0) {
-    const briefSteps = steps.slice(-16).map((s) => {
-      const argHint = s.name === "run_terminal"
-        ? String(s.arguments?.command || "").slice(0, 80)
-        : s.arguments?.path || s.arguments?.slug || s.arguments?.query || s.arguments?.processId || "";
-      return `${s.name}(${argHint})->${s.status}`;
-    });
-    summaryParts.push(`Tools executed (${steps.length} total): ${briefSteps.join("; ")}`);
-  }
-  if (artifacts.length > 0) {
-    summaryParts.push(`Delivered files: ${artifacts.map((a) => a.path || a.name).join(", ")}`);
-  }
-  if (plan.length > 0) {
-    summaryParts.push(`Plan state: ${plan.map((p) => `[${p.status}] ${p.title}`).join(" | ")}`);
-  }
-  return `${baseText}\n\n<previous_turn_context>\n${summaryParts.join("\n")}\n</previous_turn_context>`.trim();
+  return lines.length > 0
+    ? `\n\n<recent_tool_history>\n(Internal context only — never repeat or echo these tags in replies)\n${lines.join("\n")}\n</recent_tool_history>`
+    : "";
 }
 
 function readAssistantText(chunk) {
@@ -536,6 +548,110 @@ export function getActiveRunForSession(sessionId) {
   return run;
 }
 
+async function runSelfImprovementReview({ requestModel, lastUserText, runContent, steps = [], existingCustomSkills = [], existingMemories = [] }) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 14000);
+    const stepDigest = steps.slice(-14).map((s) => {
+      const arg = s.name === "run_terminal"
+        ? String(s.arguments?.command || "").slice(0, 80)
+        : s.arguments?.path || s.arguments?.slug || s.arguments?.query || "";
+      const errNote = s.status === "error" ? ` ERR:${JSON.stringify(s.output || "").slice(0, 120)}` : "";
+      return `- ${s.name}(${arg}) -> ${s.status}${errNote}`;
+    }).join("\n");
+    const customSkillsList = existingCustomSkills.length > 0
+      ? existingCustomSkills.map((s) => `- ${s.slug}: ${s.description}`).join("\n")
+      : "(none yet)";
+    const memKeys = existingMemories.slice(0, 20).map((m) => `- ${m.key}: ${String(m.content || "").slice(0, 80)}`).join("\n") || "(none)";
+
+    const reviewPrompt = [
+      "You are the Hermes Self-Improvement Reviewer. Decide if this completed run uncovered a GENUINELY REUSABLE engineering lesson, project convention, error fix, workflow, or persistent user preference worth saving for future chats.",
+      "Rules:",
+      "- If this was trivial Q&A or nothing reusable was learned, return {\"shouldLearn\":false}.",
+      "- Prefer patching an existing custom skill if one matches the topic; otherwise create a concise reusable skill (kebab-case slug) or save a short memory for personal preferences/rules.",
+      "- Keep skill bullets ultra-concrete (exact paths, commands, pitfalls, fixes).",
+      "- Return STRICT JSON ONLY, no markdown fences, matching:",
+      "{\"shouldLearn\":boolean,\"action\":\"none\"|\"patch_skill\"|\"create_skill\"|\"save_memory\",\"slug\":\"kebab-case\",\"name\":\"Title\",\"description\":\"One sentence\",\"append\":\"### Learned\\n- ...\",\"content\":\"# Title\\n...\",\"memoryKey\":\"key\",\"memoryContent\":\"fact\",\"note\":\"short 1-line summary\"}",
+      `\nExisting custom skills:\n${customSkillsList}`,
+      `\nExisting memories:\n${memKeys}`,
+      `\nUser request:\n${String(lastUserText || "").slice(0, 600)}`,
+      `\nExecuted steps:\n${stepDigest || "(none)"}`,
+      `\nAssistant outcome:\n${String(runContent || "").slice(0, 900)}`,
+    ].join("\n");
+
+    const fakeReq = new Request("http://127.0.0.1/api/dashboard/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: requestModel,
+        stream: false,
+        temperature: 0.2,
+        max_tokens: 500,
+        messages: [
+          { role: "system", content: "Return strictly valid compact JSON only." },
+          { role: "user", content: reviewPrompt },
+        ],
+      }),
+      signal: controller.signal,
+    });
+
+    const response = await handleChat(fakeReq, null, { skipApiKeyCheck: true }).finally(() => clearTimeout(timer));
+    if (!response.ok) return null;
+    const rawText = await response.text();
+    const outer = safeParse(rawText, null);
+    const contentText = outer?.choices?.[0]?.message?.content || outer?.content?.[0]?.text || rawText;
+    const jsonMatch = /\{[\s\S]*\}/.exec(String(contentText || ""));
+    if (!jsonMatch) return null;
+    const decision = safeParse(jsonMatch[0], null);
+    if (!decision || !decision.shouldLearn || decision.action === "none") return null;
+
+    if (decision.action === "patch_skill" || decision.action === "create_skill") {
+      if (!decision.slug && !decision.name) return null;
+      const saved = patchAgentSkill({
+        slug: decision.slug || decision.name,
+        name: decision.name,
+        description: decision.description,
+        append: decision.action === "patch_skill" ? (decision.append || decision.content) : undefined,
+        content: decision.action === "create_skill" ? (decision.content || decision.append) : undefined,
+        source: "self-learned",
+      });
+      return {
+        skillsDirty: true,
+        memoryDirty: false,
+        selfImprovement: {
+          action: saved.action === "patched" ? "patch_skill" : "create_skill",
+          slug: saved.slug,
+          name: saved.name,
+          version: saved.version,
+          label: `Self-improvement review: Skill '${saved.slug}' ${saved.action}`,
+          detail: decision.note || saved.description,
+        },
+      };
+    }
+
+    if (decision.action === "save_memory" && decision.memoryContent) {
+      const mem = saveMemory({
+        key: decision.memoryKey || `learned_${Date.now()}`,
+        content: decision.memoryContent,
+        tags: ["self-learned"],
+      });
+      return {
+        skillsDirty: false,
+        memoryDirty: true,
+        selfImprovement: {
+          action: "save_memory",
+          key: mem.key,
+          label: `Self-improvement review: Memory '${mem.key}' saved`,
+          detail: decision.note || mem.content,
+        },
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function serializeRunSnapshot(run) {
   if (!run) return null;
   return {
@@ -555,6 +671,7 @@ export function serializeRunSnapshot(run) {
     artifacts: run.artifacts,
     sources: run.sources,
     modeSwitchSuggestion: run.modeSwitchSuggestion || null,
+    selfImprovement: run.selfImprovement || null,
     usage: run.usage,
     pendingApproval: run.pendingApproval,
     pendingQuestion: run.pendingQuestion,
@@ -686,6 +803,7 @@ export function startChatRun({
     artifacts: [],
     sources: [],
     modeSwitchSuggestion: null,
+    selfImprovement: null,
     usage: null,
     createdAt: new Date().toISOString(),
     status: "streaming",
@@ -725,6 +843,7 @@ export function startChatRun({
     artifacts: [],
     sources: [],
     modeSwitchSuggestion: null,
+    selfImprovement: null,
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
     pendingApproval: null,
     approvalResolver: null,
@@ -764,6 +883,7 @@ export function startChatRun({
               artifacts: run.artifacts,
               sources: run.sources,
               modeSwitchSuggestion: run.modeSwitchSuggestion || null,
+              selfImprovement: run.selfImprovement || null,
               usage: run.usage,
               status: run.status === "running" ? "streaming" : run.status,
             }
@@ -917,6 +1037,11 @@ export function startChatRun({
         ? allSkills
         : allSkills.filter((s) => !Array.isArray(s.modes) || s.modes.includes("chat"));
       const memList = hasTools ? listMemories() : [];
+      const learnedSkills = hasTools ? findRelevantLearnedSkills(lastUserText, 3) : [];
+      const learnedSkillsBlock = learnedSkills.length > 0
+        ? `\n\n<learned_skills>\nRelevant skills learned from past sessions (apply automatically when helpful):\n${learnedSkills.map((sk) => `### ${sk.slug} (${sk.name})\n${String(sk.content || "").slice(0, 900)}`).join("\n\n")}\n</learned_skills>`
+        : "";
+      const recentToolHistory = hasTools ? buildRecentToolHistorySummary(baseMessages) : "";
       const skillsCatalog = skillsList.length > 0
         ? `\n\n<available_skills>\nProgressive Disclosure: Scan this catalog before starting a task. Whenever the user's request matches a skill's description, AUTOMATICALLY call read_skill(slug) first to load its full instructions on-demand and follow them.\n${skillsList.map((s) => `- ${s.slug} (${s.name}): ${s.description || "Custom skill"}`).join("\n")}\n</available_skills>`
         : "";
@@ -947,7 +1072,7 @@ export function startChatRun({
         ? [
             {
               role: "system",
-              content: `You are a Hermes/Claude-class autonomous AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd and background=true for >60s jobs), inline code execution (run_code), background job monitoring (process_status, stop_process), git inspection (git_tool), VPS services & health (check_services, vps_info), interactive clarifying questions (ask_user), plan proposals (propose_plan), live task checklist (update_plan), persistent memory (save_memory, search_memory), workspace file tools (list_files, grep_search, read_file, write_file, create_folder, patch_file, move_file, archive_files, unarchive_file, delete_file, send_file), live web preview (preview_web with either static HTML path OR live running localhost port), visual tools (generate_svg, generate_image), HTTP REST client (http_request), live web_search & web_fetch, skills manager (list_skills, read_skill, install_skill), router_status, calculator, and clock.${workspaceContext}${skillsCatalog}${memSummary}${activePlanSummary}${planModePrompt}${explicitSkillContext}${thinkingHint}${customSys}\n\nOperating rules:\n1. Never stop mid-task: work autonomously end-to-end across as many tool steps as needed until the task is genuinely complete.\n2. Whenever you need clarification, preferences, or a choice from the user (instead of writing plain A/B text options), call ask_user with clear structured options.\n3. For multi-step projects, publish and keep update_plan updated as steps move from pending -> in_progress -> done.\n4. For long-running commands (>60s like builds, installs, or dev servers), set background=true on run_terminal and monitor via process_status instead of blocking.\n5. When running a live frontend/backend web app (Next.js, Vite, Express, FastAPI, Python http.server), pick a free port (avoid 20127/20128), launch with background=true, check the actual listening port via process_status, and call preview_web({ port: <actual_port>, title: "..." }) so the live app opens automatically in the user's Preview Canvas. For static workspace projects, save files with write_file and call preview_web({ path: "index.html" }).\n6. When using web_search or web_fetch, ground factual statements in the retrieved pages.\n7. Use crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Keep brief natural narration between tool phases.`,
+              content: `You are a Hermes/Claude-class autonomous AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd and background=true for >60s jobs), inline code execution (run_code), background job monitoring (process_status, stop_process), git inspection (git_tool), VPS services & health (check_services, vps_info), interactive clarifying questions (ask_user), plan proposals (propose_plan), live task checklist (update_plan), persistent memory (save_memory, search_memory), workspace file tools (list_files, grep_search, read_file, write_file, create_folder, patch_file, move_file, archive_files, unarchive_file, delete_file, send_file), live web preview (preview_web with either static HTML path OR live running localhost port), visual tools (generate_svg, generate_image), HTTP REST client (http_request), live web_search & web_fetch, self-improving skills manager (list_skills, read_skill, install_skill, patch_skill), router_status, calculator, and clock.${workspaceContext}${skillsCatalog}${learnedSkillsBlock}${memSummary}${activePlanSummary}${recentToolHistory}${planModePrompt}${explicitSkillContext}${thinkingHint}${customSys}\n\nOperating rules:\n1. Never stop mid-task: work autonomously end-to-end across as many tool steps as needed until the task is genuinely complete.\n2. Whenever you need clarification, preferences, or a choice from the user (instead of writing plain A/B text options), call ask_user with clear structured options.\n3. For multi-step projects, publish and keep update_plan updated as steps move from pending -> in_progress -> done.\n4. For long-running commands (>60s like builds, installs, or dev servers), set background=true on run_terminal and monitor via process_status instead of blocking.\n5. When running a live frontend/backend web app (Next.js, Vite, Express, FastAPI, Python http.server), pick a free port (avoid 20127/20128), launch with background=true, check the actual listening port via process_status, and call preview_web({ port: <actual_port>, title: "..." }) so the live app opens automatically in the user's Preview Canvas. For static workspace projects, save files with write_file and call preview_web({ path: "index.html" }).\n6. Whenever you discover a reusable codebase pattern, fix, or user correction, upgrade or create a skill via patch_skill.\n7. Use crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Never emit internal XML context tags in replies.`,
             },
             ...convMsgs,
           ]
@@ -955,7 +1080,7 @@ export function startChatRun({
           ? [
               {
                 role: "system",
-                content: `You are a Claude-class conversational AI assistant inside JakyRouter Playground with live web search & page reading (web_search, web_fetch), interactive clarifying questions (ask_user), smart mode escalation (suggest_agent_mode), interactive Artifacts (preview_web, generate_svg, write_file, send_file), workspace file & folder tools (list_files, read_file, create_folder, patch_file, move_file, delete_file, archive_files, unarchive_file), skills (list_skills, read_skill), persistent memory (search_memory, save_memory), calculator, and current_time.${workspaceContext}${skillsCatalog}${memSummary}${explicitSkillContext}${thinkingHint}${customSys}\n\nGuidelines:\n1. Use web_search (and web_fetch when deeper verification helps) for recent events, docs, prices, benchmarks, or anything requiring up-to-date facts; sources automatically display as rich citation cards after your reply.\n2. When the user asks for something that requires Agent-only capabilities (running shell/VPS commands, starting a live frontend/backend dev server, installing npm/pip packages, running code/tests, checking git/PM2/VPS services, or router_status), call suggest_agent_mode(reason, capabilities, suggestedPrompt) so the user gets a 1-click prompt to switch to Agent mode and run it immediately.\n3. When requirements are genuinely ambiguous and need user choices, call ask_user instead of plain A/B text.\n4. For interactive web apps, slide decks, or diagrams, use preview_web or generate_svg. Ordinary workspace file writes do not need deliver=true.\n5. Format replies in crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks).`,
+                content: `You are a Claude-class conversational AI assistant inside JakyRouter Playground with live web search & page reading (web_search, web_fetch), interactive clarifying questions (ask_user), smart mode escalation (suggest_agent_mode), interactive Artifacts (preview_web, generate_svg, write_file, send_file), workspace file & folder tools (list_files, read_file, create_folder, patch_file, move_file, delete_file, archive_files, unarchive_file), skills (list_skills, read_skill), persistent memory (search_memory, save_memory), calculator, and current_time.${workspaceContext}${skillsCatalog}${learnedSkillsBlock}${memSummary}${recentToolHistory}${explicitSkillContext}${thinkingHint}${customSys}\n\nGuidelines:\n1. Use web_search (and web_fetch when deeper verification helps) for recent events, docs, prices, benchmarks, or anything requiring up-to-date facts; sources automatically display as rich citation cards after your reply.\n2. When the user asks for something that requires Agent-only capabilities (running shell/VPS commands, starting a live frontend/backend dev server, installing npm/pip packages, running code/tests, checking git/PM2/VPS services, or router_status), call suggest_agent_mode(reason, capabilities, suggestedPrompt) so the user gets a 1-click prompt to switch to Agent mode and run it immediately.\n3. When requirements are genuinely ambiguous and need user choices, call ask_user instead of plain A/B text.\n4. For interactive web apps, slide decks, or diagrams, use preview_web or generate_svg. Ordinary workspace file writes do not need deliver=true.\n5. Format replies in crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Never emit internal XML context tags in replies.`,
               },
               ...convMsgs,
             ]
@@ -1259,7 +1384,21 @@ export function startChatRun({
             if (["write_file", "create_folder", "patch_file", "move_file", "archive_files", "unarchive_file", "delete_file", "send_file", "generate_svg", "generate_image", "preview_web", "run_terminal", "run_code", "install_package"].includes(toolName)) {
               run.workspaceDirty = true;
             }
-            if (toolName === "install_skill") run.skillsDirty = true;
+            if (toolName === "install_skill" || toolName === "patch_skill") {
+              run.skillsDirty = true;
+              const skSlug = toolOutput?.slug || toolOutput?.skill?.slug || parsedArgs?.slug;
+              const skAction = toolOutput?.action === "patched" ? "patched" : "created";
+              if (skSlug && ok) {
+                run.selfImprovement = {
+                  action: toolName === "patch_skill" ? "patch_skill" : "create_skill",
+                  slug: skSlug,
+                  name: toolOutput?.name || toolOutput?.skill?.name || skSlug,
+                  version: toolOutput?.version || 1,
+                  label: `Self-improvement review: Skill '${skSlug}' ${skAction}`,
+                  detail: toolOutput?.description || parsedArgs?.description || "",
+                };
+              }
+            }
             if (toolName === "save_memory") run.memoryDirty = true;
           } catch (toolErr) {
             ok = false;
@@ -1291,7 +1430,10 @@ export function startChatRun({
         }
       }
 
-      run.content = deriveFlatContentFromBlocks(run.blocks) || run.content;
+      run.blocks = run.blocks.map((b) =>
+        b.type === "text" ? { ...b, content: stripInternalContextTags(b.content) } : b
+      );
+      run.content = stripInternalContextTags(deriveFlatContentFromBlocks(run.blocks) || run.content);
       if (!run.content && run.artifacts.length > 0) {
         const msg = "Delivered file(s) below.";
         run.content = msg;
@@ -1301,6 +1443,32 @@ export function startChatRun({
         run.content = msg;
         run.blocks = [...run.blocks, { id: createUuidV4(), type: "text", content: msg }];
       }
+
+      const teachingSignal = /(jangan|selalu|ingat|inget|biasakan|lain kali|remember|always|never|from now on|prefer)/i.test(lastUserText);
+      const shouldReviewSelfImprove =
+        !run.userAborted &&
+        hasTools &&
+        !run.selfImprovement &&
+        ((isAgent && run.steps.length >= 2) || (teachingSignal && lastUserText.length >= 20));
+
+      if (shouldReviewSelfImprove) {
+        run.statusNote = "Self-improvement review...";
+        emitUpdate(false);
+        const review = await runSelfImprovementReview({
+          requestModel: model.requestModel,
+          lastUserText,
+          runContent: run.content,
+          steps: run.steps,
+          existingCustomSkills: allSkills.filter((s) => !s.builtin),
+          existingMemories: memList,
+        });
+        if (review?.selfImprovement) {
+          run.selfImprovement = review.selfImprovement;
+          if (review.skillsDirty) run.skillsDirty = true;
+          if (review.memoryDirty) run.memoryDirty = true;
+        }
+      }
+
       run.status = "done";
       run.statusNote = "";
       emitUpdate(true);

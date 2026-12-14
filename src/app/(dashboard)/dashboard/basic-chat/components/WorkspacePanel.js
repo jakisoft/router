@@ -1158,15 +1158,56 @@ export default function WorkspacePanel({
   const hoverItem = isDark ? "hover:bg-white/[0.08]" : "hover:bg-slate-900/[0.06]";
   const inputStyle = "glass-input text-text-main";
 
+  const allVisiblePaths = (() => {
+    const out = [];
+    const walk = (nodes) => {
+      for (const n of nodes) {
+        out.push(n.path);
+        if (n.type === "folder" && n.children?.length) walk(n.children);
+      }
+    };
+    walk(fileTree);
+    return out;
+  })();
+
+  const allVisibleSelected = allVisiblePaths.length > 0 && allVisiblePaths.every((p) => Boolean(selectedPaths[p]));
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedPaths({});
+      return;
+    }
+    const next = {};
+    for (const p of allVisiblePaths) next[p] = true;
+    setSelectedPaths(next);
+  };
+
+  const toggleSelectNode = (node) => {
+    setSelectedPaths((prev) => {
+      const next = { ...prev };
+      const targetVal = !prev[node.path];
+      const apply = (n) => {
+        if (targetVal) next[n.path] = true;
+        else delete next[n.path];
+        if (n.type === "folder" && n.children?.length) {
+          for (const ch of n.children) apply(ch);
+        }
+      };
+      apply(node);
+      return next;
+    });
+  };
+
   const renderTreeNodes = (nodes, depth = 0, touch = false) => {
     return nodes.map((node) => {
       if (node.type === "folder") {
         const collapsed = Boolean(collapsedDirs[node.path]);
         const checked = Boolean(selectedPaths[node.path]);
         const isRenaming = renamingPath === node.path;
-        const actionsOpen = touch && mobileActionPath === `dir:${node.path}`;
+        const menuKey = `dir:${node.path}`;
+        const actionsOpen = mobileActionPath === menuKey;
         return (
-          <div key={`dir:${node.path}`}>
+          <div key={menuKey} className="relative">
             <div
               style={{ paddingLeft: `${depth * 14 + (selectMode ? 6 : 10)}px` }}
               className={`group flex items-center gap-1.5 pr-1.5 rounded-lg ${touch ? "h-10.5" : "h-8"} transition-colors ${strongTxt} ${hoverItem}`}
@@ -1175,8 +1216,8 @@ export default function WorkspacePanel({
                 <input
                   type="checkbox"
                   checked={checked}
-                  onChange={() => setSelectedPaths((p) => ({ ...p, [node.path]: !p[node.path] }))}
-                  className="size-3.5 accent-primary shrink-0 cursor-pointer"
+                  onChange={() => toggleSelectNode(node)}
+                  className="ios-checkbox size-4 shrink-0 cursor-pointer"
                 />
               )}
 
@@ -1210,115 +1251,72 @@ export default function WorkspacePanel({
                     <span className={`truncate font-medium ${touch ? "text-[13.5px]" : "text-[12.5px]"}`}>{node.name}</span>
                   </button>
 
-                  {touch ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setMobileActionPath((cur) => (cur === `dir:${node.path}` ? "" : `dir:${node.path}`));
-                      }}
-                      className={`size-8 rounded-lg inline-flex items-center justify-center shrink-0 ${mutedTxt} ${hoverItem} cursor-pointer`}
-                    >
-                      <MoreHorizontal className="size-4" />
-                    </button>
-                  ) : (
-                    <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setCreatingFolder(false);
-                          setCreatingFile(true);
-                          setNewPath(`${node.path}/`);
-                        }}
-                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
-                        title="New File in folder"
-                      >
-                        <FilePlus2 className="size-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setCreatingFile(false);
-                          setCreatingFolder(true);
-                          setNewFolderInput(`${node.path}/`);
-                        }}
-                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
-                        title="New Subfolder"
-                      >
-                        <FolderPlus className="size-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setRenamingPath(node.path);
-                          setRenameTarget(node.path);
-                        }}
-                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
-                        title="Rename / Move folder"
-                      >
-                        <Pencil className="size-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleCopyPath(node.path, true);
-                        }}
-                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
-                        title="Duplicate folder"
-                      >
-                        <Copy className="size-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleArchivePaths([node.path], node.name);
-                        }}
-                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
-                        title="Archive folder to .zip"
-                      >
-                        <Archive className="size-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeletePath(node.path);
-                        }}
-                        className="size-6 rounded-md inline-flex items-center justify-center text-rose-400 hover:bg-rose-500/15 cursor-pointer"
-                        title="Delete folder"
-                      >
-                        <Trash2 className="size-3" />
-                      </button>
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMobileActionPath((cur) => (cur === menuKey ? "" : menuKey));
+                    }}
+                    className={`${touch ? "size-8" : "size-6.5 opacity-0 group-hover:opacity-100 focus:opacity-100"} ${actionsOpen ? "opacity-100 bg-primary/15 text-primary" : `${mutedTxt} ${hoverItem}`} rounded-lg inline-flex items-center justify-center shrink-0 transition-opacity cursor-pointer`}
+                    aria-label="Folder actions"
+                  >
+                    <MoreHorizontal className="size-4" />
+                  </button>
                 </>
               )}
             </div>
 
             {actionsOpen && !isRenaming && (
-              <div className={`mx-2 mb-2 mt-1 p-1.5 rounded-xl border ${borderCol} ${barBg} grid grid-cols-3 gap-1.5`}>
-                <button type="button" onClick={() => { setCreatingFolder(false); setCreatingFile(true); setNewPath(`${node.path}/`); setMobileActionPath(""); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
-                  <FilePlus2 className="size-3" /><span>+ File</span>
+              <div className="mx-2 mb-2 mt-1 p-1.5 rounded-2xl glass-menu space-y-0.5 scale-in">
+                <button
+                  type="button"
+                  onClick={() => { setCreatingFolder(false); setCreatingFile(true); setNewPath(`${node.path}/`); setMobileActionPath(""); }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem} cursor-pointer`}
+                >
+                  <FilePlus2 className="size-3.5 text-primary shrink-0" /><span>New File in Folder</span>
                 </button>
-                <button type="button" onClick={() => { setCreatingFile(false); setCreatingFolder(true); setNewFolderInput(`${node.path}/`); setMobileActionPath(""); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
-                  <FolderPlus className="size-3" /><span>+ Folder</span>
+                <button
+                  type="button"
+                  onClick={() => { setCreatingFile(false); setCreatingFolder(true); setNewFolderInput(`${node.path}/`); setMobileActionPath(""); }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem} cursor-pointer`}
+                >
+                  <FolderPlus className="size-3.5 text-amber-400 shrink-0" /><span>New Subfolder</span>
                 </button>
-                <button type="button" onClick={() => { setRenamingPath(node.path); setRenameTarget(node.path); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
-                  <Pencil className="size-3" /><span>Rename</span>
+                <button
+                  type="button"
+                  onClick={() => { setRenamingPath(node.path); setRenameTarget(node.path); setMobileActionPath(""); }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem} cursor-pointer`}
+                >
+                  <Pencil className="size-3.5 text-sky-400 shrink-0" /><span>Rename / Move</span>
                 </button>
-                <button type="button" onClick={() => handleCopyPath(node.path, true)} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
-                  <Copy className="size-3" /><span>Copy</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyPath(node.path, true)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem} cursor-pointer`}
+                >
+                  <Copy className="size-3.5 text-indigo-400 shrink-0" /><span>Duplicate Folder</span>
                 </button>
-                <button type="button" onClick={() => handleArchivePaths([node.path], node.name)} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
-                  <Archive className="size-3" /><span>ZIP</span>
+                <button
+                  type="button"
+                  onClick={() => handleArchivePaths([node.path], node.name)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem} cursor-pointer`}
+                >
+                  <Archive className="size-3.5 text-violet-400 shrink-0" /><span>Archive to .zip</span>
                 </button>
-                <button type="button" onClick={() => handleDeletePath(node.path)} className="h-8 rounded-lg text-[11px] font-medium text-rose-400 bg-rose-500/10 inline-flex items-center justify-center gap-1 cursor-pointer">
-                  <Trash2 className="size-3" /><span>Delete</span>
+                <button
+                  type="button"
+                  onClick={() => { setSelectMode(true); toggleSelectNode(node); setMobileActionPath(""); }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem} cursor-pointer`}
+                >
+                  <CheckSquare className="size-3.5 text-emerald-400 shrink-0" /><span>{checked ? "Unselect Folder" : "Select Folder"}</span>
+                </button>
+                <div className={`my-1 border-t ${borderCol}`} />
+                <button
+                  type="button"
+                  onClick={() => handleDeletePath(node.path)}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left text-rose-500 hover:bg-rose-500/12 cursor-pointer"
+                >
+                  <Trash2 className="size-3.5 shrink-0" /><span>Delete Folder</span>
                 </button>
               </div>
             )}
@@ -1335,10 +1333,11 @@ export default function WorkspacePanel({
       const isRenaming = renamingPath === file.path;
       const isArchive = isArchiveFilename(file.name);
       const isDirty = Boolean(draftContents[file.path] !== undefined && fileContents[file.path] !== undefined && draftContents[file.path] !== fileContents[file.path]);
-      const actionsOpen = touch && mobileActionPath === file.path;
+      const menuKey = `file:${file.path}`;
+      const actionsOpen = mobileActionPath === menuKey;
 
       return (
-        <div key={`file:${file.path}`}>
+        <div key={menuKey} className="relative">
           <div
             style={{ paddingLeft: `${depth * 14 + (selectMode ? 8 : 16)}px` }}
             className={`group flex items-center gap-2 pr-1.5 rounded-lg ${touch ? "h-11" : "h-8"} transition-colors ${
@@ -1353,8 +1352,8 @@ export default function WorkspacePanel({
               <input
                 type="checkbox"
                 checked={checked}
-                onChange={() => setSelectedPaths((p) => ({ ...p, [file.path]: !p[file.path] }))}
-                className="size-3.5 accent-primary shrink-0 cursor-pointer"
+                onChange={() => toggleSelectNode(node)}
+                className="ios-checkbox size-4 shrink-0 cursor-pointer"
               />
             )}
 
@@ -1388,125 +1387,86 @@ export default function WorkspacePanel({
                   {isDirty && <span className="size-1.5 rounded-full bg-amber-400 shrink-0" />}
                 </button>
 
-                {touch ? (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMobileActionPath((cur) => (cur === file.path ? "" : file.path));
-                    }}
-                    className={`size-8 rounded-lg inline-flex items-center justify-center shrink-0 ${mutedTxt} ${hoverItem} cursor-pointer`}
-                  >
-                    <MoreHorizontal className="size-4" />
-                  </button>
-                ) : (
-                  <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
-                    {isArchive ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleUnarchiveFile(file);
-                        }}
-                        className="size-6 rounded-md inline-flex items-center justify-center text-emerald-400 hover:bg-emerald-500/15 cursor-pointer"
-                        title="Unarchive / Extract"
-                      >
-                        <FolderInput className="size-3" />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleArchivePaths([file.path], file.name.replace(/\.[^.]+$/, ""));
-                        }}
-                        className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
-                        title="Archive to .zip"
-                      >
-                        <Archive className="size-3" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleCopyPath(file.path, false);
-                      }}
-                      className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
-                      title="Duplicate / Copy"
-                    >
-                      <Copy className="size-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setRenamingPath(file.path);
-                        setRenameTarget(file.path);
-                      }}
-                      className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`}
-                      title="Rename / Move"
-                    >
-                      <Pencil className="size-3" />
-                    </button>
-                    <a
-                      href={file.downloadUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className={`size-6 rounded-md inline-flex items-center justify-center ${mutedTxt} hover:text-primary`}
-                      title="Download"
-                    >
-                      <Download className="size-3" />
-                    </a>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeletePath(file.path);
-                      }}
-                      className="size-6 rounded-md inline-flex items-center justify-center text-rose-400 hover:bg-rose-500/15 cursor-pointer"
-                      title="Delete"
-                    >
-                      <Trash2 className="size-3" />
-                    </button>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMobileActionPath((cur) => (cur === menuKey ? "" : menuKey));
+                  }}
+                  className={`${touch ? "size-8" : "size-6.5 opacity-0 group-hover:opacity-100 focus:opacity-100"} ${actionsOpen ? "opacity-100 bg-primary/15 text-primary" : `${mutedTxt} ${hoverItem}`} rounded-lg inline-flex items-center justify-center shrink-0 transition-opacity cursor-pointer`}
+                  aria-label="File actions"
+                >
+                  <MoreHorizontal className="size-4" />
+                </button>
               </>
             )}
           </div>
 
           {actionsOpen && !isRenaming && (
-            <div className={`mx-2 mb-2 mt-1 p-1.5 rounded-xl border ${borderCol} ${barBg} grid grid-cols-3 gap-1.5`}>
-              <button type="button" onClick={() => { setRenamingPath(file.path); setRenameTarget(file.path); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
-                <Pencil className="size-3" /><span>Rename</span>
+            <div className="mx-2 mb-2 mt-1 p-1.5 rounded-2xl glass-menu space-y-0.5 scale-in">
+              <button
+                type="button"
+                onClick={() => { setRenamingPath(file.path); setRenameTarget(file.path); setMobileActionPath(""); }}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem} cursor-pointer`}
+              >
+                <Pencil className="size-3.5 text-sky-400 shrink-0" /><span>Rename / Move</span>
               </button>
-              <button type="button" onClick={() => handleCopyPath(file.path, false)} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
-                <Copy className="size-3" /><span>Copy</span>
+              <button
+                type="button"
+                onClick={() => handleCopyPath(file.path, false)}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem} cursor-pointer`}
+              >
+                <Copy className="size-3.5 text-indigo-400 shrink-0" /><span>Duplicate File</span>
               </button>
               {isArchive ? (
-                <button type="button" onClick={() => handleUnarchiveFile(file)} className="h-8 rounded-lg text-[11px] font-medium text-emerald-400 bg-emerald-500/10 inline-flex items-center justify-center gap-1 cursor-pointer">
-                  <FolderInput className="size-3" /><span>Extract</span>
+                <button
+                  type="button"
+                  onClick={() => handleUnarchiveFile(file)}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left text-emerald-500 hover:bg-emerald-500/10 cursor-pointer"
+                >
+                  <FolderInput className="size-3.5 shrink-0" /><span>Unarchive / Extract</span>
                 </button>
               ) : (
-                <button type="button" onClick={() => handleArchivePaths([file.path], file.name.replace(/\.[^.]+$/, ""))} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
-                  <Archive className="size-3" /><span>ZIP</span>
+                <button
+                  type="button"
+                  onClick={() => handleArchivePaths([file.path], file.name.replace(/\.[^.]+$/, ""))}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem} cursor-pointer`}
+                >
+                  <Archive className="size-3.5 text-violet-400 shrink-0" /><span>Archive to .zip</span>
                 </button>
               )}
-              {onAttachToChat ? (
-                <button type="button" onClick={() => { onAttachToChat(file); setMobileActionPath(""); onClose?.(); }} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
-                  <Paperclip className="size-3" /><span>Chat</span>
-                </button>
-              ) : (
-                <button type="button" onClick={() => openFile(file, isPreviewableItem(file) ? "preview" : "code")} className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem} cursor-pointer`}>
-                  <Eye className="size-3" /><span>Open</span>
+              {onAttachToChat && (
+                <button
+                  type="button"
+                  onClick={() => { onAttachToChat(file); setMobileActionPath(""); if (isMobile) onClose?.(); }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem} cursor-pointer`}
+                >
+                  <Paperclip className="size-3.5 text-primary shrink-0" /><span>Reference in Chat</span>
                 </button>
               )}
-              <a href={file.downloadUrl} target="_blank" rel="noreferrer" className={`h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 ${hoverItem}`}>
-                <Download className="size-3" /><span>Download</span>
+              <a
+                href={file.downloadUrl}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => setMobileActionPath("")}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem}`}
+              >
+                <Download className="size-3.5 text-emerald-400 shrink-0" /><span>Download</span>
               </a>
-              <button type="button" onClick={() => handleDeletePath(file.path)} className="h-8 rounded-lg text-[11px] font-medium text-rose-400 bg-rose-500/10 inline-flex items-center justify-center gap-1 cursor-pointer">
-                <Trash2 className="size-3" /><span>Delete</span>
+              <button
+                type="button"
+                onClick={() => { setSelectMode(true); toggleSelectNode(node); setMobileActionPath(""); }}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left ${strongTxt} ${hoverItem} cursor-pointer`}
+              >
+                <CheckSquare className="size-3.5 text-amber-400 shrink-0" /><span>{checked ? "Unselect File" : "Select File"}</span>
+              </button>
+              <div className={`my-1 border-t ${borderCol}`} />
+              <button
+                type="button"
+                onClick={() => handleDeletePath(file.path)}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left text-rose-500 hover:bg-rose-500/12 cursor-pointer"
+              >
+                <Trash2 className="size-3.5 shrink-0" /><span>Delete File</span>
               </button>
             </div>
           )}
@@ -1587,37 +1547,56 @@ export default function WorkspacePanel({
           <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search files & folders..." className={`w-full h-8 pl-8 pr-2.5 rounded-lg text-xs focus:outline-none focus:border-primary/50 ${inputStyle}`} />
         </div>
 
-        {selectMode && selectedPathList.length > 0 && (
-          <div className={`p-2 rounded-xl border ${borderCol} ${barBg} flex items-center justify-between gap-1.5 flex-wrap`}>
-            <span className="text-[11px] font-mono font-semibold text-primary">{selectedPathList.length} selected</span>
-            <div className="flex items-center gap-1">
+        {selectMode && (
+          <div className="p-2.5 rounded-xl glass-subcard space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={toggleSelectAllVisible}
+                  className="ios-checkbox size-4 cursor-pointer"
+                />
+                <span className={strongTxt}>{allVisibleSelected ? "Unselect All" : "Select All"}</span>
+                <span className={`text-[10.5px] font-mono ${mutedTxt}`}>({selectedPathList.length}/{allVisiblePaths.length})</span>
+              </label>
               <button
                 type="button"
-                onClick={() => handleArchivePaths(selectedPathList, `selected-${Date.now()}`)}
-                disabled={busy}
-                className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-primary/15 text-primary text-[11px] font-semibold cursor-pointer"
-                title="Archive selected into .zip in workspace"
+                onClick={() => { setSelectMode(false); setSelectedPaths({}); }}
+                className={`text-[11px] font-medium ${mutedTxt} hover:text-text-main cursor-pointer`}
               >
-                <Archive className="size-3" /><span>Archive</span>
-              </button>
-              <a
-                href={`/api/dashboard/chat/workspace/archive?sessionId=${encodeURIComponent(sessionId || "default")}&paths=${encodeURIComponent(selectedPathList.join(","))}`}
-                target="_blank"
-                rel="noreferrer"
-                className={`inline-flex items-center gap-1 h-7 px-2 rounded-lg border ${borderCol} text-[11px] font-medium ${strongTxt}`}
-                title="Download selected as ZIP"
-              >
-                <Download className="size-3" />
-              </a>
-              <button
-                type="button"
-                onClick={handleBulkDelete}
-                disabled={busy}
-                className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-rose-500/15 text-rose-400 text-[11px] font-semibold cursor-pointer"
-              >
-                <Trash2 className="size-3" /><span>Delete</span>
+                Done
               </button>
             </div>
+            {selectedPathList.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleArchivePaths(selectedPathList, `selected-${Date.now()}`)}
+                  disabled={busy}
+                  className="flex-1 inline-flex items-center justify-center gap-1 h-7.5 px-2 rounded-lg bg-primary/15 text-primary text-[11px] font-semibold cursor-pointer"
+                >
+                  <Archive className="size-3" /><span>Archive</span>
+                </button>
+                <a
+                  href={`/api/dashboard/chat/workspace/archive?sessionId=${encodeURIComponent(sessionId || "default")}&paths=${encodeURIComponent(selectedPathList.join(","))}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`inline-flex items-center justify-center gap-1 h-7.5 px-2.5 rounded-lg border ${borderCol} text-[11px] font-medium ${strongTxt}`}
+                  title="Download selected as ZIP"
+                >
+                  <Download className="size-3" />
+                </a>
+                <button
+                  type="button"
+                  onClick={handleBulkDelete}
+                  disabled={busy}
+                  className="flex-1 inline-flex items-center justify-center gap-1 h-7.5 px-2 rounded-lg bg-rose-500/15 text-rose-500 text-[11px] font-semibold cursor-pointer"
+                >
+                  <Trash2 className="size-3" /><span>Delete ({selectedPathList.length})</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 

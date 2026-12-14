@@ -588,7 +588,12 @@ function renderBlockTokens(tokens, keyPrefix, onImageClick, mathStore, onOpenArt
 
 export default function MarkdownContent({ content = "", onImageClick, onOpenArtifact }) {
   const { tokens, mathStore } = useMemo(() => {
-    const { masked, mathStore: store } = preprocessMarkdownMath(content);
+    const cleaned = String(content || "")
+      .replace(/<previous_turn_context>[\s\S]*?<\/previous_turn_context>/gi, "")
+      .replace(/<previous_turn_context>[\s\S]*$/gi, "")
+      .replace(/<recent_tool_history>[\s\S]*?<\/recent_tool_history>/gi, "")
+      .trim();
+    const { masked, mathStore: store } = preprocessMarkdownMath(cleaned);
     try {
       return { tokens: marked.lexer(masked), mathStore: store };
     } catch {

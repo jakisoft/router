@@ -813,6 +813,34 @@ export const AGENT_TOOLS_CATALOG = [
     },
   },
   {
+    id: "patch_skill",
+    label: "Patch / Upgrade Skill",
+    desc: "Self-improve or append lessons to a skill",
+    icon: Wand2,
+    chatSafe: false,
+    category: "skills",
+    definition: {
+      type: "function",
+      function: {
+        name: "patch_skill",
+        description: "Create or incrementally patch/upgrade a reusable skill with newly learned fixes, patterns, commands, or conventions so future sessions get smarter.",
+        parameters: {
+          type: "object",
+          properties: {
+            slug: { type: "string", description: "Kebab-case skill slug (e.g. jaky-router-ui)" },
+            name: { type: "string" },
+            description: { type: "string" },
+            target: { type: "string", description: "Optional existing snippet to replace" },
+            replacement: { type: "string" },
+            append: { type: "string", description: "New Markdown section/bullets to append to the skill" },
+            content: { type: "string", description: "Full skill content when creating a new skill" },
+          },
+          required: ["slug"],
+        },
+      },
+    },
+  },
+  {
     id: "save_memory",
     label: "Save Memory",
     desc: "Remember across sessions",
@@ -962,6 +990,7 @@ export function formatNaturalToolStep(step) {
   if (name === "read_skill") return running ? `Loading /${args.slug || "skill"}` : `Loaded /${args.slug || "skill"}`;
   if (name === "list_skills") return running ? "Browsing skills" : "Checked skills";
   if (name === "install_skill") return running ? `Installing /${args.slug || "skill"}` : `Installed /${args.slug || "skill"}`;
+  if (name === "patch_skill") return running ? `Upgrading skill '${args.slug || "skill"}'` : `Patched skill '${args.slug || "skill"}'`;
   if (name === "save_memory") return running ? "Saving memory" : `Saved memory: ${args.key || ""}`;
   if (name === "search_memory") return running ? "Recalling memory" : "Recalled memory";
   if (name === "calculator") return running ? "Calculating" : `Calculated ${String(args.expression || "").slice(0, 36)}`;

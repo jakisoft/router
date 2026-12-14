@@ -289,6 +289,105 @@ export async function installAgentSkill({ slug, name, description, content, url 
   };
 }
 
+export function patchAgentSkill({ slug, name, description, target, replacement, append, content, source = "self-learned" }) {
+  ensureSkillsDir();
+  const finalSlug = sanitizeSlug(slug || name || `learned-${Date.now()}`);
+  const dir = path.join(SKILLS_DIR, finalSlug);
+  const skillFile = path.join(dir, "SKILL.md");
+  const existed = fs.existsSync(skillFile);
+
+  let prevMeta = {};
+  let prevBody = "";
+  if (existed) {
+    const parsed = parseFrontmatter(fs.readFileSync(skillFile, "utf8"));
+    prevMeta = parsed.meta || {};
+    prevBody = (parsed.body || "").trim();
+  }
+
+  let nextBody = prevBody;
+  if (typeof content === "string" && content.trim()) {
+    nextBody = content.trim();
+  } else {
+    if (typeof target === "string" && target.trim() && nextBody.includes(target)) {
+      nextBody = nextBody.replace(target, String(replacement ?? ""));
+    }
+    if (typeof append === "string" && append.trim()) {
+      const cleanAppend = append.trim();
+      if (!nextBody.includes(cleanAppend)) {
+        nextBody = nextBody ? `${nextBody}\n\n${cleanAppend}` : cleanAppend;
+      }
+    }
+  }
+
+  if (!nextBody) {
+    throw new Error("Skill content or append section is required");
+  }
+
+  const nextVersion = Math.max(1, Number.parseInt(prevMeta.version || "0", 10) + 1);
+  const finalName = String(name || prevMeta.name || finalSlug).trim();
+  const finalDesc = String(description || prevMeta.description || nextBody.replace(/^#.*$/m, "").trim().slice(0, 140) || "Learned skill").trim();
+  const finalSource = String(prevMeta.source || source || "self-learned").trim();
+  const updatedAt = new Date().toISOString();
+
+  fs.mkdirSync(dir, { recursive: true });
+  const fileBody = [
+    "---",
+    `name: "${finalName.replace(/"/g, "'")}"`,
+    `description: "${finalDesc.replace(/"/g, "'").replace(/\r?\n/g, " ")}"`,
+    `source: "${finalSource.replace(/"/g, "'")}"`,
+    `version: "${nextVersion}"`,
+    `updatedAt: "${updatedAt}"`,
+    "---",
+    "",
+    nextBody,
+    "",
+  ].join("\n");
+
+  fs.writeFileSync(skillFile, fileBody, "utf8");
+  return {
+    action: existed ? "patched" : "created",
+    slug: finalSlug,
+    name: finalName,
+    description: finalDesc,
+    version: nextVersion,
+    updatedAt,
+    modes: ["chat", "agent"],
+    builtin: false,
+    source: finalSource,
+  };
+}
+
+export function findRelevantLearnedSkills(queryText = "", limit = 3) {
+  ensureSkillsDir();
+  const customList = listAgentSkills().filter((s) => !s.builtin);
+  if (customList.length === 0) return [];
+  const tokens = String(queryText || "")
+    .toLowerCase()
+    .split(/[^a-z0-9_-]+/)
+    .filter((w) => w.length >= 3);
+
+  const scored = customList.map((meta) => {
+    let full;
+    try {
+      full = getAgentSkill(meta.slug);
+    } catch {
+      return null;
+    }
+    const hay = `${full.slug} ${full.name} ${full.description} ${full.content || ""}`.toLowerCase();
+    let score = 0;
+    for (const tok of tokens) {
+      if (full.slug.includes(tok)) score += 5;
+      else if ((full.name || "").toLowerCase().includes(tok)) score += 3;
+      else if (hay.includes(tok)) score += 1;
+    }
+    return { skill: full, score };
+  }).filter(Boolean);
+
+  const matched = scored.filter((s) => s.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
+  if (matched.length > 0) return matched.map((m) => m.skill);
+  return scored.slice(0, Math.min(2, limit)).map((m) => m.skill);
+}
+
 export function deleteAgentSkill(slugInput) {
   const slug = sanitizeSlug(slugInput);
   const dir = path.join(SKILLS_DIR, slug);

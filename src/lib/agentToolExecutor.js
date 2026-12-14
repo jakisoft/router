@@ -26,6 +26,7 @@ import {
   listAgentSkills,
   getAgentSkill,
   installAgentSkill,
+  patchAgentSkill,
 } from "@/lib/agentSkills";
 import {
   listMemories,
@@ -1170,6 +1171,7 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
   else if (cleanName === "list_skills") result = { skills: listAgentSkills() };
   else if (cleanName === "read_skill") result = { skill: getAgentSkill(safeArgs?.slug || "") };
   else if (cleanName === "install_skill") result = { installed: true, skill: await installAgentSkill(safeArgs) };
+  else if (cleanName === "patch_skill") result = { ok: true, ...patchAgentSkill(safeArgs) };
   else throw new Error(`Unknown tool: ${cleanName}`);
 
   const artifact = result?.deliverArtifact || null;
