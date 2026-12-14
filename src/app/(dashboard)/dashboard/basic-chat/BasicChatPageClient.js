@@ -1428,7 +1428,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       { slug: "btw", name: "Side Question", icon: MessageCircleQuestion, isAction: true },
       { slug: "task", name: "Task", icon: ListChecks, isAction: true },
       { slug: "files", name: "Files", icon: FolderOpen, isAction: true },
-      { slug: "terminal", name: "Terminal", icon: Terminal, isAction: true },
+      { slug: "console", name: "Console", icon: Terminal, isAction: true },
       { slug: "skills", name: "Skills", icon: Wand2, isAction: true },
       { slug: "memory", name: "Memory", icon: Brain, isAction: true },
       { slug: "plan", name: "Plan Mode", icon: ClipboardCheck, isAction: true },
@@ -1568,7 +1568,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       }
       setDraft("");
       if (item.slug === "files") { setWorkspaceTab("files"); setWorkspaceOpen(true); refreshWorkspace(sessionId); }
-      else if (item.slug === "terminal") { setWorkspaceTab("terminal"); setWorkspaceOpen(true); }
+      else if (item.slug === "console" || item.slug === "terminal") { setWorkspaceTab("console"); setWorkspaceOpen(true); }
       else if (item.slug === "skills") { setWorkspaceTab("skills"); setWorkspaceOpen(true); refreshSkills(); }
       else if (item.slug === "memory") { setWorkspaceTab("memory"); setWorkspaceOpen(true); refreshMemories(); }
       else if (item.slug === "plan") { setMode("agent"); setPlanMode((v) => !v); }
@@ -1792,7 +1792,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     const listAtts = Array.isArray(rawAttachments) ? rawAttachments : [];
     if (!userText && listAtts.length === 0) return;
 
-    const builtInAction = /^\/(files|terminal|skills|memory|plan|new)$/i.exec(userText);
+    const builtInAction = /^\/(files|console|terminal|skills|memory|plan|new)$/i.exec(userText);
     if (builtInAction && listAtts.length === 0) {
       handleSelectSlashItem({ slug: builtInAction[1].toLowerCase(), isAction: true });
       return;
@@ -3333,7 +3333,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                 <div className="absolute left-0 bottom-[calc(100%+12px)] z-40 w-[min(300px,100%)] rounded-2xl glass-menu p-2.5 space-y-1.5 scale-in">
                   {[
                     { id: "chat", label: "Chat", desc: "Search, files, questions & interactive Artifacts.", icon: MessageSquare },
-                    { id: "agent", label: "Agent", desc: "Autonomous execution, plans, code & VPS terminal.", icon: Bot },
+                    { id: "agent", label: "Agent", desc: "Autonomous execution, plans, code & VPS console.", icon: Bot },
                   ].map((opt) => {
                     const Icon = opt.icon;
                     return (
@@ -3655,8 +3655,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                 <div className="flex items-center gap-2.5 min-w-0">
                   <ShieldCheck className={`size-4 shrink-0 ${autoApproveAll ? "text-emerald-500" : "text-text-muted"}`} />
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-text-main">Auto-approve non-terminal tools</p>
-                    <p className="text-[10px] text-text-muted">VPS Terminal always requires approval unless Always Allowed</p>
+                    <p className="text-xs font-semibold text-text-main">Auto-approve non-console tools</p>
+                    <p className="text-[10px] text-text-muted">VPS Console always requires approval unless Always Allowed</p>
                   </div>
                 </div>
                 <button type="button" onClick={() => setAutoApproveAll((v) => !v)} className={`h-6 w-11 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${autoApproveAll ? "bg-emerald-500" : "bg-black/20 dark:bg-white/20"}`}>

@@ -205,7 +205,7 @@ export const AGENT_TOOLS_CATALOG = [
           type: "object",
           properties: {
             reason: { type: "string", description: "Short clear reason why Agent mode is needed (match user language)" },
-            capabilities: { type: "array", items: { type: "string" }, description: "2-4 short capability labels needed (e.g. 'VPS Terminal', 'Dev Server', 'Run Tests')" },
+            capabilities: { type: "array", items: { type: "string" }, description: "2-4 short capability labels needed (e.g. 'VPS Console', 'Dev Server', 'Run Tests')" },
             suggestedPrompt: { type: "string", description: "Optional exact prompt to run immediately once the user clicks Switch to Agent" },
           },
           required: ["reason"],
@@ -531,7 +531,7 @@ export const AGENT_TOOLS_CATALOG = [
   },
   {
     id: "run_terminal",
-    label: "VPS Terminal",
+    label: "VPS Console",
     desc: "Run shell & background jobs",
     icon: Terminal,
     chatSafe: false,

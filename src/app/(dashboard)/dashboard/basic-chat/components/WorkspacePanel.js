@@ -416,7 +416,7 @@ export default function WorkspacePanel({
     prevOpenTabRef.current = { isOpen, activeTab };
     if (!openedNow && !tabChanged) return;
 
-    if (activeTab === "terminal") setCanvasMode("console");
+    if (activeTab === "console" || activeTab === "terminal") setCanvasMode("console");
     else if (activeTab === "tasks") setCanvasMode("tasks");
     else if (activeTab === "skills") setCanvasMode("skills");
     else if (activeTab === "memory") setCanvasMode("memory");
@@ -2196,7 +2196,7 @@ export default function WorkspacePanel({
           <div className="flex-1 overflow-y-auto p-4 space-y-3 font-mono text-xs custom-scrollbar">
             {termLogs.length === 0 ? (
               <div className="py-12 text-center text-zinc-500 space-y-3">
-                <p>Terminal ready in <span className="text-zinc-300">{termCwd}</span></p>
+                <p>{t("Console ready in")} <span data-i18n-skip="true" className="text-zinc-300">{termCwd}</span></p>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   {(termCwd === "workspace" ? ["ls -la", "node -v", "python3 --version"] : ["pm2 list", "df -h /", "free -m"]).map((preset) => (
                     <button key={preset} type="button" onClick={() => runTerminalCommand(preset)} className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-zinc-300 cursor-pointer">
