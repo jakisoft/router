@@ -52,6 +52,7 @@ import {
   Tablet,
   Smartphone,
   SlidersHorizontal,
+  Globe,
 } from "lucide-react";
 import { useTheme } from "@/shared/hooks/useTheme";
 import MarkdownContent from "./MarkdownContent";
@@ -174,9 +175,12 @@ export default function WorkspacePanel({
   const [canvasMode, setCanvasMode] = useState("preview");
   const [viewport, setViewport] = useState("desktop");
   const [treeOpen, setTreeOpen] = useState(true);
-  const [mobileFilesSheet, setMobileFilesSheet] = useState(false);
+  const [mobileFilesDrawer, setMobileFilesDrawer] = useState(false);
   const [studioMenuOpen, setStudioMenuOpen] = useState(false);
   const [consoleSub, setConsoleSub] = useState("shell");
+  const [detectedPorts, setDetectedPorts] = useState([]);
+  const [liveServer, setLiveServer] = useState(null);
+  const [addressDraft, setAddressDraft] = useState("");
 
   const [selectedItem, setSelectedItem] = useState(null);
   const [fileContents, setFileContents] = useState({});
@@ -352,14 +356,21 @@ export default function WorkspacePanel({
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.processes)) setBgProcesses(data.processes);
+        if (Array.isArray(data.detectedPorts)) {
+          setDetectedPorts(data.detectedPorts);
+          setLiveServer((cur) => {
+            if (cur) return cur;
+            return data.detectedPorts.length > 0 ? { port: data.detectedPorts[0].port, path: "/" } : null;
+          });
+        }
       }
     } catch {}
   }, [sessionId]);
 
   useEffect(() => {
-    if (!isOpen || canvasMode !== "console") return;
+    if (!isOpen || (canvasMode !== "console" && canvasMode !== "preview")) return;
     fetchBgProcesses();
-    const timer = setInterval(fetchBgProcesses, 4000);
+    const timer = setInterval(fetchBgProcesses, 4500);
     return () => clearInterval(timer);
   }, [isOpen, canvasMode, fetchBgProcesses]);
 
@@ -372,12 +383,37 @@ export default function WorkspacePanel({
       if (!item) return;
       setSelectedItem(item);
       onSelectArtifact?.(item);
+      if (targetMode === "preview") setLiveServer(null);
       setCanvasMode(targetMode);
-      setMobileFilesSheet(false);
+      setMobileFilesDrawer(false);
       loadItemContent(item, false);
     },
     [loadItemContent, onSelectArtifact]
   );
+
+  const handleSubmitPreviewAddress = (rawValue) => {
+    const val = String(rawValue ?? addressDraft).trim();
+    if (!val) return;
+    const portMatch = /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1)?\s*:(\d{4,5})(\/.*)?$/i.exec(val) || /^(\d{4,5})(\/.*)?$/.exec(val);
+    if (portMatch) {
+      const port = Number.parseInt(portMatch[1], 10);
+      if (port >= 1024 && port <= 65535) {
+        const sub = portMatch[2] || "/";
+        setLiveServer({ port, path: sub.startsWith("/") ? sub : `/${sub}` });
+        setPreviewNonce((n) => n + 1);
+        setCanvasMode("preview");
+        return;
+      }
+    }
+    const cleanRel = val.replace(/^\/+/, "");
+    const matched = files.find((f) => f.path === cleanRel || f.name === cleanRel);
+    if (matched) {
+      setLiveServer(null);
+      setSelectedItem(matched);
+      onSelectArtifact?.(matched);
+      setPreviewNonce((n) => n + 1);
+    }
+  };
 
   const activeCodeItem = codeCandidate;
   const activeCodeKey = getItemKey(activeCodeItem);
@@ -396,6 +432,7 @@ export default function WorkspacePanel({
   const activePrevKey = getItemKey(activePrevItem);
   const activePrevExt = String(activePrevItem?.ext || "").toLowerCase();
   const activePrevText = draftContents[activePrevKey] ?? fileContents[activePrevKey] ?? activePrevItem?.previewText ?? "";
+  const activePrevDirty = Boolean(activePrevKey && draftContents[activePrevKey] !== undefined && fileContents[activePrevKey] !== undefined && draftContents[activePrevKey] !== fileContents[activePrevKey]);
   const prevMediaSrc = activePrevItem?.dataUrl || activePrevItem?.url || "";
   const prevIsImage = activePrevItem?.kind === "image" || ["png", "jpg", "jpeg", "webp", "gif", "avif"].includes(activePrevExt);
   const prevIsAudio = activePrevItem?.kind === "audio" || ["mp3", "wav", "ogg", "m4a"].includes(activePrevExt);
@@ -404,6 +441,18 @@ export default function WorkspacePanel({
   const prevIsSvg = activePrevExt === "svg";
   const prevIsMermaid = activePrevExt === "mermaid" || activePrevExt === "mmd";
   const prevIsMarkdown = activePrevExt === "md" || activePrevExt === "markdown";
+  const liveProxyUrl = liveServer ? `/api/dashboard/chat/preview-proxy/${liveServer.port}${liveServer.path || "/"}` : "";
+  const workspaceSiteUrl = activePrevItem?.path && sessionId ? `/api/dashboard/chat/workspace/site/${encodeURIComponent(sessionId)}/${activePrevItem.path.split("/").map(encodeURIComponent).join("/")}` : "";
+  const activePreviewLabel = liveServer
+    ? `localhost:${liveServer.port}${liveServer.path === "/" ? "" : liveServer.path}`
+    : activePrevItem
+    ? `/${activePrevItem.path || activePrevItem.name}`
+    : "";
+  const activePreviewExternalUrl = liveServer ? liveProxyUrl : (prevIsHtml && workspaceSiteUrl ? workspaceSiteUrl : (activePrevItem?.url || ""));
+
+  useEffect(() => {
+    setAddressDraft(activePreviewLabel);
+  }, [activePreviewLabel]);
   const prevIsCsv = activePrevExt === "csv" || activePrevExt === "tsv";
   const prevIsPdf = activePrevExt === "pdf";
   const prevCsvRows = useMemo(() => (prevIsCsv && activePrevText ? parseCsvRows(activePrevText) : []), [prevIsCsv, activePrevText]);
@@ -1020,22 +1069,57 @@ export default function WorkspacePanel({
   );
 
   const renderPreviewCanvas = () => {
-    if (!activePrevItem) {
+    if (!liveServer && !activePrevItem) {
       return (
-        <div className={`flex-1 flex flex-col items-center justify-center p-8 text-center ${stageBg}`}>
-          <div className={`max-w-xs space-y-3 p-6 rounded-2xl border ${borderCol} ${surface}`}>
-            <Eye className={`size-7 mx-auto opacity-45 ${mutedTxt}`} />
-            <p className={`text-sm font-semibold ${strongTxt}`}>No live preview yet</p>
-            <p className={`text-xs leading-relaxed ${mutedTxt}`}>
-              Generate an HTML app, Markdown report, SVG, diagram, or image to preview it live here.
-            </p>
+        <div className={`flex-1 flex flex-col items-center justify-center p-6 sm:p-8 text-center ${stageBg}`}>
+          <div className={`max-w-sm w-full space-y-4 p-6 rounded-2xl border ${borderCol} ${surface}`}>
+            <Globe className={`size-8 mx-auto opacity-55 text-primary`} />
+            <div className="space-y-1">
+              <p className={`text-sm font-semibold ${strongTxt}`}>Live Web Preview</p>
+              <p className={`text-xs leading-relaxed ${mutedTxt}`}>
+                Connect to any web server running on the VPS (Next.js, Vite, Express, Python) or build an HTML/web app in workspace.
+              </p>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSubmitPreviewAddress(addressDraft);
+              }}
+              className="flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={addressDraft}
+                onChange={(e) => setAddressDraft(e.target.value)}
+                placeholder="localhost:3000"
+                className={`flex-1 h-9 px-3 rounded-xl text-xs font-mono focus:outline-none focus:border-primary/60 ${inputStyle}`}
+              />
+              <button type="submit" className="h-9 px-3.5 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer shrink-0">
+                Open
+              </button>
+            </form>
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {[3000, 5173, 8000, 8080].map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => {
+                    setLiveServer({ port: p, path: "/" });
+                    setPreviewNonce((n) => n + 1);
+                  }}
+                  className={`px-2.5 h-7 rounded-lg border ${borderCol} text-[11px] font-mono ${mutedTxt} hover:text-primary hover:border-primary/40 cursor-pointer`}
+                >
+                  :{p}
+                </button>
+              ))}
+            </div>
             {files.length > 0 && (
               <button
                 type="button"
                 onClick={() => setCanvasMode("code")}
-                className="inline-flex items-center gap-1.5 h-8.5 px-3.5 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer"
+                className={`w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-xl border ${borderCol} text-xs font-semibold ${strongTxt} ${hoverItem} cursor-pointer`}
               >
-                <Code2 className="size-3.5" /><span>Browse {files.length} Files</span>
+                <Code2 className="size-3.5" /><span>Browse {files.length} Workspace Files</span>
               </button>
             )}
           </div>
@@ -1051,6 +1135,16 @@ export default function WorkspacePanel({
         : "w-[390px] max-w-[94%] h-[94%] rounded-[28px] border-[6px] border-zinc-800 dark:border-zinc-700 shadow-2xl overflow-hidden";
 
     const renderInner = () => {
+      if (liveServer) {
+        return (
+          <iframe
+            key={`live-${liveServer.port}-${liveServer.path}-${previewNonce}`}
+            title={`Live preview localhost:${liveServer.port}`}
+            src={liveProxyUrl}
+            className="w-full h-full border-0 bg-white"
+          />
+        );
+      }
       if (loadingKeys[activePrevKey]) {
         return (
           <div className="h-full flex items-center justify-center gap-2 text-xs opacity-70">
@@ -1059,13 +1153,14 @@ export default function WorkspacePanel({
         );
       }
       if (prevIsHtml) {
+        const useSiteServer = Boolean(workspaceSiteUrl && !activePrevDirty);
         return (
           <iframe
-            key={previewNonce}
+            key={`html-${activePrevKey}-${previewNonce}`}
             title={activePrevItem.title || activePrevItem.name}
-            sandbox="allow-scripts allow-forms allow-modals"
-            srcDoc={activePrevText || ""}
-            src={!activePrevText && activePrevItem.url ? activePrevItem.url : undefined}
+            sandbox="allow-scripts allow-forms allow-modals allow-same-origin"
+            src={useSiteServer ? `${workspaceSiteUrl}?_r=${previewNonce}` : undefined}
+            srcDoc={useSiteServer ? undefined : (activePrevText || "")}
             className="w-full h-full border-0 bg-white"
           />
         );
@@ -1156,22 +1251,74 @@ export default function WorkspacePanel({
 
     return (
       <div className={`flex-1 flex flex-col min-h-0 overflow-hidden ${stageBg}`}>
-        {isMobile && (
-          <div className={`h-10 px-3.5 border-b ${borderCol} ${barBg} flex items-center justify-between gap-2 shrink-0`}>
-            <span className={`text-xs font-mono truncate ${mutedTxt}`}>/{activePrevItem.path || activePrevItem.name}</span>
-            <div className="flex items-center gap-1 shrink-0">
-              <button type="button" onClick={() => setPreviewNonce((n) => n + 1)} className={`size-7.5 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`} title="Reload">
-                <RotateCw className="size-3.5" />
-              </button>
-              {activePrevItem.url && (
-                <a href={activePrevItem.url} target="_blank" rel="noreferrer" className={`size-7.5 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverItem}`} title="Open in new tab">
-                  <ExternalLink className="size-3.5" />
-                </a>
-              )}
-              <button type="button" onClick={() => handleDownloadItem(activePrevItem, prevIsHtml || prevIsMarkdown || prevIsSvg ? activePrevText : null)} className={`size-7.5 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`} title="Download">
-                <Download className="size-3.5" />
-              </button>
-            </div>
+        {(isMobile || detectedPorts.length > 0) && (
+          <div className={`px-3 py-2 border-b ${borderCol} ${barBg} flex items-center gap-2 shrink-0 flex-wrap`}>
+            {detectedPorts.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar">
+                {detectedPorts.map((dp) => {
+                  const active = liveServer?.port === dp.port;
+                  return (
+                    <button
+                      key={dp.port}
+                      type="button"
+                      onClick={() => {
+                        setLiveServer({ port: dp.port, path: "/" });
+                        setPreviewNonce((n) => n + 1);
+                      }}
+                      className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-mono font-semibold cursor-pointer shrink-0 ${
+                        active ? "bg-emerald-500/18 text-emerald-500 border border-emerald-500/35" : `border ${borderCol} ${mutedTxt} ${hoverItem}`
+                      }`}
+                    >
+                      <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>:{dp.port}</span>
+                    </button>
+                  );
+                })}
+                {activePrevItem && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLiveServer(null);
+                      setPreviewNonce((n) => n + 1);
+                    }}
+                    className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-mono cursor-pointer shrink-0 ${
+                      !liveServer ? "bg-primary/15 text-primary border border-primary/35 font-semibold" : `border ${borderCol} ${mutedTxt} ${hoverItem}`
+                    }`}
+                  >
+                    <span>/{activePrevItem.name}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {isMobile && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSubmitPreviewAddress(addressDraft);
+                }}
+                className="flex items-center gap-1.5 min-w-0 flex-1"
+              >
+                <div className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl border ${borderCol} ${surface} min-w-0 flex-1`}>
+                  {liveServer ? <span className="size-2 rounded-full bg-emerald-500 shrink-0" /> : <Globe className={`size-3.5 shrink-0 ${mutedTxt}`} />}
+                  <input
+                    type="text"
+                    value={addressDraft}
+                    onChange={(e) => setAddressDraft(e.target.value)}
+                    placeholder="localhost:3000 or /index.html"
+                    className={`flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none ${strongTxt}`}
+                  />
+                </div>
+                <button type="button" onClick={() => setPreviewNonce((n) => n + 1)} className={`size-8 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer shrink-0`} title="Reload">
+                  <RotateCw className="size-3.5" />
+                </button>
+                {activePreviewExternalUrl && (
+                  <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-8 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} shrink-0`} title="Open in new tab">
+                    <ExternalLink className="size-3.5" />
+                  </a>
+                )}
+              </form>
+            )}
           </div>
         )}
         <div className={`flex-1 flex items-center justify-center min-h-0 overflow-hidden relative ${!isMobile && viewport !== "desktop" ? "p-4" : ""}`}>
@@ -1200,18 +1347,28 @@ export default function WorkspacePanel({
         <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
           {isMobile ? (
             <div className={`h-11 px-3 border-b ${borderCol} ${barBg} flex items-center justify-between gap-2 shrink-0`}>
-              <button
-                type="button"
-                onClick={() => setMobileFilesSheet(true)}
-                className={`flex items-center gap-2 min-w-0 flex-1 h-8.5 px-2.5 rounded-xl border ${borderCol} ${surface} text-left cursor-pointer`}
-              >
-                <ActiveIcon className={`size-3.5 shrink-0 ${activeVisual.color}`} />
-                <span className={`text-xs font-mono truncate flex-1 ${strongTxt}`}>
-                  {activeCodeItem ? (activeCodeItem.path || activeCodeItem.name) : `Select file (${files.length})`}
-                </span>
-                {activeCodeDirty && <span className="size-1.5 rounded-full bg-amber-400 shrink-0" />}
-                <ChevronDown className={`size-3.5 shrink-0 ${mutedTxt}`} />
-              </button>
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => setMobileFilesDrawer(true)}
+                  className={`size-8.5 rounded-xl border ${borderCol} ${surface} inline-flex items-center justify-center shrink-0 cursor-pointer ${strongTxt}`}
+                  aria-label="Open file explorer"
+                  title="File Explorer"
+                >
+                  <PanelLeft className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileFilesDrawer(true)}
+                  className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                >
+                  <ActiveIcon className={`size-3.5 shrink-0 ${activeVisual.color}`} />
+                  <span className={`text-xs font-mono truncate ${strongTxt}`}>
+                    {activeCodeItem ? (activeCodeItem.path || activeCodeItem.name) : `Files (${files.length})`}
+                  </span>
+                  {activeCodeDirty && <span className="size-1.5 rounded-full bg-amber-400 shrink-0" />}
+                </button>
+              </div>
 
               <div className="flex items-center gap-1 shrink-0">
                 {activeCodeDirty && canEditCode && (
@@ -1314,7 +1471,7 @@ export default function WorkspacePanel({
                 <p className={`text-sm font-semibold ${strongTxt}`}>No file selected</p>
                 <p className={`text-xs max-w-xs ${mutedTxt}`}>Choose a file from the tree or create a new one to start editing.</p>
                 <div className="flex items-center gap-2 pt-1">
-                  <button type="button" onClick={() => { setCreatingFile(true); if (isMobile) setMobileFilesSheet(true); else setTreeOpen(true); }} className="inline-flex items-center gap-1.5 h-8.5 px-3.5 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer">
+                  <button type="button" onClick={() => { setCreatingFile(true); if (isMobile) setMobileFilesDrawer(true); else setTreeOpen(true); }} className="inline-flex items-center gap-1.5 h-8.5 px-3.5 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer">
                     <FilePlus2 className="size-3.5" /><span>New File</span>
                   </button>
                   <button type="button" onClick={() => uploadInputRef.current?.click()} className={`inline-flex items-center gap-1.5 h-8.5 px-3.5 rounded-xl border ${borderCol} text-xs font-semibold ${strongTxt} ${hoverItem} cursor-pointer`}>
@@ -1805,12 +1962,12 @@ export default function WorkspacePanel({
           {canvasMode === "skills" && renderSkillsCanvas()}
           {canvasMode === "memory" && renderMemoryCanvas()}
 
-          {mobileFilesSheet && (
-            <div className="fixed inset-0 z-[80] flex flex-col justify-end bg-black/55 fade-in" onClick={() => setMobileFilesSheet(false)}>
-              <div className={`h-[76dvh] w-full rounded-t-3xl border-t ${borderCol} ${sideBg} flex flex-col overflow-hidden shadow-2xl`} onClick={(e) => e.stopPropagation()}>
-                <div className={`px-4 py-3 border-b ${borderCol} flex items-center justify-between shrink-0`}>
-                  <span className={`text-sm font-semibold ${strongTxt}`}>Workspace Files ({files.length})</span>
-                  <button type="button" onClick={() => setMobileFilesSheet(false)} className={`size-8 rounded-xl inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`}>
+          {mobileFilesDrawer && (
+            <div className="fixed inset-0 z-[80] flex justify-start bg-black/55 fade-in" onClick={() => setMobileFilesDrawer(false)}>
+              <div className={`h-full w-[82vw] max-w-[310px] border-r ${borderCol} ${sideBg} flex flex-col overflow-hidden shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+                <div className={`h-13 px-4 border-b ${borderCol} flex items-center justify-between shrink-0`}>
+                  <span className={`text-sm font-semibold ${strongTxt}`}>Files ({files.length})</span>
+                  <button type="button" onClick={() => setMobileFilesDrawer(false)} className={`size-8 rounded-xl inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`}>
                     <X className="size-4" />
                   </button>
                 </div>
@@ -1856,8 +2013,8 @@ export default function WorkspacePanel({
           })}
         </div>
 
-        {canvasMode === "preview" && activePrevItem ? (
-          <div className="flex items-center gap-2 min-w-0 flex-1 justify-center max-w-md">
+        {canvasMode === "preview" ? (
+          <div className="flex items-center gap-2 min-w-0 flex-1 justify-center max-w-lg">
             <div className={`hidden xl:inline-flex items-center rounded-xl p-0.5 shrink-0 ${pillTrack}`}>
               {[
                 { id: "desktop", icon: Monitor, label: "Desktop" },
@@ -1879,17 +2036,34 @@ export default function WorkspacePanel({
               })}
             </div>
 
-            <div className={`flex items-center gap-2 h-8 px-3 rounded-xl border ${borderCol} ${surface} min-w-0 flex-1`}>
-              <span className={`text-xs font-mono truncate flex-1 ${mutedTxt}`}>/{activePrevItem.path || activePrevItem.name}</span>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSubmitPreviewAddress(addressDraft);
+              }}
+              className={`flex items-center gap-2 h-8 px-3 rounded-xl border ${borderCol} ${surface} min-w-0 flex-1`}
+            >
+              {liveServer ? (
+                <span className="size-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Connected to live web server" />
+              ) : (
+                <Globe className={`size-3.5 shrink-0 ${mutedTxt}`} />
+              )}
+              <input
+                type="text"
+                value={addressDraft}
+                onChange={(e) => setAddressDraft(e.target.value)}
+                placeholder="localhost:3000 or /index.html"
+                className={`flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none ${strongTxt}`}
+              />
               <button type="button" onClick={() => setPreviewNonce((n) => n + 1)} className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`} title="Reload">
                 <RotateCw className="size-3" />
               </button>
-              {activePrevItem.url && (
-                <a href={activePrevItem.url} target="_blank" rel="noreferrer" className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary`} title="Open in new tab">
+              {activePreviewExternalUrl && (
+                <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary`} title="Open in new tab">
                   <ExternalLink className="size-3" />
                 </a>
               )}
-            </div>
+            </form>
           </div>
         ) : (
           <div className="flex-1 min-w-0 flex items-center justify-center">
