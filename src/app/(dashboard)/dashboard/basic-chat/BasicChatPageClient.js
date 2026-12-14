@@ -67,18 +67,18 @@ import ProviderIcon from "@/shared/components/ProviderIcon";
 import { getModelsByProviderId } from "@/shared/constants/models";
 import { isAnthropicCompatibleProvider, isOpenAICompatibleProvider } from "@/shared/constants/providers";
 import { getProviderIconSrc, getCustomProviderFaviconSrc, CUSTOM_PROVIDER_FALLBACK_ICON } from "@/shared/utils/providerIcon";
-import { AGENT_TOOLS_CATALOG, getToolMeta } from "./agentToolsCatalog";
+import { AGENT_TOOLS_CATALOG, CHAT_SAFE_TOOL_IDS, getToolMeta } from "./agentToolsCatalog";
 import MarkdownContent, { CustomCodeBlock } from "./components/MarkdownContent";
 import DocPreviewModal from "./components/DocPreviewModal";
 import WorkspaceDrawer from "./components/WorkspaceDrawer";
 import ArtifactsPanel from "./components/ArtifactsPanel";
-import { AskUserCard, PlanApprovalCard, LiveTaskTracker } from "./components/InteractiveCards";
+import { AskUserCard, PlanApprovalCard, LiveTaskTracker, CitationsCluster } from "./components/InteractiveCards";
 
 const CHAT_STARTER_PROMPTS = [
-  { title: "Test latency & streaming", text: "Reply with a short 3-bullet summary confirming you are online and ready." },
-  { title: "Physics & Math LaTeX", text: "Derive Maxwell's wave equation in vacuum using clean LaTeX math blocks ($...$ and $$...$$)." },
+  { title: "Live web research", text: "/deep-research Bandingkan model AI terbaru saat ini lengkap dengan sumber dan tabel perbandingan." },
+  { title: "Interactive slide deck", text: "/slide-deck Buatkan presentasi 7 slide tentang arsitektur AI Gateway modern dan tampilkan previewnya." },
   { title: "Analyze a document", text: "Attach a PDF, DOCX, XLSX, PPTX, ZIP, or code file and ask me to summarize key points or audit bugs." },
-  { title: "Compare architectures", text: "Compare SSE streaming vs WebSockets for LLM gateways using a clean Markdown table." },
+  { title: "Fact-check a claim", text: "/fact-checker Cek fakta terbaru mengenai perkembangan standar WebGPU di browser modern saat ini." },
 ];
 
 const AGENT_STARTER_PROMPTS = [
@@ -460,6 +460,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
   const [mode, setMode] = useState("chat");
   const [planMode, setPlanMode] = useState(false);
+  const [chatWebSearch, setChatWebSearch] = useState(true);
+  const [toolSearch, setToolSearch] = useState("");
+  const [toolCategory, setToolCategory] = useState("all");
   const [thinkingEffort, setThinkingEffort] = useState("auto");
   const [activeProviderId, setActiveProviderId] = useState("");
   const [activeModelId, setActiveModelId] = useState("");
@@ -1215,7 +1218,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         handleNewChat();
       } else if ((event.metaKey || event.ctrlKey) && event.key === "/") {
         event.preventDefault();
-        setMode("agent");
+        if (mode === "compare") setMode("chat");
         setSlashMenuForceOpen((v) => !v);
       } else if ((event.metaKey || event.ctrlKey) && event.key === ".") {
         event.preventDefault();
@@ -1309,13 +1312,37 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
   const slashSkillItems = useMemo(() => {
     const q = slashMatch || "";
-    if (!q) return skills;
-    return skills.filter((item) => item.slug.toLowerCase().includes(q) || item.name.toLowerCase().includes(q));
-  }, [skills, slashMatch]);
+    const list = mode === "chat"
+      ? [...skills].sort((a, b) => {
+          const aChat = !Array.isArray(a.modes) || a.modes.includes("chat") ? 0 : 1;
+          const bChat = !Array.isArray(b.modes) || b.modes.includes("chat") ? 0 : 1;
+          return aChat - bChat || a.slug.localeCompare(b.slug);
+        })
+      : skills;
+    if (!q) return list;
+    return list.filter((item) => item.slug.toLowerCase().includes(q) || item.name.toLowerCase().includes(q) || (item.description || "").toLowerCase().includes(q));
+  }, [skills, slashMatch, mode]);
 
   const hasPendingAttachments = attachments.some((a) => a.extracting || a.uploading);
   const canSend = !hasPendingAttachments && !!activeModel && (draft.trim().length > 0 || attachments.length > 0);
-  const enabledToolCount = useMemo(() => Object.values(enabledTools).filter(Boolean).length, [enabledTools]);
+  const modeToolsCatalog = useMemo(() => {
+    if (mode === "agent") return AGENT_TOOLS_CATALOG;
+    return AGENT_TOOLS_CATALOG.filter((t) => CHAT_SAFE_TOOL_IDS.has(t.id));
+  }, [mode]);
+  const enabledToolCount = useMemo(() => {
+    return modeToolsCatalog.filter((t) => {
+      if (mode === "chat" && !chatWebSearch && (t.id === "web_search" || t.id === "web_fetch")) return false;
+      return Boolean(enabledTools[t.id]);
+    }).length;
+  }, [modeToolsCatalog, enabledTools, mode, chatWebSearch]);
+  const filteredModalTools = useMemo(() => {
+    const q = toolSearch.trim().toLowerCase();
+    return modeToolsCatalog.filter((t) => {
+      if (toolCategory !== "all" && t.category !== toolCategory) return false;
+      if (!q) return true;
+      return t.label.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q) || t.id.toLowerCase().includes(q);
+    });
+  }, [modeToolsCatalog, toolSearch, toolCategory]);
 
   const handleSelectSession = (sid) => {
     setSessionsDrawerOpen(false);
@@ -1382,7 +1409,10 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       else if (item.slug === "new") handleNewChat();
       return;
     }
-    setMode("agent");
+    const supportsChat = !Array.isArray(item.modes) || item.modes.includes("chat");
+    if (mode !== "agent" && !supportsChat) {
+      setMode("agent");
+    }
     setDraft(`/${item.slug} `);
     setTimeout(() => textareaRef.current?.focus(), 20);
   };
@@ -1543,7 +1573,13 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     const effectiveMode = forceMode || mode;
     const activeTools = effectiveMode === "agent"
       ? AGENT_TOOLS_CATALOG.filter((t) => enabledTools[t.id]).map((t) => t.definition)
-      : [];
+      : effectiveMode === "chat"
+        ? AGENT_TOOLS_CATALOG.filter((t) => {
+            if (!CHAT_SAFE_TOOL_IDS.has(t.id)) return false;
+            if (!chatWebSearch && (t.id === "web_search" || t.id === "web_fetch")) return false;
+            return Boolean(enabledTools[t.id]);
+          }).map((t) => t.definition)
+        : [];
 
     const nextTitle = sessionMeta.title === "New chat" ? makeSessionTitle(titleSeed, seedAttachments) : sessionMeta.title;
     setSessionMeta((m) => ({ ...m, title: nextTitle }));
@@ -1594,7 +1630,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       setMessages(baseMessages);
       setLoadError(textValue(err?.message || err));
     }
-  }, [activeModel, mode, enabledTools, sessionMeta.title, compareModel, sampling, planMode, thinkingEffort, autoApproveAll, alwaysAllowedTools, refreshSessionsList, subscribeToRun]);
+  }, [activeModel, mode, enabledTools, chatWebSearch, sessionMeta.title, compareModel, sampling, planMode, thinkingEffort, autoApproveAll, alwaysAllowedTools, refreshSessionsList, subscribeToRun]);
 
   const sendDirectMessage = useCallback(async (rawText, rawAttachments) => {
     if (!activeModel) return;
@@ -1608,8 +1644,16 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       return;
     }
 
-    const forceMode = /^\/[a-z0-9-_]+/i.test(userText) ? "agent" : mode;
-    if (forceMode === "agent" && mode !== "agent") setMode("agent");
+    const slashSkillReq = /^\/([a-z0-9-_]+)/i.exec(userText);
+    let forceMode = mode;
+    if (slashSkillReq && mode !== "agent") {
+      const matchedSkill = skills.find((s) => s.slug.toLowerCase() === slashSkillReq[1].toLowerCase());
+      const chatCompatible = !matchedSkill || !Array.isArray(matchedSkill.modes) || matchedSkill.modes.includes("chat");
+      if (!chatCompatible) {
+        forceMode = "agent";
+        setMode("agent");
+      }
+    }
 
     setLoadError("");
     setSlashMenuForceOpen(false);
@@ -1668,7 +1712,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       seedAttachments: snapshotAttachments,
       forceMode,
     });
-  }, [activeModel, mode, compareModel, sessionPlan, scrollToBottomIfPinned, startServerRun]);
+  }, [activeModel, mode, skills, compareModel, sessionPlan, scrollToBottomIfPinned, startServerRun]);
 
   useEffect(() => {
     sendDirectRef.current = sendDirectMessage;
@@ -2623,26 +2667,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                           </div>
                         )}
 
-                        {sources.length > 0 && (
-                          <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                            <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-text-muted mr-1">
-                              <Globe className="size-3 text-primary" />Sources
-                            </span>
-                            {sources.slice(0, 8).map((src, sIdx) => (
-                              <a
-                                key={`${src.url}-${sIdx}`}
-                                href={src.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-pill text-[11px] text-text-muted hover:text-primary hover:border-primary/40 max-w-[220px] transition-colors"
-                                title={src.title || src.url}
-                              >
-                                <span className="truncate font-medium">{getDomainLabel(src.url)}</span>
-                                <ExternalLink className="size-2.5 shrink-0 opacity-70" />
-                              </a>
-                            ))}
-                          </div>
-                        )}
+                        {sources.length > 0 && <CitationsCluster sources={sources} />}
 
                         {!isStreaming && (
                           <div className={`mt-2.5 flex items-center gap-1 flex-wrap transition-opacity ${isLastAssistant ? "opacity-85 hover:opacity-100" : "opacity-65 sm:opacity-0 sm:group-hover:opacity-100"}`}>
@@ -2790,20 +2815,28 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                   )}
 
                   {slashSkillItems.length > 0 && (
-                    <div className="max-h-48 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 custom-scrollbar pt-0.5">
-                      {slashSkillItems.map((item) => (
-                        <button
-                          key={item.slug}
-                          type="button"
-                          onClick={() => handleSelectSlashItem({ ...item, isAction: false })}
-                          className="flex items-start justify-between gap-2 px-2.5 py-2 rounded-xl border border-transparent bg-black/[0.03] dark:bg-white/[0.04] hover:border-primary/30 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] text-left transition-colors cursor-pointer"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <code className="text-[11px] font-mono font-bold text-primary truncate block">/{item.slug}</code>
-                            <p className="text-[10.5px] text-text-muted truncate mt-0.5">{item.description || item.name}</p>
-                          </div>
-                        </button>
-                      ))}
+                    <div className="max-h-52 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 custom-scrollbar pt-0.5">
+                      {slashSkillItems.map((item) => {
+                        const agentOnly = Array.isArray(item.modes) && !item.modes.includes("chat");
+                        return (
+                          <button
+                            key={item.slug}
+                            type="button"
+                            onClick={() => handleSelectSlashItem({ ...item, isAction: false })}
+                            className="flex items-start justify-between gap-2 px-2.5 py-2 rounded-xl border border-transparent bg-black/[0.03] dark:bg-white/[0.04] hover:border-primary/30 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] text-left transition-colors cursor-pointer"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <code className="text-[11px] font-mono font-bold text-primary truncate">/{item.slug}</code>
+                                {agentOnly && (
+                                  <span className="px-1.5 py-0.2 rounded bg-primary/12 text-primary text-[9px] font-semibold uppercase shrink-0">Agent</span>
+                                )}
+                              </div>
+                              <p className="text-[10.5px] text-text-muted truncate mt-0.5">{item.description || item.name}</p>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -2925,18 +2958,32 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                     <span className="hidden sm:inline">{activeThinkingOpt.label}</span>
                   </button>
 
-                  {mode === "agent" && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setPlanMode((v) => !v)}
-                        className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${planMode ? "border-amber-500/45 bg-amber-500/14 text-amber-600 dark:text-amber-400" : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"}`}
-                        title="Plan Mode: require plan approval before making changes"
-                      >
-                        <ClipboardCheck className="size-3.5" />
-                        <span className="hidden sm:inline">Plan</span>
-                      </button>
+                  {mode === "chat" && (
+                    <button
+                      type="button"
+                      onClick={() => setChatWebSearch((v) => !v)}
+                      className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${chatWebSearch ? "border-sky-500/45 bg-sky-500/14 text-sky-600 dark:text-sky-400" : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"}`}
+                      title="Toggle live web search & citations in Chat mode"
+                    >
+                      <Globe className="size-3.5" />
+                      <span className="hidden sm:inline">Search</span>
+                    </button>
+                  )}
 
+                  {mode === "agent" && (
+                    <button
+                      type="button"
+                      onClick={() => setPlanMode((v) => !v)}
+                      className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${planMode ? "border-amber-500/45 bg-amber-500/14 text-amber-600 dark:text-amber-400" : "glass-pill text-text-muted hover:text-text-main hover:border-primary/35"}`}
+                      title="Plan Mode: require plan approval before making changes"
+                    >
+                      <ClipboardCheck className="size-3.5" />
+                      <span className="hidden sm:inline">Plan</span>
+                    </button>
+                  )}
+
+                  {mode !== "compare" && (
+                    <>
                       <button
                         type="button"
                         onClick={() => { setSlashMenuForceOpen((v) => !v); setAttachMenuOpen(false); setModeMenuOpen(false); setThinkingMenuOpen(false); }}
@@ -2949,9 +2996,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
                       <button
                         type="button"
-                        onClick={() => { setToolsModalOpen(true); setAttachMenuOpen(false); setModeMenuOpen(false); setThinkingMenuOpen(false); }}
+                        onClick={() => { setToolsModalOpen(true); setToolSearch(""); setToolCategory("all"); setAttachMenuOpen(false); setModeMenuOpen(false); setThinkingMenuOpen(false); }}
                         className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl border glass-pill text-text-muted hover:text-text-main hover:border-primary/35 text-xs font-medium transition-all cursor-pointer"
-                        title="Agent tools & approval rules"
+                        title={mode === "agent" ? "Agent tools & approval rules" : "Chat capabilities & tools"}
                       >
                         <Wrench className="size-3.5" />
                         <span className="font-mono text-[10px]">{enabledToolCount}</span>
@@ -3065,42 +3112,90 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
       {toolsModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/45 backdrop-blur-sm fade-in" onClick={() => setToolsModalOpen(false)}>
-          <div className="w-full max-w-lg max-h-[82vh] flex flex-col overflow-hidden rounded-3xl glass-menu scale-in" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full max-w-xl max-h-[84vh] flex flex-col overflow-hidden rounded-3xl glass-menu scale-in" onClick={(e) => e.stopPropagation()}>
             <div className="p-4 border-b border-border/60 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2">
                 <Wrench className="size-4 text-primary" />
-                <p className="text-sm font-semibold text-text-main">Agent Tools ({enabledToolCount}/{AGENT_TOOLS_CATALOG.length})</p>
+                <p className="text-sm font-semibold text-text-main">
+                  {mode === "agent" ? "Agent Tools" : "Chat Tools & Capabilities"} ({enabledToolCount}/{modeToolsCatalog.length})
+                </p>
               </div>
               <button type="button" onClick={() => setToolsModalOpen(false)} className="size-8 rounded-xl glass-pill text-text-muted hover:text-text-main flex items-center justify-center cursor-pointer"><X className="size-4" /></button>
             </div>
-            <div className="p-3.5 border-b border-border/50 shrink-0 space-y-2">
-              <div className="flex items-center justify-between gap-3 rounded-2xl glass-subcard px-3.5 py-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ShieldCheck className={`size-4 shrink-0 ${autoApproveAll ? "text-emerald-500" : "text-text-muted"}`} />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-text-main">Auto-approve non-terminal tools</p>
-                    <p className="text-[10px] text-text-muted">VPS Terminal always requires approval unless Always Allowed</p>
-                  </div>
-                </div>
-                <button type="button" onClick={() => setAutoApproveAll((v) => !v)} className={`h-6 w-11 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${autoApproveAll ? "bg-emerald-500" : "bg-black/20 dark:bg-white/20"}`}>
-                  <span className={`block size-5 rounded-full bg-white shadow transition-transform ${autoApproveAll ? "translate-x-5" : "translate-x-0"}`} />
-                </button>
+            <div className="p-3.5 border-b border-border/50 shrink-0 space-y-2.5">
+              <div className="relative">
+                <Search className="size-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={toolSearch}
+                  onChange={(e) => setToolSearch(e.target.value)}
+                  placeholder="Search tools..."
+                  className="w-full h-9 pl-9 pr-3 rounded-xl glass-input text-xs text-text-main focus:outline-none"
+                />
               </div>
-              {Object.keys(alwaysAllowedTools).length > 0 && (
-                <button type="button" onClick={() => setAlwaysAllowedTools({})} className="text-xs font-medium text-amber-500 hover:underline cursor-pointer">
-                  Reset Always-Allow Rules ({Object.keys(alwaysAllowedTools).length})
-                </button>
+              <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-0.5">
+                {[
+                  { id: "all", label: "All" },
+                  { id: "search", label: "Search" },
+                  { id: "interaction", label: "Q&A / Plan" },
+                  { id: "artifacts", label: "Artifacts" },
+                  { id: "files", label: "Files" },
+                  { id: "compute", label: "Compute" },
+                  ...(mode === "agent" ? [{ id: "vps", label: "VPS & Git" }] : []),
+                  { id: "skills", label: "Skills & Mem" },
+                ].map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setToolCategory(cat.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                      toolCategory === cat.id ? "bg-primary text-white" : "glass-pill text-text-muted hover:text-text-main"
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+              {mode === "agent" && (
+                <>
+                  <div className="flex items-center justify-between gap-3 rounded-2xl glass-subcard px-3.5 py-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ShieldCheck className={`size-4 shrink-0 ${autoApproveAll ? "text-emerald-500" : "text-text-muted"}`} />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-text-main">Auto-approve non-terminal tools</p>
+                        <p className="text-[10px] text-text-muted">VPS Terminal always requires approval unless Always Allowed</p>
+                      </div>
+                    </div>
+                    <button type="button" onClick={() => setAutoApproveAll((v) => !v)} className={`h-6 w-11 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${autoApproveAll ? "bg-emerald-500" : "bg-black/20 dark:bg-white/20"}`}>
+                      <span className={`block size-5 rounded-full bg-white shadow transition-transform ${autoApproveAll ? "translate-x-5" : "translate-x-0"}`} />
+                    </button>
+                  </div>
+                  {Object.keys(alwaysAllowedTools).length > 0 && (
+                    <button type="button" onClick={() => setAlwaysAllowedTools({})} className="text-xs font-medium text-amber-500 hover:underline cursor-pointer">
+                      Reset Always-Allow Rules ({Object.keys(alwaysAllowedTools).length})
+                    </button>
+                  )}
+                </>
               )}
             </div>
             <div className="flex-1 overflow-y-auto p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2 custom-scrollbar">
-              {AGENT_TOOLS_CATALOG.map((tool) => {
+              {filteredModalTools.map((tool) => {
                 const Icon = tool.icon;
-                const active = !!enabledTools[tool.id];
+                const active = mode === "chat" && !chatWebSearch && (tool.id === "web_search" || tool.id === "web_fetch")
+                  ? false
+                  : Boolean(enabledTools[tool.id]);
                 return (
                   <button
                     key={tool.id}
                     type="button"
-                    onClick={() => setEnabledTools((prev) => ({ ...prev, [tool.id]: !prev[tool.id] }))}
+                    onClick={() => {
+                      if (mode === "chat" && (tool.id === "web_search" || tool.id === "web_fetch") && !chatWebSearch) {
+                        setChatWebSearch(true);
+                        setEnabledTools((prev) => ({ ...prev, [tool.id]: true }));
+                        return;
+                      }
+                      setEnabledTools((prev) => ({ ...prev, [tool.id]: !prev[tool.id] }));
+                    }}
                     className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${active ? "border-primary/35 bg-primary/8" : "glass-subcard opacity-65"}`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -3260,7 +3355,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           setWorkspaceOpen(false);
         }}
         onInvokeSkill={(skill) => {
-          setMode("agent");
+          const supportsChat = !Array.isArray(skill.modes) || skill.modes.includes("chat");
+          if (mode !== "agent" && !supportsChat) setMode("agent");
           setDraft(`/${skill.slug} `);
           setTimeout(() => textareaRef.current?.focus(), 20);
         }}

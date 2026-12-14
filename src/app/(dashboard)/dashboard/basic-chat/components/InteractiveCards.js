@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   HelpCircle,
   Check,
@@ -15,6 +15,8 @@ import {
   ChevronUp,
   Send,
   X,
+  Globe,
+  ExternalLink,
 } from "lucide-react";
 
 export function AskUserCard({ questionData, onSubmit, onSkip }) {
@@ -385,6 +387,165 @@ export function LiveTaskTracker({ plan = [], isRunning = false, onClear }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function getSourceOrigin(url = "") {
+  try {
+    const parsed = new URL(url);
+    return { origin: parsed.origin, host: parsed.hostname.replace(/^www\./, "") };
+  } catch {
+    return { origin: "", host: "source" };
+  }
+}
+
+function SourceFavicon({ url, sizeClass = "size-5" }) {
+  const [failed, setFailed] = useState(false);
+  const { origin, host } = getSourceOrigin(url);
+  const src = origin ? `/api/providers/favicon?url=${encodeURIComponent(origin)}` : "";
+  const letter = (host || "W").slice(0, 1).toUpperCase();
+
+  if (!src || failed) {
+    return (
+      <span className={`${sizeClass} rounded-full bg-bg border border-border/80 text-[9.5px] font-bold text-primary inline-flex items-center justify-center shrink-0`}>
+        {letter}
+      </span>
+    );
+  }
+
+  return (
+    <span className={`${sizeClass} rounded-full bg-white dark:bg-zinc-900 border border-border/75 overflow-hidden inline-flex items-center justify-center shrink-0`}>
+      <img
+        src={src}
+        alt={host}
+        onError={() => setFailed(true)}
+        className="size-3.5 object-contain"
+        loading="lazy"
+      />
+    </span>
+  );
+}
+
+export function CitationsCluster({ sources = [] }) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (ev) => {
+      if (containerRef.current && !containerRef.current.contains(ev.target)) {
+        setOpen(false);
+      }
+    };
+    const onEsc = (ev) => {
+      if (ev.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onOutside);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [open]);
+
+  if (!Array.isArray(sources) || sources.length === 0) return null;
+
+  const uniqueByHost = [];
+  const seenHosts = new Set();
+  for (const s of sources) {
+    const { host } = getSourceOrigin(s.url);
+    if (!seenHosts.has(host)) {
+      seenHosts.add(host);
+      uniqueByHost.push(s);
+    }
+  }
+  const stackItems = (uniqueByHost.length > 0 ? uniqueByHost : sources).slice(0, 5);
+  const overflowCount = Math.max(0, sources.length - stackItems.length);
+
+  return (
+    <div className="relative mt-3 inline-block max-w-full" ref={containerRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={`inline-flex items-center gap-2 pl-2 pr-2.5 h-8 rounded-full border transition-all cursor-pointer ${
+          open
+            ? "border-primary/45 bg-primary/10 text-text-main shadow-xs"
+            : "glass-pill hover:border-primary/40 text-text-main"
+        }`}
+        aria-expanded={open}
+      >
+        <span className="flex items-center -space-x-1.5">
+          {stackItems.map((item, idx) => (
+            <span key={`${item.url}-${idx}`} className="relative ring-2 ring-bg rounded-full" style={{ zIndex: 10 - idx }}>
+              <SourceFavicon url={item.url} sizeClass="size-5" />
+            </span>
+          ))}
+          {overflowCount > 0 && (
+            <span className="relative z-0 size-5 rounded-full ring-2 ring-bg bg-primary/16 text-primary text-[9.5px] font-mono font-bold inline-flex items-center justify-center">
+              +{overflowCount}
+            </span>
+          )}
+        </span>
+        <span className="text-[11.5px] font-semibold text-text-main whitespace-nowrap">
+          {sources.length} {sources.length === 1 ? "source" : "sources"}
+        </span>
+        <ChevronDown className={`size-3.5 text-text-muted transition-transform ${open ? "rotate-180 text-primary" : ""}`} />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-[calc(100%+8px)] z-30 w-[min(430px,88vw)] rounded-2xl glass-menu border border-border/70 overflow-hidden scale-in shadow-xl">
+          <div className="px-3.5 py-2.5 border-b border-border/50 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-text-main">
+              <Globe className="size-3.5 text-primary" />
+              <span>Cited Sources ({sources.length})</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="size-6 rounded-lg text-text-muted hover:text-text-main inline-flex items-center justify-center cursor-pointer"
+              aria-label="Close sources"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+          <div className="max-h-72 overflow-y-auto p-2 space-y-1 custom-scrollbar">
+            {sources.map((src, idx) => {
+              const { host } = getSourceOrigin(src.url);
+              return (
+                <a
+                  key={`${src.url}-${idx}`}
+                  href={src.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="group flex items-start gap-2.5 p-2.5 rounded-xl hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-colors"
+                >
+                  <div className="mt-0.5 shrink-0">
+                    <SourceFavicon url={src.url} sizeClass="size-6" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-mono text-text-muted truncate">{host}</span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-mono text-text-muted/80 shrink-0">
+                        <span>[{idx + 1}]</span>
+                        <ExternalLink className="size-2.5 opacity-70 group-hover:text-primary" />
+                      </span>
+                    </div>
+                    <p className="text-xs font-semibold text-text-main group-hover:text-primary transition-colors line-clamp-1 mt-0.5">
+                      {src.title || host}
+                    </p>
+                    {src.snippet && (
+                      <p className="text-[11px] text-text-muted line-clamp-2 mt-0.5 leading-relaxed">
+                        {src.snippet}
+                      </p>
+                    )}
+                  </div>
+                </a>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

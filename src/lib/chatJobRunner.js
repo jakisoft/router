@@ -18,6 +18,7 @@ const COMPACTION_CHAR_THRESHOLD = 175000;
 
 const APPROVAL_REQUIRED_TOOLS = new Set([
   "run_terminal",
+  "run_code",
   "run_tests",
   "install_package",
   "write_file",
@@ -26,7 +27,6 @@ const APPROVAL_REQUIRED_TOOLS = new Set([
   "install_skill",
   "delete_skill",
   "http_request",
-  "web_fetch",
 ]);
 
 const ALWAYS_PROMPT_UNLESS_EXPLICIT = new Set(["run_terminal", "install_package"]);
@@ -807,6 +807,7 @@ export function startChatRun({
   };
 
   const requestApproval = (toolName, args) => {
+    if (effectiveMode === "chat" && toolName === "write_file") return Promise.resolve("approve");
     if (!APPROVAL_REQUIRED_TOOLS.has(toolName)) return Promise.resolve("approve");
     if (run.alwaysAllowed[toolName]) return Promise.resolve("approve");
     if (run.autoApproveAll && !ALWAYS_PROMPT_UNLESS_EXPLICIT.has(toolName)) return Promise.resolve("approve");
@@ -951,11 +952,14 @@ export function startChatRun({
       }
 
       const isAgent = effectiveMode === "agent";
+      const hasTools = Array.isArray(tools) && tools.length > 0;
       const { dir: workspaceDir } = getSessionDir(safeSessionId);
-      const workspaceFiles = isAgent ? listWorkspaceFiles(safeSessionId) : [];
+      const workspaceFiles = hasTools ? listWorkspaceFiles(safeSessionId) : [];
       const workspaceContext = isAgent
-        ? `\n\n<workspace_environment>\nSession Workspace Directory (absolute VPS path): ${workspaceDir}\nCurrent workspace files (${workspaceFiles.length}): ${workspaceFiles.length > 0 ? workspaceFiles.slice(0, 40).map((f) => `${f.path} (${formatFileSize(f.size)})`).join(", ") : "(empty)"}\nAll workspace tools (read_file, write_file, patch_file, list_files, send_file) operate relative to ${workspaceDir}. send_file also accepts absolute VPS paths to copy and deliver files safely into chat.\n</workspace_environment>`
-        : "";
+        ? `\n\n<workspace_environment>\nSession Workspace Directory (absolute VPS path): ${workspaceDir}\nCurrent workspace files (${workspaceFiles.length}): ${workspaceFiles.length > 0 ? workspaceFiles.slice(0, 40).map((f) => `${f.path} (${formatFileSize(f.size)})`).join(", ") : "(empty)"}\nAll workspace tools (read_file, write_file, patch_file, list_files, send_file, move_file, archive_files) operate relative to ${workspaceDir}. send_file also accepts absolute VPS paths to copy and deliver files safely into chat.\n</workspace_environment>`
+        : hasTools && workspaceFiles.length > 0
+          ? `\n\n<session_files>\nUploaded/created files in this session (${workspaceFiles.length}): ${workspaceFiles.slice(0, 30).map((f) => `${f.path} (${formatFileSize(f.size)})`).join(", ")}\nUse read_file(path) to inspect text/code/PDF/DOCX/XLSX/PPTX/ZIP files.\n</session_files>`
+          : "";
 
       const lastUserMsg = [...baseMessages].reverse().find((m) => m.role === "user");
       const lastUserText = textValue(lastUserMsg?.content || "").trim();
@@ -970,10 +974,13 @@ export function startChatRun({
         } catch {}
       }
 
-      const skillsList = isAgent ? listAgentSkills() : [];
-      const memList = isAgent ? listMemories() : [];
+      const allSkills = hasTools ? listAgentSkills() : [];
+      const skillsList = isAgent
+        ? allSkills
+        : allSkills.filter((s) => !Array.isArray(s.modes) || s.modes.includes("chat"));
+      const memList = hasTools ? listMemories() : [];
       const skillsCatalog = skillsList.length > 0
-        ? `\n\n<available_skills>\nProgressive Disclosure: Scan this catalog before starting a task. Whenever the user's request matches a skill's description, AUTOMATICALLY call read_skill(slug) first to load its full instructions on-demand and follow them.\n${skillsList.map((s) => `- ${s.slug} (${s.name}): ${s.description || "Custom agent skill"}`).join("\n")}\n</available_skills>`
+        ? `\n\n<available_skills>\nProgressive Disclosure: Scan this catalog before starting a task. Whenever the user's request matches a skill's description, AUTOMATICALLY call read_skill(slug) first to load its full instructions on-demand and follow them.\n${skillsList.map((s) => `- ${s.slug} (${s.name}): ${s.description || "Custom skill"}`).join("\n")}\n</available_skills>`
         : "";
       const memSummary = memList.length > 0
         ? `\n\n<persistent_memory>\n${memList.slice(0, 12).map((m) => `- [${m.key}]: ${m.content}`).join("\n")}\n</persistent_memory>`
@@ -993,7 +1000,7 @@ export function startChatRun({
         role: m.role,
         content: m.role === "user"
           ? buildUserContent(m, safeSessionId)
-          : isAgent
+          : hasTools
             ? buildPreviousAssistantContent(m)
             : textValue(m.content),
       }));
@@ -1002,21 +1009,29 @@ export function startChatRun({
         ? [
             {
               role: "system",
-              content: `You are a Hermes/Claude-class autonomous AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd and background=true for >60s jobs), background job monitoring (process_status, stop_process), interactive clarifying questions (ask_user), plan proposals (propose_plan), live task checklist (update_plan), persistent memory (save_memory, search_memory, delete_memory), workspace file tools (list_files, find_files, grep_search, read_file, write_file, patch_file, delete_file, send_file), live web preview (preview_web), media tools (generate_svg, generate_image, generate_audio, generate_video), HTTP REST client (http_request), web_search & web_fetch, skills manager (list_skills, read_skill, install_skill, delete_skill), vps_info, router_status, calculator, and clock.${workspaceContext}${skillsCatalog}${memSummary}${activePlanSummary}${planModePrompt}${explicitSkillContext}${thinkingHint}${customSys}\n\nOperating rules:\n1. Never stop mid-task: work autonomously end-to-end across as many tool steps as needed until the task is genuinely complete.\n2. Whenever you need clarification, preferences, or a choice from the user (instead of writing plain A/B text options), call ask_user with clear structured options.\n3. For multi-step projects, publish and keep update_plan updated as steps move from pending -> in_progress -> done.\n4. For long-running commands (>60s like video rendering, large npm installs, builds), set background=true on run_terminal and monitor via process_status instead of blocking.\n5. Deliver created docs, code, media, and web previews with write_file/send_file/preview_web so they appear in chat and the Artifacts panel.\n6. Use crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Keep brief natural narration between tool phases.`,
+              content: `You are a Hermes/Claude-class autonomous AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd and background=true for >60s jobs), inline code execution (run_code), background job monitoring (process_status, stop_process), git inspection (git_tool), VPS services & health (check_services, vps_info), interactive clarifying questions (ask_user), plan proposals (propose_plan), live task checklist (update_plan), persistent memory (save_memory, search_memory, delete_memory), workspace file tools (list_files, find_files, grep_search, read_file, write_file, patch_file, move_file, archive_files, delete_file, send_file), live web preview (preview_web), media tools (generate_svg, generate_image, generate_audio, generate_video), HTTP REST client (http_request), live web_search & web_fetch, skills manager (list_skills, read_skill, install_skill, delete_skill), router_status, transform_data, encode_decode, convert_units, calculator, and clock.${workspaceContext}${skillsCatalog}${memSummary}${activePlanSummary}${planModePrompt}${explicitSkillContext}${thinkingHint}${customSys}\n\nOperating rules:\n1. Never stop mid-task: work autonomously end-to-end across as many tool steps as needed until the task is genuinely complete.\n2. Whenever you need clarification, preferences, or a choice from the user (instead of writing plain A/B text options), call ask_user with clear structured options.\n3. For multi-step projects, publish and keep update_plan updated as steps move from pending -> in_progress -> done.\n4. For long-running commands (>60s like video rendering, large npm installs, builds), set background=true on run_terminal and monitor via process_status instead of blocking.\n5. Deliver created docs, code, media, archives, and web previews with write_file/send_file/preview_web/archive_files so they appear in chat and the Artifacts panel.\n6. When using web_search or web_fetch, ground factual statements in the retrieved pages.\n7. Use crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Keep brief natural narration between tool phases.`,
             },
             ...convMsgs,
           ]
-        : [
-            ...(sampling?.systemPrompt?.trim() || thinkingHint
-              ? [{ role: "system", content: `${sampling?.systemPrompt?.trim() || ""}${thinkingHint}`.trim() }]
-              : []),
-            ...convMsgs,
-          ];
+        : hasTools
+          ? [
+              {
+                role: "system",
+                content: `You are a Claude-class conversational AI assistant inside JakyRouter Playground with live web search & page reading (web_search, web_fetch), interactive clarifying questions (ask_user), interactive Artifacts (preview_web, generate_svg, write_file, send_file), session file reading (list_files, read_file), skills (list_skills, read_skill), persistent memory (search_memory, save_memory), exact utilities (calculator, convert_units, encode_decode, transform_data, router_status, current_time).${workspaceContext}${skillsCatalog}${memSummary}${explicitSkillContext}${thinkingHint}${customSys}\n\nGuidelines:\n1. Use web_search (and web_fetch when deeper verification helps) for recent events, docs, prices, benchmarks, or anything requiring up-to-date facts; sources automatically display as rich citation cards below your reply.\n2. When requirements are genuinely ambiguous and need user choices, call ask_user instead of plain A/B text.\n3. For interactive web apps, slide decks, diagrams, or full documents, deliver them via preview_web, generate_svg, or write_file so they open cleanly in the Artifacts panel.\n4. Format replies in crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks).`,
+              },
+              ...convMsgs,
+            ]
+          : [
+              ...(sampling?.systemPrompt?.trim() || thinkingHint
+                ? [{ role: "system", content: `${sampling?.systemPrompt?.trim() || ""}${thinkingHint}`.trim() }]
+                : []),
+              ...convMsgs,
+            ];
 
       let lengthContinuations = 0;
 
       while (!run.userAborted && !run.controller.signal.aborted) {
-        if (isAgent) compactWorkingMessages(workingMessages);
+        if (hasTools) compactWorkingMessages(workingMessages);
         run.turnCount += 1;
 
         const turnThinkId = createUuidV4();
@@ -1049,7 +1064,7 @@ export function startChatRun({
         const turnResult = await executeTurnWithRetry({
           modelId: model.requestModel || model.id,
           messages: workingMessages,
-          tools: isAgent ? tools : [],
+          tools: hasTools ? tools : [],
           sampling,
           thinkingEffort,
           signal: run.controller.signal,
@@ -1067,7 +1082,7 @@ export function startChatRun({
               tb.durationMs = Date.now() - thinkStartedAt;
               emitDelta({ kind: "thinking", blockId: tb.id, content: tb.content, durationMs: tb.durationMs });
             }
-            const cleanVisible = isAgent ? stripFallbackXmlToolCalls(visible) : visible;
+            const cleanVisible = hasTools ? stripFallbackXmlToolCalls(visible) : visible;
             if (cleanVisible) {
               const blk = ensureTextBlock();
               blk.content = cleanVisible;
@@ -1091,11 +1106,11 @@ export function startChatRun({
         }
 
         let toolCalls = turnResult.toolCalls || [];
-        if (isAgent && toolCalls.length === 0 && finalVisibleRaw.includes("<tool_call>")) {
+        if (hasTools && toolCalls.length === 0 && finalVisibleRaw.includes("<tool_call>")) {
           toolCalls = parseFallbackXmlToolCalls(finalVisibleRaw);
         }
 
-        const cleanTurnText = isAgent ? stripFallbackXmlToolCalls(finalVisibleRaw) : finalVisibleRaw;
+        const cleanTurnText = hasTools ? stripFallbackXmlToolCalls(finalVisibleRaw) : finalVisibleRaw;
         if (cleanTurnText) {
           const blk = ensureTextBlock();
           blk.content = cleanTurnText;
@@ -1110,8 +1125,8 @@ export function startChatRun({
           continue;
         }
 
-        if (!isAgent || toolCalls.length === 0) {
-          if (run.steerQueue.length > 0 && isAgent) {
+        if (!hasTools || toolCalls.length === 0) {
+          if (run.steerQueue.length > 0 && hasTools) {
             const drained = run.steerQueue.splice(0, run.steerQueue.length);
             const combinedSteer = drained.map((s) => s.text).join("\n");
             workingMessages.push({ role: "assistant", content: cleanTurnText || "" });

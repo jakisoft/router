@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { assertPublicUrlResolved } from "@/shared/utils/ssrfGuard";
 import { getProviderConnections, getCombos } from "@/lib/localDb";
 import { getUsageStats } from "@/lib/usageDb";
@@ -13,6 +14,7 @@ import {
   writeWorkspaceFile,
   deleteWorkspaceFile,
   copyExternalFileToWorkspace,
+  buildWorkspaceZipBuffer,
   sanitizeSessionId,
   isTextFile,
 } from "@/lib/agentWorkspace";
@@ -66,6 +68,143 @@ function stripHtmlToText(html) {
     .replace(/[ \t]{2,}/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+function decodeXmlEntities(value) {
+  return String(value || "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, "\"")
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+function listZipEntries(buffer) {
+  const len = buffer.length;
+  const entries = [];
+  let eocd = -1;
+  for (let i = len - 22; i >= Math.max(0, len - 65558); i--) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd === -1) return entries;
+  const cdOffset = buffer.readUInt32LE(eocd + 16);
+  const cdSize = buffer.readUInt32LE(eocd + 12);
+  let pos = cdOffset;
+  const cdEnd = Math.min(len, cdOffset + cdSize);
+  while (pos + 46 <= cdEnd) {
+    if (buffer.readUInt32LE(pos) !== 0x02014b50) break;
+    const compression = buffer.readUInt16LE(pos + 10);
+    const compSize = buffer.readUInt32LE(pos + 20);
+    const uncompSize = buffer.readUInt32LE(pos + 24);
+    const nameLen = buffer.readUInt16LE(pos + 28);
+    const extraLen = buffer.readUInt16LE(pos + 30);
+    const commentLen = buffer.readUInt16LE(pos + 32);
+    const localHeaderOffset = buffer.readUInt32LE(pos + 42);
+    const entryName = buffer.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
+    entries.push({ name: entryName, compression, compSize, uncompSize, localHeaderOffset });
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+function readZipEntryBuffer(buffer, entry) {
+  if (!entry || entry.localHeaderOffset + 30 > buffer.length) return null;
+  const localNameLen = buffer.readUInt16LE(entry.localHeaderOffset + 26);
+  const localExtraLen = buffer.readUInt16LE(entry.localHeaderOffset + 28);
+  const dataStart = entry.localHeaderOffset + 30 + localNameLen + localExtraLen;
+  const raw = buffer.subarray(dataStart, Math.min(buffer.length, dataStart + entry.compSize));
+  if (entry.compression === 0) return raw;
+  if (entry.compression === 8) {
+    try { return zlib.inflateRawSync(raw); } catch { return null; }
+  }
+  return null;
+}
+
+function extractBinaryDocText(buffer, ext) {
+  if (ext === "docx") {
+    const entries = listZipEntries(buffer);
+    const docEntry = entries.find((e) => e.name === "word/document.xml");
+    const xmlBuf = readZipEntryBuffer(buffer, docEntry);
+    if (!xmlBuf) return "";
+    const xml = xmlBuf.toString("utf8").replace(/<w:p[^>]*>/g, "\n").replace(/<w:tab[^>]*\/>/g, "\t").replace(/<w:br[^>]*\/>/g, "\n");
+    const matches = xml.match(/<w:t[^>]*>[\s\S]*?<\/w:t>|\n|\t/g) || [];
+    return matches.map((t) => (t === "\n" || t === "\t" ? t : decodeXmlEntities(t.replace(/<[^>]+>/g, "")))).join("").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  if (ext === "xlsx") {
+    const entries = listZipEntries(buffer);
+    const sharedEntry = entries.find((e) => e.name === "xl/sharedStrings.xml");
+    const shared = [];
+    if (sharedEntry) {
+      const sBuf = readZipEntryBuffer(buffer, sharedEntry);
+      if (sBuf) {
+        for (const blk of (sBuf.toString("utf8").match(/<si[^>]*>[\s\S]*?<\/si>/g) || [])) {
+          shared.push((blk.match(/<t[^>]*>[\s\S]*?<\/t>/g) || []).map((t) => decodeXmlEntities(t.replace(/<[^>]+>/g, ""))).join(""));
+        }
+      }
+    }
+    const sheets = entries.filter((e) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(e.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const sections = [];
+    for (const se of sheets.slice(0, 10)) {
+      const buf = readZipEntryBuffer(buffer, se);
+      if (!buf) continue;
+      const lines = [];
+      for (const row of (buf.toString("utf8").match(/<row[^>]*>[\s\S]*?<\/row>/g) || []).slice(0, 300)) {
+        const vals = [];
+        for (const cell of (row.match(/<c\b[^>]*>[\s\S]*?<\/c>/g) || [])) {
+          const tMatch = /\bt="([^"]+)"/.exec(cell);
+          const cType = tMatch ? tMatch[1] : "";
+          const vMatch = /<v[^>]*>([\s\S]*?)<\/v>/.exec(cell);
+          const rawVal = vMatch ? decodeXmlEntities(vMatch[1]) : "";
+          vals.push(cType === "s" && shared[Number(rawVal)] !== undefined ? shared[Number(rawVal)] : rawVal);
+        }
+        if (vals.some(Boolean)) lines.push(vals.join(","));
+      }
+      if (lines.length) sections.push(`## ${se.name.split("/").pop()}\n${lines.join("\n")}`);
+    }
+    return sections.join("\n\n").trim();
+  }
+  if (ext === "pptx") {
+    const entries = listZipEntries(buffer).filter((e) => /^ppt\/slides\/slide\d+\.xml$/i.test(e.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const slides = [];
+    for (const se of entries.slice(0, 60)) {
+      const buf = readZipEntryBuffer(buffer, se);
+      if (!buf) continue;
+      const text = (buf.toString("utf8").match(/<a:t[^>]*>[\s\S]*?<\/a:t>/g) || []).map((t) => decodeXmlEntities(t.replace(/<[^>]+>/g, ""))).join(" ").trim();
+      if (text) slides.push(`### ${se.name.split("/").pop()}\n${text}`);
+    }
+    return slides.join("\n\n").trim();
+  }
+  if (ext === "zip") {
+    const entries = listZipEntries(buffer);
+    return entries.slice(0, 200).map((e) => `${e.name} (${e.uncompSize} B)`).join("\n");
+  }
+  if (ext === "pdf") {
+    const latin = buffer.toString("latin1");
+    const texts = [];
+    const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+    let match;
+    while ((match = streamRegex.exec(latin)) !== null) {
+      const dictSlice = latin.slice(Math.max(0, match.index - 240), match.index);
+      let decoded = "";
+      if (/\/FlateDecode\b/.test(dictSlice)) {
+        try { decoded = zlib.inflateSync(Buffer.from(match[1], "latin1")).toString("latin1"); } catch {}
+      } else if (!/\/DCTDecode\b|\/JPXDecode\b/.test(dictSlice)) {
+        decoded = match[1];
+      }
+      if (decoded && (decoded.includes("Tj") || decoded.includes("TJ"))) {
+        const parts = (decoded.match(/\((?:\\.|[^\\()])*\)/g) || []).map((t) => t.slice(1, -1).replace(/\\([()\\])/g, "$1"));
+        const line = parts.join("").replace(/[^\x09\x0A\x0D\x20-\x7E\u00A0-\uFFFF]/g, " ").trim();
+        if (line) texts.push(line);
+      }
+    }
+    return texts.join("\n\n").trim();
+  }
+  return "";
 }
 
 function buildSafeExecEnv(workspaceDir) {
@@ -301,6 +440,70 @@ async function runTerminal(sessionId, args) {
   return await execInWorkspace(sessionId, command, args?.timeoutMs, args?.cwd);
 }
 
+async function runCodeSnippet(sessionId, args) {
+  const lang = String(args?.language || "javascript").toLowerCase();
+  const code = String(args?.code || "");
+  if (!code.trim()) return { error: "Missing code parameter" };
+  const { dir } = getSessionDir(sessionId);
+  const id = crypto.randomUUID().slice(0, 8);
+  const isPython = lang === "python" || lang === "py" || lang === "python3";
+  const tmpName = `.run_${id}.${isPython ? "py" : "mjs"}`;
+  const fullPath = path.join(dir, tmpName);
+  fs.writeFileSync(fullPath, code, "utf8");
+  try {
+    const cmd = isPython ? `python3 "${tmpName}"` : `node "${tmpName}"`;
+    return await execInWorkspace(sessionId, cmd, args?.timeoutMs || 35000);
+  } finally {
+    try { fs.unlinkSync(fullPath); } catch {}
+  }
+}
+
+async function runGitTool(sessionId, args) {
+  const action = String(args?.action || "status").toLowerCase();
+  const cwd = args?.cwd || "workspace";
+  if (action === "status") return await execInWorkspace(sessionId, "git status -sb", 15000, cwd);
+  if (action === "log") {
+    const n = Math.min(30, Math.max(1, Number(args?.limit || 12)));
+    return await execInWorkspace(sessionId, `git log -n ${n} --oneline --decorate`, 15000, cwd);
+  }
+  if (action === "branch") return await execInWorkspace(sessionId, "git branch -a -v", 15000, cwd);
+  if (action === "diff") {
+    const target = String(args?.target || "").replace(/[^a-zA-Z0-9._/\-~^]/g, "");
+    return await execInWorkspace(sessionId, target ? `git diff ${target}` : "git diff --stat && git diff", 20000, cwd);
+  }
+  if (action === "show") {
+    const ref = String(args?.ref || "HEAD").replace(/[^a-zA-Z0-9._/\-~^]/g, "");
+    return await execInWorkspace(sessionId, `git show --stat ${ref}`, 15000, cwd);
+  }
+  return { error: `Unsupported git action: ${action}` };
+}
+
+async function runCheckServices(sessionId) {
+  const [pm2Res, portsRes] = await Promise.all([
+    execInWorkspace(sessionId, "pm2 jlist 2>/dev/null || echo '[]'", 8000, "/").catch(() => null),
+    execInWorkspace(sessionId, "ss -tulnp 2>/dev/null | head -n 35 || netstat -tulnp 2>/dev/null | head -n 35", 8000, "/").catch(() => null),
+  ]);
+  let pm2Apps = [];
+  try {
+    const parsed = JSON.parse(pm2Res?.stdout || "[]");
+    if (Array.isArray(parsed)) {
+      pm2Apps = parsed.map((a) => ({
+        id: a.pm_id,
+        name: a.name,
+        status: a.pm2_env?.status,
+        restarts: a.pm2_env?.restart_time,
+        cpu: a.monit?.cpu,
+        memoryMb: Math.round((a.monit?.memory || 0) / (1024 * 1024)),
+      }));
+    }
+  } catch {}
+  return {
+    pm2Count: pm2Apps.length,
+    pm2: pm2Apps,
+    listeningPorts: (portsRes?.stdout || "").trim(),
+  };
+}
+
 async function runVpsInfo(sessionId) {
   const memTotal = os.totalmem();
   const memFree = os.freemem();
@@ -417,6 +620,34 @@ function runPatchFile(sessionId, args) {
   const updated = replaceAll ? entry.text.split(target).join(replacement) : entry.text.replace(target, replacement);
   const saved = writeWorkspaceFile(sessionId, filePath, updated);
   return { patched: true, file: saved };
+}
+
+function runMoveFile(sessionId, args) {
+  const fromPath = String(args?.from || "").trim();
+  const toPath = String(args?.to || "").trim();
+  const copyOnly = Boolean(args?.copy);
+  if (!fromPath || !toPath) return { error: "from and to paths are required" };
+  const entry = readWorkspaceFile(sessionId, fromPath);
+  const saved = writeWorkspaceFile(sessionId, toPath, entry.buffer);
+  if (!copyOnly && entry.path !== saved.path) {
+    deleteWorkspaceFile(sessionId, entry.path);
+  }
+  return { ok: true, action: copyOnly ? "copied" : "moved", from: entry.path, file: saved };
+}
+
+function runArchiveFiles(sessionId, args) {
+  const rawName = String(args?.filename || `bundle_${Date.now()}.zip`).trim();
+  const zipName = rawName.toLowerCase().endsWith(".zip") ? rawName : `${rawName}.zip`;
+  const filterPaths = Array.isArray(args?.paths) && args.paths.length > 0 ? args.paths : null;
+  const { buffer, count } = buildWorkspaceZipBuffer(sessionId, filterPaths);
+  if (count === 0) return { error: "No matching workspace files to archive" };
+  const saved = writeWorkspaceFile(sessionId, zipName, buffer);
+  return {
+    archived: true,
+    fileCount: count,
+    file: saved,
+    deliverArtifact: args?.deliver !== false ? { ...saved, title: zipName } : null,
+  };
 }
 
 function runUpdatePlan(args) {
@@ -646,7 +877,7 @@ async function runWebFetch(args) {
       contentType,
       truncated,
       content: truncated ? `${text.slice(0, MAX_FETCH_CHARS)}...` : text,
-      sources: [{ title, url: res.url || url, snippet: text.slice(0, 180) }],
+      sources: [{ title, url: res.url || url, snippet: text.slice(0, 200) }],
     };
   } finally {
     clearTimeout(timeout);
@@ -655,8 +886,33 @@ async function runWebFetch(args) {
 
 async function runWebSearch(args) {
   const query = String(args?.query || "").trim();
-  const limit = Math.min(8, Math.max(1, Number(args?.max_results || 5)));
+  const limit = Math.min(10, Math.max(1, Number(args?.max_results || 6)));
   if (!query) return { error: "Missing query parameter" };
+
+  try {
+    const port = process.env.PORT || 20127;
+    const internalRes = await fetch(`http://127.0.0.1:${port}/api/v1/search`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, max_results: limit }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (internalRes.ok) {
+      const data = await internalRes.json().catch(() => null);
+      const rawItems = Array.isArray(data?.results) ? data.results : Array.isArray(data?.data) ? data.data : [];
+      const mapped = rawItems
+        .map((item) => ({
+          title: String(item.title || item.name || "").trim(),
+          url: String(item.url || item.link || "").trim(),
+          snippet: String(item.snippet || item.content || item.description || "").trim().slice(0, 260),
+        }))
+        .filter((x) => x.title && x.url)
+        .slice(0, limit);
+      if (mapped.length > 0) {
+        return { query, engine: "gateway", count: mapped.length, results: mapped, sources: mapped };
+      }
+    }
+  } catch {}
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
@@ -685,7 +941,7 @@ async function runWebSearch(args) {
       const snippet = stripHtmlToText(m[3] || m[4] || "");
       if (title && href) results.push({ title, url: href, snippet });
     }
-    return { query, count: results.length, results, sources: results };
+    return { query, engine: "duckduckgo", count: results.length, results, sources: results };
   } finally {
     clearTimeout(timeout);
   }
@@ -735,6 +991,68 @@ function runCalculator(args) {
   }
 }
 
+function runEncodeDecode(args) {
+  const op = String(args?.operation || "").toLowerCase();
+  const input = String(args?.input ?? "");
+  if (op === "uuid") return { operation: op, result: crypto.randomUUID() };
+  if (op === "base64_encode") return { operation: op, result: Buffer.from(input, "utf8").toString("base64") };
+  if (op === "base64_decode") return { operation: op, result: Buffer.from(input, "base64").toString("utf8") };
+  if (op === "url_encode") return { operation: op, result: encodeURIComponent(input) };
+  if (op === "url_decode") return { operation: op, result: decodeURIComponent(input) };
+  if (op === "sha256" || op === "sha512" || op === "md5") {
+    return { operation: op, result: crypto.createHash(op).update(input, "utf8").digest("hex") };
+  }
+  if (op === "jwt_decode") {
+    const parts = input.split(".");
+    if (parts.length < 2) return { error: "Invalid JWT token format" };
+    const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    return { operation: op, header, payload };
+  }
+  if (op === "timestamp") {
+    const num = Number(input);
+    const dt = Number.isFinite(num) && input.trim() !== ""
+      ? new Date(num > 1e12 ? num : num * 1000)
+      : new Date(input || Date.now());
+    if (Number.isNaN(dt.getTime())) return { error: "Invalid date or timestamp" };
+    return { operation: op, iso: dt.toISOString(), utc: dt.toUTCString(), unixSeconds: Math.floor(dt.getTime() / 1000), unixMs: dt.getTime() };
+  }
+  return { error: `Unsupported operation: ${op}` };
+}
+
+function runConvertUnits(args) {
+  const value = Number(args?.value);
+  const from = String(args?.from || "").toLowerCase().trim();
+  const to = String(args?.to || "").toLowerCase().trim();
+  if (!Number.isFinite(value) || !from || !to) return { error: "Provide numeric value, from unit, and to unit" };
+
+  if (["c", "f", "k"].includes(from) && ["c", "f", "k"].includes(to)) {
+    let celsius = value;
+    if (from === "f") celsius = (value - 32) * (5 / 9);
+    else if (from === "k") celsius = value - 273.15;
+    let out = celsius;
+    if (to === "f") out = celsius * (9 / 5) + 32;
+    else if (to === "k") out = celsius + 273.15;
+    return { value, from, to, result: Number(out.toFixed(6)) };
+  }
+
+  const tables = [
+    { m: 1, km: 1000, cm: 0.01, mm: 0.001, mi: 1609.344, yd: 0.9144, ft: 0.3048, in: 0.0254 },
+    { kg: 1, g: 0.001, mg: 1e-6, lb: 0.45359237, oz: 0.028349523125, t: 1000 },
+    { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3, tb: 1024 ** 4, bit: 0.125 },
+    { s: 1, ms: 0.001, min: 60, h: 3600, day: 86400, week: 604800 },
+    { ms_speed: 1, "m/s": 1, "km/h": 1 / 3.6, kmh: 1 / 3.6, mph: 0.44704, knot: 0.514444 },
+  ];
+
+  for (const tbl of tables) {
+    if (tbl[from] !== undefined && tbl[to] !== undefined) {
+      const result = (value * tbl[from]) / tbl[to];
+      return { value, from, to, result: Number(result.toPrecision(10)) };
+    }
+  }
+  return { error: `Cannot convert between '${from}' and '${to}'` };
+}
+
 function runCurrentTime() {
   const now = new Date();
   return { iso: now.toISOString(), utc: now.toUTCString(), unixSeconds: Math.floor(now.getTime() / 1000) };
@@ -745,6 +1063,19 @@ function runReadFile(sessionId, args) {
   if (!filePath) return { error: "Missing path parameter" };
   const entry = readWorkspaceFile(sessionId, filePath);
   if (entry.text === null) {
+    if (["pdf", "docx", "xlsx", "pptx", "zip"].includes(entry.ext)) {
+      const extracted = extractBinaryDocText(entry.buffer, entry.ext);
+      if (extracted) {
+        const truncated = extracted.length > MAX_READ_CHARS;
+        return {
+          path: entry.path,
+          size: entry.size,
+          ext: entry.ext,
+          truncated,
+          content: truncated ? `${extracted.slice(0, MAX_READ_CHARS)}\n[Truncated]` : extracted,
+        };
+      }
+    }
     return { path: entry.path, size: entry.size, kind: entry.kind, mimeType: entry.mimeType, note: "Binary media file; use send_file to deliver in chat." };
   }
   const startLine = Number(args?.startLine || 0);
@@ -869,6 +1200,9 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
   let result;
   if (cleanName === "update_plan") result = runUpdatePlan(safeArgs);
   else if (cleanName === "vps_info") result = await runVpsInfo(safeSession);
+  else if (cleanName === "check_services") result = await runCheckServices(safeSession);
+  else if (cleanName === "git_tool") result = await runGitTool(safeSession, safeArgs);
+  else if (cleanName === "run_code") result = await runCodeSnippet(safeSession, safeArgs);
   else if (cleanName === "save_memory") result = { saved: true, memory: saveMemory(safeArgs) };
   else if (cleanName === "search_memory") result = { memories: safeArgs?.query ? searchMemories(safeArgs.query) : listMemories().slice(0, 25) };
   else if (cleanName === "delete_memory") result = deleteMemory(safeArgs?.id || safeArgs?.key || "");
@@ -886,13 +1220,17 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
   else if (cleanName === "web_fetch") result = await runWebFetch(safeArgs);
   else if (cleanName === "router_status") result = await runRouterStatus();
   else if (cleanName === "calculator") result = runCalculator(safeArgs);
+  else if (cleanName === "encode_decode") result = runEncodeDecode(safeArgs);
+  else if (cleanName === "convert_units") result = runConvertUnits(safeArgs);
   else if (cleanName === "current_time") result = runCurrentTime();
   else if (cleanName === "list_files") result = { count: listWorkspaceFiles(safeSession).length, files: listWorkspaceFiles(safeSession) };
   else if (cleanName === "find_files") result = runFindFiles(safeSession, safeArgs);
   else if (cleanName === "grep_search") result = runGrepSearch(safeSession, safeArgs);
-  else if (cleanName === "read_file") result = runReadFile(safeSession, safeArgs);
+  else if (cleanName === "read_file" || cleanName === "read_document") result = runReadFile(safeSession, safeArgs);
   else if (cleanName === "write_file") result = runWriteFile(safeSession, safeArgs);
   else if (cleanName === "patch_file") result = runPatchFile(safeSession, safeArgs);
+  else if (cleanName === "move_file") result = runMoveFile(safeSession, safeArgs);
+  else if (cleanName === "archive_files") result = runArchiveFiles(safeSession, safeArgs);
   else if (cleanName === "delete_file") result = deleteWorkspaceFile(safeSession, safeArgs?.path || "");
   else if (cleanName === "send_file") result = runSendFile(safeSession, safeArgs);
   else if (cleanName === "generate_svg") result = runGenerateSvg(safeSession, safeArgs);
@@ -911,7 +1249,7 @@ export async function executeAgentTool({ name, arguments: args = {}, sessionId =
     result = rest;
   }
 
-  if (["run_terminal", "install_package", "install_skill", "delete_skill", "delete_file", "stop_process"].includes(cleanName)) {
+  if (["run_terminal", "run_code", "install_package", "install_skill", "delete_skill", "delete_file", "stop_process"].includes(cleanName)) {
     const detailText = cleanName === "run_terminal"
       ? `[${safeArgs?.cwd || "workspace"}${safeArgs?.background ? ":bg" : ""}] ${String(safeArgs?.command || "").slice(0, 200)}`
       : JSON.stringify(safeArgs || {}).slice(0, 200);
