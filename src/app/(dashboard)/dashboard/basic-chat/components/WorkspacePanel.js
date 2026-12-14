@@ -58,7 +58,9 @@ import {
   FolderUp,
   CheckSquare,
 } from "lucide-react";
+import { ConfirmModal } from "@/shared/components";
 import { useTheme } from "@/shared/hooks/useTheme";
+import { useTranslate } from "@/i18n/useTranslate";
 import MarkdownContent from "./MarkdownContent";
 import CodeEditorSurface from "./CodeEditorSurface";
 
@@ -192,6 +194,8 @@ export default function WorkspacePanel({
   onInvokeSkill,
 }) {
   const { isDark } = useTheme();
+  const { t } = useTranslate();
+  const [confirmAction, setConfirmAction] = useState(null);
   const [mounted, setMounted] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [expandedFull, setExpandedFull] = useState(false);
@@ -1254,7 +1258,7 @@ export default function WorkspacePanel({
                   >
                     {collapsed ? <ChevronRight className={`size-3.5 shrink-0 ${mutedTxt}`} /> : <ChevronDown className={`size-3.5 shrink-0 ${mutedTxt}`} />}
                     {collapsed ? <Folder className="size-3.5 text-amber-400 shrink-0" /> : <FolderOpen className="size-3.5 text-amber-400 shrink-0" />}
-                    <span className={`truncate font-medium ${touch ? "text-[13.5px]" : "text-[12.5px]"}`}>{node.name}</span>
+                    <span data-i18n-skip="true" className={`truncate font-medium ${touch ? "text-[13.5px]" : "text-[12.5px]"}`}>{node.name}</span>
                   </button>
 
                   <button
@@ -1264,7 +1268,7 @@ export default function WorkspacePanel({
                       setMobileActionPath((cur) => (cur === menuKey ? "" : menuKey));
                     }}
                     className={`${touch ? "size-8" : "size-6.5 opacity-0 group-hover:opacity-100 focus:opacity-100"} ${actionsOpen ? "opacity-100 bg-primary/15 text-primary" : `${mutedTxt} ${hoverItem}`} rounded-lg inline-flex items-center justify-center shrink-0 transition-opacity cursor-pointer`}
-                    aria-label="Folder actions"
+                    aria-label={t("Folder actions")}
                   >
                     <MoreHorizontal className="size-4" />
                   </button>
@@ -1319,7 +1323,15 @@ export default function WorkspacePanel({
                 <div className={`my-1 border-t ${borderCol}`} />
                 <button
                   type="button"
-                  onClick={() => handleDeletePath(node.path)}
+                  onClick={() => {
+                    setMobileActionPath("");
+                    setConfirmAction({
+                      title: t("Delete Folder?"),
+                      message: `${node.path}\n\n${t("This folder and all files inside it will be permanently removed from the workspace.")}`,
+                      confirmText: t("Delete Folder"),
+                      onConfirm: () => handleDeletePath(node.path),
+                    });
+                  }}
                   className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left text-rose-500 hover:bg-rose-500/12 cursor-pointer"
                 >
                   <Trash2 className="size-3.5 shrink-0" /><span>Delete Folder</span>
@@ -1389,7 +1401,7 @@ export default function WorkspacePanel({
                   className="flex-1 flex items-center gap-2 min-w-0 h-full text-left cursor-pointer"
                 >
                   <Icon className={`size-3.5 shrink-0 ${color}`} />
-                  <span className={`truncate ${touch ? "text-[13.5px]" : "text-[12.5px]"}`}>{node.name}</span>
+                  <span data-i18n-skip="true" className={`truncate ${touch ? "text-[13.5px]" : "text-[12.5px]"}`}>{node.name}</span>
                   {isDirty && <span className="size-1.5 rounded-full bg-amber-400 shrink-0" />}
                 </button>
 
@@ -1400,7 +1412,7 @@ export default function WorkspacePanel({
                     setMobileActionPath((cur) => (cur === menuKey ? "" : menuKey));
                   }}
                   className={`${touch ? "size-8" : "size-6.5 opacity-0 group-hover:opacity-100 focus:opacity-100"} ${actionsOpen ? "opacity-100 bg-primary/15 text-primary" : `${mutedTxt} ${hoverItem}`} rounded-lg inline-flex items-center justify-center shrink-0 transition-opacity cursor-pointer`}
-                  aria-label="File actions"
+                  aria-label={t("File actions")}
                 >
                   <MoreHorizontal className="size-4" />
                 </button>
@@ -1469,7 +1481,15 @@ export default function WorkspacePanel({
               <div className={`my-1 border-t ${borderCol}`} />
               <button
                 type="button"
-                onClick={() => handleDeletePath(file.path)}
+                onClick={() => {
+                  setMobileActionPath("");
+                  setConfirmAction({
+                    title: t("Delete File?"),
+                    message: `${file.path}\n\n${t("This file will be permanently deleted from the workspace.")}`,
+                    confirmText: t("Delete File"),
+                    onConfirm: () => handleDeletePath(file.path),
+                  });
+                }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left text-rose-500 hover:bg-rose-500/12 cursor-pointer"
               >
                 <Trash2 className="size-3.5 shrink-0" /><span>Delete File</span>
@@ -1508,7 +1528,7 @@ export default function WorkspacePanel({
                 setCreatingFile((v) => !v);
               }}
               className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${creatingFile ? "bg-primary text-white" : `${mutedTxt} ${hoverItem}`}`}
-              title="New File"
+              title={t("New File")}
             >
               <FilePlus2 className="size-3.5" />
             </button>
@@ -1519,15 +1539,15 @@ export default function WorkspacePanel({
                 setCreatingFolder((v) => !v);
               }}
               className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${creatingFolder ? "bg-primary text-white" : `${mutedTxt} ${hoverItem}`}`}
-              title="New Folder / Multi-Folder"
+              title={t("New Folder / Multi-Folder")}
             >
               <FolderPlus className="size-3.5" />
             </button>
-            <button type="button" onClick={() => uploadInputRef.current?.click()} disabled={busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Upload Files">
+            <button type="button" onClick={() => uploadInputRef.current?.click()} disabled={busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title={t("Upload Files")}>
               <Upload className="size-3.5" />
             </button>
             <input ref={uploadInputRef} type="file" multiple className="hidden" onChange={(e) => { uploadFilesList(e.target.files, false); e.target.value = ""; }} />
-            <button type="button" onClick={() => uploadFolderInputRef.current?.click()} disabled={busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Upload Folder">
+            <button type="button" onClick={() => uploadFolderInputRef.current?.click()} disabled={busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title={t("Upload Folder")}>
               <FolderUp className="size-3.5" />
             </button>
             <input ref={uploadFolderInputRef} type="file" webkitdirectory="" directory="" multiple className="hidden" onChange={(e) => { uploadFilesList(e.target.files, true); e.target.value = ""; }} />
@@ -1538,11 +1558,11 @@ export default function WorkspacePanel({
                 setSelectedPaths({});
               }}
               className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${selectMode ? "bg-primary/18 text-primary" : `${mutedTxt} ${hoverItem}`}`}
-              title="Select Multiple"
+              title={t("Select Multiple")}
             >
               <CheckSquare className="size-3.5" />
             </button>
-            <button type="button" onClick={onRefreshFiles} disabled={loadingFiles || busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Refresh">
+            <button type="button" onClick={onRefreshFiles} disabled={loadingFiles || busy} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title={t("Refresh")}>
               <RefreshCw className={`size-3.5 ${loadingFiles ? "animate-spin" : ""}`} />
             </button>
           </div>
@@ -1550,7 +1570,7 @@ export default function WorkspacePanel({
 
         <div className="relative">
           <Search className={`size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedTxt}`} />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search files & folders..." className={`w-full h-8 pl-8 pr-2.5 rounded-lg text-xs focus:outline-none focus:border-primary/50 ${inputStyle}`} />
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("Search files & folders...")} className={`w-full h-8 pl-8 pr-2.5 rounded-lg text-xs focus:outline-none focus:border-primary/50 ${inputStyle}`} />
         </div>
 
         {selectMode && (
@@ -1589,17 +1609,24 @@ export default function WorkspacePanel({
                   target="_blank"
                   rel="noreferrer"
                   className={`inline-flex items-center justify-center gap-1 h-7.5 px-2.5 rounded-lg border ${borderCol} text-[11px] font-medium ${strongTxt}`}
-                  title="Download selected as ZIP"
+                  title={t("Download selected as ZIP")}
                 >
                   <Download className="size-3" />
                 </a>
                 <button
                   type="button"
-                  onClick={handleBulkDelete}
+                  onClick={() =>
+                    setConfirmAction({
+                      title: t("Delete Selected Items?"),
+                      message: `${selectedPathList.length} ${t("selected workspace item(s) will be permanently deleted.")}`,
+                      confirmText: `${t("Delete")} (${selectedPathList.length})`,
+                      onConfirm: handleBulkDelete,
+                    })
+                  }
                   disabled={busy}
                   className="flex-1 inline-flex items-center justify-center gap-1 h-7.5 px-2 rounded-lg bg-rose-500/15 text-rose-500 text-[11px] font-semibold cursor-pointer"
                 >
-                  <Trash2 className="size-3" /><span>Delete ({selectedPathList.length})</span>
+                  <Trash2 className="size-3" /><span>{t("Delete")} ({selectedPathList.length})</span>
                 </button>
               </div>
             )}
@@ -1628,8 +1655,8 @@ export default function WorkspacePanel({
         {creatingFile && (
           <form onSubmit={handleCreateFile} className={`p-2.5 rounded-xl border ${borderCol} ${barBg} space-y-2`}>
             <p className={`text-[10.5px] font-semibold uppercase tracking-wider ${mutedTxt}`}>Create File</p>
-            <input type="text" value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="src/App.jsx or index.html" className={`w-full h-8 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} autoFocus required />
-            <textarea value={newContent} onChange={(e) => setNewContent(e.target.value)} placeholder="File contents (optional)..." rows={3} className={`w-full p-2 rounded-lg text-xs font-mono resize-none focus:outline-none ${inputStyle}`} />
+            <input type="text" value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder={t("src/App.jsx or index.html")} className={`w-full h-8 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} autoFocus required />
+            <textarea value={newContent} onChange={(e) => setNewContent(e.target.value)} placeholder={t("File contents (optional)...")} rows={3} className={`w-full p-2 rounded-lg text-xs font-mono resize-none focus:outline-none ${inputStyle}`} />
             <div className="flex justify-end gap-1.5">
               <button type="button" onClick={() => setCreatingFile(false)} className={`h-7 px-2.5 rounded-lg text-xs ${mutedTxt} ${hoverItem} cursor-pointer`}>Cancel</button>
               <button type="submit" disabled={busy || !newPath.trim()} className="h-7 px-3 rounded-lg bg-primary text-white text-xs font-semibold cursor-pointer disabled:opacity-50">Create</button>
@@ -1706,7 +1733,7 @@ export default function WorkspacePanel({
                 onClick={() => setCanvasMode("code")}
                 className={`w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-xl border ${borderCol} text-xs font-semibold ${strongTxt} ${hoverItem} cursor-pointer`}
               >
-                <Code2 className="size-3.5" /><span>Browse {files.length} Workspace Files</span>
+                <Code2 className="size-3.5" /><span>{t("Browse Workspace Files")} ({files.length})</span>
               </button>
             )}
           </div>
@@ -1782,7 +1809,7 @@ export default function WorkspacePanel({
       }
       if (prevIsMarkdown) {
         return (
-          <div className={`h-full overflow-y-auto p-6 sm:p-8 custom-scrollbar ${surface}`}>
+          <div className={`h-full overflow-y-auto p-6 sm:p-8 custom-scrollbar ${surface}`} data-i18n-skip="true">
             <div className="max-w-2xl mx-auto">
               <MarkdownContent content={activePrevText || ""} />
             </div>
@@ -1900,7 +1927,7 @@ export default function WorkspacePanel({
                   <RotateCw className="size-3.5" />
                 </button>
                 {activePreviewExternalUrl && (
-                  <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-8 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} shrink-0`} title="Open in new tab">
+                  <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-8 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} shrink-0`} title={t("Open in new tab")}>
                     <ExternalLink className="size-3.5" />
                   </a>
                 )}
@@ -1939,8 +1966,8 @@ export default function WorkspacePanel({
                   type="button"
                   onClick={() => setMobileFilesDrawer(true)}
                   className={`size-8.5 rounded-xl border ${borderCol} ${surface} inline-flex items-center justify-center shrink-0 cursor-pointer ${strongTxt}`}
-                  aria-label="Open file explorer"
-                  title="File Explorer"
+                  aria-label={t("Open file explorer")}
+                  title={t("File Explorer")}
                 >
                   <PanelLeft className="size-4" />
                 </button>
@@ -1950,8 +1977,8 @@ export default function WorkspacePanel({
                   className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
                 >
                   <ActiveIcon className={`size-3.5 shrink-0 ${activeVisual.color}`} />
-                  <span className={`text-xs font-mono truncate ${strongTxt}`}>
-                    {activeCodeItem ? (activeCodeItem.path || activeCodeItem.name) : `Files (${files.length})`}
+                  <span data-i18n-skip="true" className={`text-xs font-mono truncate ${strongTxt}`}>
+                    {activeCodeItem ? (activeCodeItem.path || activeCodeItem.name) : `${t("Files")} (${files.length})`}
                   </span>
                   {activeCodeDirty && <span className="size-1.5 rounded-full bg-amber-400 shrink-0" />}
                 </button>
@@ -1970,12 +1997,12 @@ export default function WorkspacePanel({
                   </button>
                 )}
                 {activeCodeItem && !codeIsBinary && (
-                  <button type="button" onClick={handleCopyCode} className={`size-8.5 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer`} title="Copy">
+                  <button type="button" onClick={handleCopyCode} className={`size-8.5 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer`} title={t("Copy")}>
                     {copiedKey === activeCodeKey ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
                   </button>
                 )}
                 {activeCodeItem && (
-                  <button type="button" onClick={() => handleDownloadItem(activeCodeItem, activeCodeDirty ? activeCodeText : null)} className={`size-8.5 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer`} title="Download">
+                  <button type="button" onClick={() => handleDownloadItem(activeCodeItem, activeCodeDirty ? activeCodeText : null)} className={`size-8.5 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer`} title={t("Download")}>
                     <Download className="size-3.5" />
                   </button>
                 )}
@@ -1988,12 +2015,12 @@ export default function WorkspacePanel({
                   type="button"
                   onClick={() => setTreeOpen((v) => !v)}
                   className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${treeOpen ? `${strongTxt} bg-black/[0.06] dark:bg-white/[0.08]` : `${mutedTxt} ${hoverItem}`}`}
-                  title="Toggle File Tree"
+                  title={t("Toggle File Tree")}
                 >
                   <PanelLeft className="size-3.5" />
                 </button>
                 {activeCodeItem ? (
-                  <div className="flex items-center gap-1 text-xs font-mono min-w-0 truncate">
+                  <div data-i18n-skip="true" className="flex items-center gap-1 text-xs font-mono min-w-0 truncate">
                     {pathParts.map((part, idx) => (
                       <span key={idx} className="inline-flex items-center gap-1 min-w-0">
                         {idx > 0 && <ChevronRight className={`size-3 shrink-0 opacity-45 ${mutedTxt}`} />}
@@ -2021,28 +2048,28 @@ export default function WorkspacePanel({
                           ? "bg-emerald-500/15 text-emerald-500"
                           : `${mutedTxt} opacity-45 cursor-default`
                       }`}
-                      title="Save (Ctrl+S)"
+                      title={t("Save (Ctrl+S)")}
                     >
                       {savingKey === activeCodeKey ? <Loader2 className="size-3 animate-spin" /> : savedBadgeKey === activeCodeKey ? <Check className="size-3" /> : <Save className="size-3" />}
-                      <span>{savedBadgeKey === activeCodeKey ? "Saved" : "Save"}</span>
+                      <span>{savedBadgeKey === activeCodeKey ? t("Saved") : t("Save")}</span>
                     </button>
                   )}
                   {!codeIsBinary && (
                     <>
-                      <button type="button" onClick={() => setWordWrap((v) => !v)} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${wordWrap ? "text-primary bg-primary/12" : `${mutedTxt} ${hoverItem}`}`} title="Toggle Word Wrap">
+                      <button type="button" onClick={() => setWordWrap((v) => !v)} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${wordWrap ? "text-primary bg-primary/12" : `${mutedTxt} ${hoverItem}`}`} title={t("Toggle Word Wrap")}>
                         <WrapText className="size-3.5" />
                       </button>
-                      <button type="button" onClick={handleCopyCode} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Copy code">
+                      <button type="button" onClick={handleCopyCode} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title={t("Copy code")}>
                         {copiedKey === activeCodeKey ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
                       </button>
                     </>
                   )}
                   {activeCodeItem.path && onAttachToChat && (
-                    <button type="button" onClick={() => onAttachToChat(activeCodeItem)} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Reference in chat">
+                    <button type="button" onClick={() => onAttachToChat(activeCodeItem)} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title={t("Reference in Chat")}>
                       <Paperclip className="size-3.5" />
                     </button>
                   )}
-                  <button type="button" onClick={() => handleDownloadItem(activeCodeItem, activeCodeDirty ? activeCodeText : null)} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title="Download">
+                  <button type="button" onClick={() => handleDownloadItem(activeCodeItem, activeCodeDirty ? activeCodeText : null)} className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`} title={t("Download")}>
                     <Download className="size-3.5" />
                   </button>
                 </div>
@@ -2123,7 +2150,7 @@ export default function WorkspacePanel({
       {consoleSub === "jobs" ? (
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5 custom-scrollbar">
           <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span className="inline-flex items-center gap-1.5"><ActivitySquare className="size-3.5 text-primary" />{runningBgCount} running / {bgProcesses.length} total</span>
+            <span className="inline-flex items-center gap-1.5"><ActivitySquare className="size-3.5 text-primary" />{runningBgCount} {t("running")} / {bgProcesses.length} {t("total")}</span>
             <button type="button" onClick={fetchBgProcesses} className="text-primary hover:underline cursor-pointer">Refresh</button>
           </div>
           {bgProcesses.length === 0 ? (
@@ -2180,7 +2207,7 @@ export default function WorkspacePanel({
               </div>
             ) : (
               termLogs.map((entry) => (
-                <div key={entry.id} className="space-y-1.5 border-b border-white/10 pb-3 last:border-b-0">
+                <div key={entry.id} data-i18n-skip="true" className="space-y-1.5 border-b border-white/10 pb-3 last:border-b-0">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="text-emerald-400 select-none">$</span>
@@ -2233,7 +2260,7 @@ export default function WorkspacePanel({
                   setTermCmd(next >= 0 ? cmdHistory[next] : "");
                 }
               }}
-              placeholder="Run command..."
+              placeholder={t("Run command...")}
               className="flex-1 h-9 px-3 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-primary/60"
               disabled={termRunning}
             />
@@ -2260,7 +2287,7 @@ export default function WorkspacePanel({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className={`text-xs font-semibold ${strongTxt}`}>Task Progress</p>
-                <p className={`text-[11px] mt-0.5 ${mutedTxt}`}>{doneTaskCount} of {plan.length} completed</p>
+                <p className={`text-[11px] mt-0.5 ${mutedTxt}`}>{doneTaskCount} / {plan.length} {t("completed")}</p>
               </div>
               {!isRunning && onClearPlan && (
                 <button type="button" onClick={onClearPlan} className={`h-7.5 px-3 rounded-lg border ${borderCol} text-xs ${mutedTxt} hover:text-rose-400 cursor-pointer`}>Clear</button>
@@ -2310,12 +2337,12 @@ export default function WorkspacePanel({
         {editingSkill && (
           <form onSubmit={handleInstallOrUpdateSkill} className={`rounded-2xl border ${borderCol} ${barBg} p-3.5 space-y-2.5`}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input type="text" value={skillSlug} onChange={(e) => setSkillSlug(e.target.value)} placeholder="slug (e.g. sql-pro)" className={`h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} />
-              <input type="text" value={skillName} onChange={(e) => setSkillName(e.target.value)} placeholder="Display Name" className={`h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputStyle}`} />
+              <input type="text" value={skillSlug} onChange={(e) => setSkillSlug(e.target.value)} placeholder={t("slug (e.g. sql-pro)")} className={`h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} />
+              <input type="text" value={skillName} onChange={(e) => setSkillName(e.target.value)} placeholder={t("Display Name")} className={`h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputStyle}`} />
             </div>
-            <input type="url" value={skillUrl} onChange={(e) => setSkillUrl(e.target.value)} placeholder="Or raw SKILL.md URL (optional)" className={`w-full h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} />
-            <input type="text" value={skillDesc} onChange={(e) => setSkillDesc(e.target.value)} placeholder="Short description" className={`w-full h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputStyle}`} />
-            <textarea value={skillBody} onChange={(e) => setSkillBody(e.target.value)} placeholder="SKILL.md instructions..." rows={4} className={`w-full p-2.5 rounded-lg text-xs font-mono resize-none focus:outline-none ${inputStyle}`} />
+            <input type="url" value={skillUrl} onChange={(e) => setSkillUrl(e.target.value)} placeholder={t("Or raw SKILL.md URL (optional)")} className={`w-full h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} />
+            <input type="text" value={skillDesc} onChange={(e) => setSkillDesc(e.target.value)} placeholder={t("Short description")} className={`w-full h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputStyle}`} />
+            <textarea value={skillBody} onChange={(e) => setSkillBody(e.target.value)} placeholder={t("SKILL.md instructions...")} rows={4} className={`w-full p-2.5 rounded-lg text-xs font-mono resize-none focus:outline-none ${inputStyle}`} />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEditingSkill(false)} className={`h-8 px-3 rounded-lg text-xs ${mutedTxt} ${hoverItem} cursor-pointer`}>Cancel</button>
               <button type="submit" disabled={busy || (!skillUrl.trim() && !skillBody.trim())} className="h-8 px-3.5 rounded-lg bg-primary text-white text-xs font-semibold cursor-pointer disabled:opacity-50">Save</button>
@@ -2325,7 +2352,7 @@ export default function WorkspacePanel({
 
         <div className="relative">
           <Search className={`size-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${mutedTxt}`} />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search skills..." className={`w-full h-9 pl-9 pr-3 rounded-xl text-xs focus:outline-none ${inputStyle}`} />
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("Search skills...")} className={`w-full h-9 pl-9 pr-3 rounded-xl text-xs focus:outline-none ${inputStyle}`} />
         </div>
       </div>
 
@@ -2354,10 +2381,23 @@ export default function WorkspacePanel({
                   </button>
                 )}
                 <button type="button" onClick={() => { onInvokeSkill?.(skill); if (isMobile) onClose?.(); }} className="inline-flex items-center gap-1 h-7.5 px-3 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 text-xs font-semibold cursor-pointer">
-                  <span>Use /{skill.slug}</span>
+                  <span>{t("Use")} /{skill.slug}</span>
                 </button>
                 {!skill.builtin && (
-                  <button type="button" onClick={() => handleDeleteSkill(skill.slug)} disabled={busy} className="size-7.5 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 inline-flex items-center justify-center cursor-pointer">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmAction({
+                        title: t("Delete Skill?"),
+                        message: `/${skill.slug}\n\n${t("This custom skill will be permanently removed.")}`,
+                        confirmText: t("Delete Skill"),
+                        onConfirm: () => handleDeleteSkill(skill.slug),
+                      })
+                    }
+                    disabled={busy}
+                    title={t("Delete")}
+                    className="size-7.5 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 inline-flex items-center justify-center cursor-pointer"
+                  >
                     <Trash2 className="size-3.5" />
                   </button>
                 )}
@@ -2373,7 +2413,7 @@ export default function WorkspacePanel({
     <div className="flex-1 flex flex-col min-h-0">
       <div className={`p-4 border-b ${borderCol} space-y-3 shrink-0`}>
         <div className="flex items-center justify-between gap-2">
-          <p className={`text-xs ${mutedTxt}`}>Auto-injected ({Math.min(12, memories.length)}/{memories.length} active)</p>
+          <p className={`text-xs ${mutedTxt}`}>{t("Auto-injected")} ({Math.min(12, memories.length)}/{memories.length} {t("active")})</p>
           <button type="button" onClick={() => { setMemKey(""); setMemContent(""); setMemTags(""); setEditingMem((v) => !v); }} className="inline-flex items-center gap-1 h-8 px-3 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer">
             <Plus className="size-3.5" /><span>Add Memory</span>
           </button>
@@ -2381,9 +2421,9 @@ export default function WorkspacePanel({
 
         {editingMem && (
           <form onSubmit={handleSaveMemory} className={`rounded-2xl border ${borderCol} ${barBg} p-3.5 space-y-2.5`}>
-            <input type="text" value={memKey} onChange={(e) => setMemKey(e.target.value)} placeholder="Key (e.g. coding_style)" className={`w-full h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} />
-            <textarea value={memContent} onChange={(e) => setMemContent(e.target.value)} placeholder="Fact or preference..." rows={3} className={`w-full p-2.5 rounded-lg text-xs resize-none focus:outline-none ${inputStyle}`} required />
-            <input type="text" value={memTags} onChange={(e) => setMemTags(e.target.value)} placeholder="Tags comma-separated (optional)" className={`w-full h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputStyle}`} />
+            <input type="text" value={memKey} onChange={(e) => setMemKey(e.target.value)} placeholder={t("Key (e.g. coding_style)")} className={`w-full h-8.5 px-2.5 rounded-lg text-xs font-mono focus:outline-none ${inputStyle}`} />
+            <textarea value={memContent} onChange={(e) => setMemContent(e.target.value)} placeholder={t("Fact or preference...")} rows={3} className={`w-full p-2.5 rounded-lg text-xs resize-none focus:outline-none ${inputStyle}`} required />
+            <input type="text" value={memTags} onChange={(e) => setMemTags(e.target.value)} placeholder={t("Tags comma-separated (optional)")} className={`w-full h-8.5 px-2.5 rounded-lg text-xs focus:outline-none ${inputStyle}`} />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEditingMem(false)} className={`h-8 px-3 rounded-lg text-xs ${mutedTxt} ${hoverItem} cursor-pointer`}>Cancel</button>
               <button type="submit" disabled={busy || !memContent.trim()} className="h-8 px-3.5 rounded-lg bg-primary text-white text-xs font-semibold cursor-pointer disabled:opacity-50">Save</button>
@@ -2393,7 +2433,7 @@ export default function WorkspacePanel({
 
         <div className="relative">
           <Search className={`size-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${mutedTxt}`} />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search memory..." className={`w-full h-9 pl-9 pr-3 rounded-xl text-xs focus:outline-none ${inputStyle}`} />
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("Search memory...")} className={`w-full h-9 pl-9 pr-3 rounded-xl text-xs focus:outline-none ${inputStyle}`} />
         </div>
       </div>
 
@@ -2408,13 +2448,28 @@ export default function WorkspacePanel({
           filteredMemories.map((m) => (
             <div key={m.id} className={`rounded-2xl border ${borderCol} ${barBg} p-4 space-y-2`}>
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
+                <div data-i18n-skip="true" className="min-w-0 flex-1">
                   <p className="text-xs font-mono font-bold text-primary truncate">{m.key}</p>
                   <p className={`text-xs mt-1 leading-relaxed whitespace-pre-wrap break-words ${strongTxt}`}>{m.content}</p>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <button type="button" onClick={() => { setMemKey(m.key || ""); setMemContent(m.content || ""); setMemTags((m.tags || []).join(", ")); setEditingMem(true); }} className={`size-7 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`} title="Edit"><Pencil className="size-3.5" /></button>
-                  <button type="button" onClick={() => handleDeleteMemory(m.id)} disabled={busy} className="size-7 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 inline-flex items-center justify-center cursor-pointer" title="Delete"><Trash2 className="size-3.5" /></button>
+                  <button type="button" onClick={() => { setMemKey(m.key || ""); setMemContent(m.content || ""); setMemTags((m.tags || []).join(", ")); setEditingMem(true); }} className={`size-7 rounded-lg inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`} title={t("Edit")}><Pencil className="size-3.5" /></button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmAction({
+                        title: t("Delete Memory?"),
+                        message: `${m.key || m.content?.slice(0, 60)}\n\n${t("This saved memory will be permanently deleted.")}`,
+                        confirmText: t("Delete Memory"),
+                        onConfirm: () => handleDeleteMemory(m.id),
+                      })
+                    }
+                    disabled={busy}
+                    className="size-7 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 inline-flex items-center justify-center cursor-pointer"
+                    title={t("Delete")}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
                 </div>
               </div>
               {m.tags?.length > 0 && (
@@ -2439,7 +2494,7 @@ export default function WorkspacePanel({
             ? "bg-primary/15 text-primary"
             : `${mutedTxt} ${hoverItem}`
         }`}
-        title="Tasks, Skills & Memory"
+        title={t("Tasks, Skills & Memory")}
       >
         <SlidersHorizontal className="size-4" />
         {plan.length > 0 && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary" />}
@@ -2495,10 +2550,35 @@ export default function WorkspacePanel({
     </div>
   );
 
+  const confirmModalPortal = mounted && confirmAction
+    ? createPortal(
+        <ConfirmModal
+          isOpen={Boolean(confirmAction)}
+          onClose={() => !busy && setConfirmAction(null)}
+          onConfirm={async () => {
+            const action = confirmAction;
+            if (!action?.onConfirm) return;
+            await action.onConfirm();
+            setConfirmAction(null);
+          }}
+          title={confirmAction.title}
+          message={confirmAction.message}
+          confirmText={confirmAction.confirmText || t("Delete")}
+          cancelText={t("Cancel")}
+          variant="danger"
+          loading={busy}
+          zIndexClass="z-[95]"
+        />,
+        document.body
+      )
+    : null;
+
   if (isMobile) {
     if (!mounted) return null;
-    return createPortal(
-      <div className={`fixed inset-0 z-[70] h-dvh w-screen flex flex-col overflow-hidden glass-stage ${surface}`}>
+    return (
+      <>
+        {createPortal(
+          <div className={`fixed inset-0 z-[70] h-dvh w-screen flex flex-col overflow-hidden glass-stage ${surface}`}>
         <header className={`h-14 px-3.5 border-b ${borderCol} ${barBg} flex items-center justify-between gap-2.5 shrink-0`}>
           <div className={`inline-flex items-center rounded-xl p-1 ${pillTrack}`}>
             {[
@@ -2534,7 +2614,7 @@ export default function WorkspacePanel({
               type="button"
               onClick={onClose}
               className={`size-8.5 rounded-xl inline-flex items-center justify-center ${mutedTxt} hover:text-rose-400 cursor-pointer`}
-              aria-label="Close workspace"
+              aria-label={t("Close Workspace")}
             >
               <X className="size-4.5" />
             </button>
@@ -2553,7 +2633,7 @@ export default function WorkspacePanel({
             <div className="fixed inset-0 z-[80] flex justify-start bg-black/45 backdrop-blur-xs fade-in" onClick={() => setMobileFilesDrawer(false)}>
               <div className={`h-full w-[82vw] max-w-[310px] border-r ${borderCol} ${isDark ? "bg-[#12151f]/94" : "bg-white/94"} backdrop-blur-2xl flex flex-col overflow-hidden shadow-2xl`} onClick={(e) => e.stopPropagation()}>
                 <div className={`h-13 px-4 border-b ${borderCol} flex items-center justify-between shrink-0`}>
-                  <span className={`text-sm font-semibold ${strongTxt}`}>Files ({files.length})</span>
+                  <span className={`text-sm font-semibold ${strongTxt}`}>{t("Files")} ({files.length})</span>
                   <button type="button" onClick={() => setMobileFilesDrawer(false)} className={`size-8 rounded-xl inline-flex items-center justify-center ${mutedTxt} ${hoverItem} cursor-pointer`}>
                     <X className="size-4" />
                   </button>
@@ -2564,7 +2644,10 @@ export default function WorkspacePanel({
           )}
         </div>
       </div>,
-      document.body
+          document.body
+        )}
+        {confirmModalPortal}
+      </>
     );
   }
 
@@ -2615,7 +2698,7 @@ export default function WorkspacePanel({
                     type="button"
                     onClick={() => setViewport(vp.id)}
                     className={`size-7 rounded-lg inline-flex items-center justify-center cursor-pointer transition-all ${viewport === vp.id ? pillActive : mutedTxt}`}
-                    title={`${vp.label} viewport`}
+                    title={`${t(vp.label)} ${t("viewport")}`}
                   >
                     <VpIcon className="size-3.5" />
                   </button>
@@ -2631,7 +2714,7 @@ export default function WorkspacePanel({
               className={`flex items-center gap-2 h-8 px-3 rounded-xl border ${borderCol} ${surface} min-w-0 flex-1`}
             >
               {liveServer ? (
-                <span className="size-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title="Connected to live web server" />
+                <span className="size-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title={t("Connected to live web server")} />
               ) : (
                 <Globe className={`size-3.5 shrink-0 ${mutedTxt}`} />
               )}
@@ -2639,14 +2722,14 @@ export default function WorkspacePanel({
                 type="text"
                 value={addressDraft}
                 onChange={(e) => setAddressDraft(e.target.value)}
-                placeholder="localhost:3000 or /index.html"
+                placeholder={t("localhost:3000 or /index.html")}
                 className={`flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none ${strongTxt}`}
               />
-              <button type="button" onClick={() => setPreviewNonce((n) => n + 1)} className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`} title="Reload">
+              <button type="button" onClick={() => setPreviewNonce((n) => n + 1)} className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`} title={t("Reload")}>
                 <RotateCw className="size-3" />
               </button>
               {activePreviewExternalUrl && (
-                <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary`} title="Open in new tab">
+                <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary`} title={t("Open in new tab")}>
                   <ExternalLink className="size-3" />
                 </a>
               )}
@@ -2666,7 +2749,7 @@ export default function WorkspacePanel({
             type="button"
             onClick={() => setExpandedFull((v) => !v)}
             className={`size-8.5 rounded-xl inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`}
-            title={expandedFull ? "Dock side-by-side" : "Expand fullscreen"}
+            title={expandedFull ? t("Dock side-by-side") : t("Expand fullscreen")}
           >
             {expandedFull ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
           </button>
@@ -2677,7 +2760,7 @@ export default function WorkspacePanel({
               onClose?.();
             }}
             className={`size-8.5 rounded-xl inline-flex items-center justify-center cursor-pointer ${mutedTxt} hover:text-rose-400`}
-            title="Close Workspace"
+            title={t("Close Workspace")}
           >
             <X className="size-4" />
           </button>
@@ -2696,28 +2779,36 @@ export default function WorkspacePanel({
   );
 
   if (expandedFull && mounted) {
-    return createPortal(
-      <div className="fixed inset-0 z-[65] p-3 sm:p-4 bg-black/55 backdrop-blur-xs fade-in">
-        {desktopCard}
-      </div>,
-      document.body
+    return (
+      <>
+        {createPortal(
+          <div className="fixed inset-0 z-[65] p-3 sm:p-4 bg-black/55 backdrop-blur-xs fade-in">
+            {desktopCard}
+          </div>,
+          document.body
+        )}
+        {confirmModalPortal}
+      </>
     );
   }
 
   return (
-    <aside
-      style={{ width: `${panelWidthPct}%` }}
-      className="relative h-full min-w-[420px] shrink-0 p-2.5 pl-1.5 flex flex-col overflow-hidden"
-    >
-      <div
-        onMouseDown={(e) => {
-          e.preventDefault();
-          setResizing(true);
-        }}
-        title="Drag to resize Workspace"
-        className="absolute inset-y-4 left-0 w-2 z-20 cursor-col-resize rounded-full hover:bg-primary/40 transition-colors"
-      />
-      {desktopCard}
-    </aside>
+    <>
+      <aside
+        style={{ width: `${panelWidthPct}%` }}
+        className="relative h-full min-w-[420px] shrink-0 p-2.5 pl-1.5 flex flex-col overflow-hidden"
+      >
+        <div
+          onMouseDown={(e) => {
+            e.preventDefault();
+            setResizing(true);
+          }}
+          title={t("Drag to resize Workspace")}
+          className="absolute inset-y-4 left-0 w-2 z-20 cursor-col-resize rounded-full hover:bg-primary/40 transition-colors"
+        />
+        {desktopCard}
+      </aside>
+      {confirmModalPortal}
+    </>
   );
 }

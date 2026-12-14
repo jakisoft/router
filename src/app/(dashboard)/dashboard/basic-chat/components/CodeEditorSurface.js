@@ -189,7 +189,7 @@ export default function CodeEditorSurface({
     const wrapClass = wordWrap ? "whitespace-pre-wrap break-words" : "whitespace-pre";
 
     return (
-      <div className={`relative flex-1 min-h-0 h-full w-full overflow-auto custom-scrollbar ${surfaceBg}`}>
+      <div data-i18n-skip="true" className={`relative flex-1 min-h-0 h-full w-full overflow-auto custom-scrollbar ${surfaceBg}`}>
         <div className="flex min-h-full min-w-full w-max">
           <div
             aria-hidden="true"
@@ -234,7 +234,7 @@ export default function CodeEditorSurface({
   }
 
   return (
-    <div className={`flex-1 min-h-0 h-full w-full overflow-hidden ${isDark ? "bg-[#0d0d10]" : "bg-[#ffffff]"}`}>
+    <div data-i18n-skip="true" className={`flex-1 min-h-0 h-full w-full overflow-hidden ${isDark ? "bg-[#0d0d10]" : "bg-[#ffffff]"}`}>
       <MonacoEditor
         path={path || "untitled.txt"}
         language={language}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useTranslate } from "@/i18n/useTranslate";
 import { marked } from "marked";
 import katex from "katex";
 import "katex/dist/katex.min.css";
@@ -229,6 +230,7 @@ function renderTextWithMathAndRichInline(text, keyPrefix, mathStore) {
 }
 
 export function CustomCodeBlock({ code = "", lang = "", compact = false, maxHeightClass = "", onOpenArtifact }) {
+  const { t } = useTranslate();
   const [copied, setCopied] = useState(false);
   const [wrapped, setWrapped] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -294,7 +296,7 @@ export function CustomCodeBlock({ code = "", lang = "", compact = false, maxHeig
             {normalizedLang || "code"}
           </span>
           <span className="text-[10px] font-mono text-text-muted/70">
-            {lineCount} {lineCount === 1 ? "line" : "lines"}
+            {lineCount} {t(lineCount === 1 ? "line" : "lines")}
           </span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
@@ -311,10 +313,10 @@ export function CustomCodeBlock({ code = "", lang = "", compact = false, maxHeig
                 previewText: code,
               })}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-text-muted hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
-              title="Open in Artifacts panel"
+              title={t("Open in Artifacts panel")}
             >
               <PanelRightOpen className="size-3.5" />
-              <span className="hidden sm:inline">Artifact</span>
+              <span className="hidden sm:inline">{t("Artifact")}</span>
             </button>
           )}
           {canPreview && (
@@ -326,10 +328,10 @@ export function CustomCodeBlock({ code = "", lang = "", compact = false, maxHeig
                   ? "bg-primary/15 text-primary"
                   : "text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06]"
               }`}
-              title={showPreview ? "View source" : "Preview output"}
+              title={showPreview ? t("View source") : t("Preview output")}
             >
               {showPreview ? <Code2 className="size-3.5" /> : <Eye className="size-3.5" />}
-              <span className="hidden sm:inline">{showPreview ? "Code" : "Preview"}</span>
+              <span className="hidden sm:inline">{showPreview ? t("Code") : t("Preview")}</span>
             </button>
           )}
           <button
@@ -340,7 +342,7 @@ export function CustomCodeBlock({ code = "", lang = "", compact = false, maxHeig
                 ? "bg-primary/15 text-primary"
                 : "text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06]"
             }`}
-            title="Toggle line wrap"
+            title={t("Toggle line wrap")}
           >
             <WrapText className="size-3.5" />
           </button>
@@ -348,10 +350,10 @@ export function CustomCodeBlock({ code = "", lang = "", compact = false, maxHeig
             type="button"
             onClick={handleCopy}
             className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-            title="Copy code"
+            title={t("Copy code")}
           >
             {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-            <span>{copied ? "Copied" : "Copy"}</span>
+            <span>{copied ? t("Copied") : t("Copy")}</span>
           </button>
         </div>
       </div>

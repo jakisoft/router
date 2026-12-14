@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslate } from "@/i18n/useTranslate";
 import {
   HelpCircle,
   Check,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 
 export function AskUserCard({ questionData, onSubmit, onSkip }) {
+  const { t } = useTranslate();
   const questions = Array.isArray(questionData?.questions) ? questionData.questions : [];
   const [selected, setSelected] = useState(() => {
     const init = {};
@@ -78,12 +80,12 @@ export function AskUserCard({ questionData, onSubmit, onSkip }) {
             <HelpCircle className="size-4.5" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-semibold text-text-main truncate">{questionData.title || "Clarifying Question"}</p>
+            <p className="text-xs sm:text-sm font-semibold text-text-main truncate">{questionData.title || t("Clarifying Question")}</p>
             <p className="text-[11px] text-text-muted">Choose an option below so the agent can continue</p>
           </div>
         </div>
         <span className="px-2 py-0.5 rounded-full bg-primary/12 text-primary text-[10px] font-semibold shrink-0">
-          {questions.length} {questions.length === 1 ? "question" : "questions"}
+          {questions.length} {t(questions.length === 1 ? "question" : "questions")}
         </span>
       </div>
 
@@ -94,7 +96,7 @@ export function AskUserCard({ questionData, onSubmit, onSkip }) {
           return (
             <div key={q.id || qIdx} className="space-y-2.5">
               <div className="flex items-baseline justify-between gap-2">
-                <p className="text-xs sm:text-[13.5px] font-semibold text-text-main leading-snug">
+                <p data-i18n-skip="true" className="text-xs sm:text-[13.5px] font-semibold text-text-main leading-snug">
                   {questions.length > 1 ? `${qIdx + 1}. ` : ""}{q.question}
                 </p>
                 {q.multiSelect && (
@@ -125,7 +127,7 @@ export function AskUserCard({ questionData, onSubmit, onSkip }) {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-semibold text-text-main leading-snug">{opt.label}</span>
+                          <span data-i18n-skip="true" className="text-xs font-semibold text-text-main leading-snug">{opt.label}</span>
                           {opt.recommended && (
                             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/14 text-emerald-600 dark:text-emerald-400 text-[9.5px] font-semibold">
                               <Sparkles className="size-2.5" />Recommended
@@ -133,7 +135,7 @@ export function AskUserCard({ questionData, onSubmit, onSkip }) {
                           )}
                         </div>
                         {opt.description && (
-                          <p className="text-[11px] text-text-muted mt-0.5 leading-relaxed">{opt.description}</p>
+                          <p data-i18n-skip="true" className="text-[11px] text-text-muted mt-0.5 leading-relaxed">{opt.description}</p>
                         )}
                       </div>
                     </button>
@@ -158,7 +160,7 @@ export function AskUserCard({ questionData, onSubmit, onSkip }) {
                       value={customText[q.id] || ""}
                       onChange={(e) => setCustomText((prev) => ({ ...prev, [q.id]: e.target.value }))}
                       onKeyDown={(e) => { if (e.key === "Enter" && canSubmit) handleConfirm(); }}
-                      placeholder="Write your own answer..."
+                      placeholder={t("Write your own answer...")}
                       className="w-full h-9 px-3 rounded-xl glass-input text-xs text-text-main focus:outline-none"
                       autoFocus
                     />
@@ -194,6 +196,7 @@ export function AskUserCard({ questionData, onSubmit, onSkip }) {
 }
 
 export function PlanApprovalCard({ planData, onApprove, onRevise }) {
+  const { t } = useTranslate();
   const [revising, setRevising] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
@@ -220,7 +223,7 @@ export function PlanApprovalCard({ planData, onApprove, onRevise }) {
             <ClipboardCheck className="size-4.5" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-semibold text-text-main truncate">{planData.title || "Proposed Execution Plan"}</p>
+            <p className="text-xs sm:text-sm font-semibold text-text-main truncate">{planData.title || t("Proposed Execution Plan")}</p>
             <p className="text-[11px] text-text-muted">Review plan before agent starts making changes</p>
           </div>
         </div>
@@ -252,7 +255,7 @@ export function PlanApprovalCard({ planData, onApprove, onRevise }) {
           <textarea
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
-            placeholder="Describe what you want changed in this plan..."
+            placeholder={t("Describe what you want changed in this plan...")}
             rows={2}
             className="w-full p-2.5 rounded-xl glass-input text-xs text-text-main resize-none focus:outline-none"
             autoFocus
@@ -302,6 +305,7 @@ export function PlanApprovalCard({ planData, onApprove, onRevise }) {
 }
 
 export function LiveTaskTracker({ plan = [], isRunning = false, onClear }) {
+  const { t } = useTranslate();
   const [expanded, setExpanded] = useState(false);
   if (!Array.isArray(plan) || plan.length === 0) return null;
 
@@ -326,13 +330,13 @@ export function LiveTaskTracker({ plan = [], isRunning = false, onClear }) {
               <ListChecks className="size-3.5 text-primary shrink-0" />
             )}
             <span className="text-xs font-semibold text-text-main shrink-0">
-              Tasks {doneCount}/{plan.length}
+              {t("Tasks")} {doneCount}/{plan.length}
             </span>
             {activeStep && doneCount < plan.length && (
-              <span className="text-[11px] text-text-muted truncate">· {activeStep.title}</span>
+              <span data-i18n-skip="true" className="text-[11px] text-text-muted truncate">· {activeStep.title}</span>
             )}
             {doneCount === plan.length && (
-              <span className="text-[11px] text-emerald-500 font-medium truncate">· All steps completed</span>
+              <span className="text-[11px] text-emerald-500 font-medium truncate">· {t("All steps completed")}</span>
             )}
           </button>
 
@@ -344,7 +348,7 @@ export function LiveTaskTracker({ plan = [], isRunning = false, onClear }) {
               type="button"
               onClick={() => setExpanded((v) => !v)}
               className="p-1 rounded-lg text-text-muted hover:text-text-main cursor-pointer"
-              aria-label="Toggle task checklist"
+              aria-label={t("Toggle task checklist")}
             >
               {expanded ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
             </button>
@@ -353,7 +357,7 @@ export function LiveTaskTracker({ plan = [], isRunning = false, onClear }) {
                 type="button"
                 onClick={onClear}
                 className="p-1 rounded-lg text-text-muted hover:text-rose-500 cursor-pointer"
-                title="Dismiss completed tasks"
+                title={t("Dismiss completed tasks")}
               >
                 <X className="size-3.5" />
               </button>
@@ -428,6 +432,7 @@ function SourceFavicon({ url, sizeClass = "size-5" }) {
 }
 
 export function CitationsCluster({ sources = [] }) {
+  const { t } = useTranslate();
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
 
@@ -488,7 +493,7 @@ export function CitationsCluster({ sources = [] }) {
           )}
         </span>
         <span className="text-[11.5px] font-semibold text-text-main whitespace-nowrap">
-          {sources.length} {sources.length === 1 ? "source" : "sources"}
+          {sources.length} {t(sources.length === 1 ? "source" : "sources")}
         </span>
         <ChevronDown className={`size-3.5 text-text-muted transition-transform ${open ? "rotate-180 text-primary" : ""}`} />
       </button>
@@ -498,13 +503,13 @@ export function CitationsCluster({ sources = [] }) {
           <div className="px-3.5 py-2.5 border-b border-border/50 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-text-main">
               <Globe className="size-3.5 text-primary" />
-              <span>Cited Sources ({sources.length})</span>
+              <span>{t("Cited Sources")} ({sources.length})</span>
             </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
               className="size-6 rounded-lg text-text-muted hover:text-text-main inline-flex items-center justify-center cursor-pointer"
-              aria-label="Close sources"
+              aria-label={t("Close sources")}
             >
               <X className="size-3.5" />
             </button>
@@ -531,11 +536,11 @@ export function CitationsCluster({ sources = [] }) {
                         <ExternalLink className="size-2.5 opacity-70 group-hover:text-primary" />
                       </span>
                     </div>
-                    <p className="text-xs font-semibold text-text-main group-hover:text-primary transition-colors line-clamp-1 mt-0.5">
+                    <p data-i18n-skip="true" className="text-xs font-semibold text-text-main group-hover:text-primary transition-colors line-clamp-1 mt-0.5">
                       {src.title || host}
                     </p>
                     {src.snippet && (
-                      <p className="text-[11px] text-text-muted line-clamp-2 mt-0.5 leading-relaxed">
+                      <p data-i18n-skip="true" className="text-[11px] text-text-muted line-clamp-2 mt-0.5 leading-relaxed">
                         {src.snippet}
                       </p>
                     )}

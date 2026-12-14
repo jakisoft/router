@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { cn } from "@/shared/utils/cn";
+import { useTranslate } from "@/i18n/useTranslate";
 import Button from "./Button";
 import Tooltip from "./Tooltip";
 
@@ -15,7 +16,10 @@ export default function Modal({
   closeOnOverlay = true,
   showTrafficLights = true,
   className,
+  bodyClassName,
+  zIndexClass = "z-50",
 }) {
+  const { t } = useTranslate();
   const sizes = {
     sm: "max-w-md",
     md: "max-w-lg",
@@ -44,7 +48,7 @@ export default function Modal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
+    <div className={cn("fixed inset-0 flex items-center justify-center p-4 sm:p-6", zIndexClass)}>
       <div
         className="absolute inset-0 bg-black/45 backdrop-blur-md fade-in"
         onClick={closeOnOverlay ? onClose : undefined}
@@ -62,11 +66,11 @@ export default function Modal({
             <div className="flex items-center min-w-0 flex-1">
               {showTrafficLights && (
                 <div className="hidden md:flex items-center gap-2 mr-3.5 shrink-0">
-                  <Tooltip text="Close" position="top" color="#FF5F56">
+                  <Tooltip text={t("Close")} position="top" color="#FF5F56">
                     <button
                       onClick={onClose}
-                      aria-label="Close"
-                      title="Close"
+                      aria-label={t("Close")}
+                      title={t("Close")}
                       className="w-3.5 h-3.5 rounded-full bg-[#FF5F56] hover:brightness-90 transition-all cursor-pointer flex items-center justify-center group/dot"
                     >
                       <span className="text-[8px] font-bold text-white opacity-0 group-hover/dot:opacity-100 transition-opacity leading-none">✕</span>
@@ -82,7 +86,7 @@ export default function Modal({
             </div>
             <button
               onClick={onClose}
-              aria-label="Close"
+              aria-label={t("Close")}
               className="md:hidden shrink-0 p-2 rounded-xl text-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-main transition-colors"
             >
               <span className="material-symbols-outlined text-[20px]">close</span>
@@ -90,7 +94,7 @@ export default function Modal({
           </div>
         )}
 
-        <div className="p-5 sm:p-7 max-h-[calc(86vh-110px)] overflow-y-auto custom-scrollbar">{children}</div>
+        <div className={cn("p-5 sm:p-7 max-h-[calc(86vh-110px)] overflow-y-auto custom-scrollbar", bodyClassName)}>{children}</div>
 
         {footer && (
           <div className="flex flex-wrap items-center justify-end gap-3 px-5 sm:px-7 py-4 border-t border-border/60">
@@ -112,6 +116,7 @@ export function ConfirmModal({
   cancelText = "Cancel",
   variant = "danger",
   loading = false,
+  zIndexClass = "z-50",
 }) {
   return (
     <Modal
@@ -119,6 +124,8 @@ export function ConfirmModal({
       onClose={onClose}
       title={title}
       size="sm"
+      closeOnOverlay={!loading}
+      zIndexClass={zIndexClass}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={loading}>
