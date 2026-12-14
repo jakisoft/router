@@ -465,6 +465,12 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   const composerControlsRef = useRef(null);
   const moreMenuRef = useRef(null);
   const textareaRef = useRef(null);
+  const sessionIdRef = useRef(UUID_V4_RE.test(initialSessionId) ? initialSessionId.toLowerCase() : "");
+  const activeLocalSessionRef = useRef("");
+
+  useEffect(() => {
+    sessionIdRef.current = sessionId;
+  }, [sessionId]);
 
   const isSending = Boolean(activeRunId || streamingMessageId);
 
@@ -499,7 +505,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   }, []);
 
   const refreshWorkspace = useCallback(async (targetSid) => {
-    const sid = targetSid || sessionId || "default";
+    const sid = targetSid || sessionIdRef.current || "default";
     setWorkspaceLoading(true);
     try {
       const res = await fetch(`/api/dashboard/chat/workspace?sessionId=${encodeURIComponent(sid)}`, { cache: "no-store" });
@@ -511,7 +517,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     } finally {
       setWorkspaceLoading(false);
     }
-  }, [sessionId]);
+  }, []);
 
   const closeEventSource = useCallback(() => {
     if (rafRef.current) {
@@ -670,6 +676,11 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
   }, [refreshSessionsList, refreshSkills, refreshMemories]);
 
   useEffect(() => {
+    const normalizedInitial = UUID_V4_RE.test(initialSessionId) ? initialSessionId.toLowerCase() : "";
+    if (normalizedInitial && normalizedInitial === activeLocalSessionRef.current) {
+      return;
+    }
+
     let cancelled = false;
     async function loadSessionFromServer(sid) {
       closeEventSource();
@@ -678,7 +689,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       setPendingApproval(null);
       setLoadError("");
 
-      if (!sid || !UUID_V4_RE.test(sid)) {
+      if (!sid) {
+        activeLocalSessionRef.current = "";
+        sessionIdRef.current = "";
         setSessionId("");
         setSessionMeta({ title: "New chat" });
         setMessages([]);
@@ -692,7 +705,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         const res = await fetch(`/api/dashboard/chat/sessions/${encodeURIComponent(sid)}`, { cache: "no-store" });
         if (!res.ok) {
           if (!cancelled) {
-            setSessionId(sid.toLowerCase());
+            activeLocalSessionRef.current = sid;
+            sessionIdRef.current = sid;
+            setSessionId(sid);
             setSessionMeta({ title: "New chat" });
             setMessages([]);
           }
@@ -701,6 +716,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         const data = await res.json();
         if (cancelled) return;
         const s = data.session;
+        activeLocalSessionRef.current = s.id;
+        sessionIdRef.current = s.id;
         setSessionId(s.id);
         setSessionMeta({ title: s.title || "New chat", updatedAt: s.updatedAt });
         setMessages(Array.isArray(s.messages) ? s.messages : []);
@@ -719,7 +736,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       }
     }
 
-    loadSessionFromServer(initialSessionId);
+    loadSessionFromServer(normalizedInitial);
     return () => { cancelled = true; };
   }, [initialSessionId, closeEventSource, subscribeToRun, refreshWorkspace]);
 
@@ -891,6 +908,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
   const handleNewChat = useCallback(() => {
     closeEventSource();
+    activeLocalSessionRef.current = "";
+    sessionIdRef.current = "";
     setActiveRunId("");
     setStreamingMessageId("");
     setPendingApproval(null);
@@ -903,6 +922,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     setSessionsDrawerOpen(false);
     setMoreMenuOpen(false);
     setLoadError("");
+    if (typeof window !== "undefined" && window.location.pathname !== "/dashboard/chat") {
+      window.history.replaceState(null, "", "/dashboard/chat");
+    }
     router.push("/dashboard/chat");
   }, [closeEventSource, router]);
 
@@ -1123,6 +1145,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     if (files.length === 0) return;
     const targetSid = sessionId || createUuidV4();
     if (!sessionId) {
+      activeLocalSessionRef.current = targetSid;
+      sessionIdRef.current = targetSid;
       setSessionId(targetSid);
       window.history.replaceState(null, "", `/dashboard/chat/${targetSid}`);
     }
@@ -1206,6 +1230,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Failed to start run (HTTP ${res.status})`);
 
+      activeLocalSessionRef.current = data.sessionId;
+      sessionIdRef.current = data.sessionId;
       setSessionId(data.sessionId);
       if (data.session?.messages) setMessages(data.session.messages);
       if (typeof window !== "undefined" && window.location.pathname !== `/dashboard/chat/${data.sessionId}`) {
