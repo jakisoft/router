@@ -9,21 +9,20 @@ import {
   BarChart3,
   CircleDollarSign,
 } from "lucide-react";
-
-const fmt = (n) => new Intl.NumberFormat("en-US").format(Math.round(Number(n || 0)));
-
-const fmtAdaptive = (n) => {
-  const v = Math.round(Number(n || 0));
-  if (v >= 1_000_000_000_000) return `${(v / 1_000_000_000_000).toFixed(2)}T`;
-  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
-  return fmt(v);
-};
+import AdaptiveNumber, { formatCompactNumber } from "@/shared/components/AdaptiveNumber";
 
 const fmtCost = (n) => {
   const v = Number(n || 0);
   if (v >= 1000) return `$${new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)}`;
   if (v >= 100) return `$${v.toFixed(2)}`;
   return `$${v.toFixed(4)}`;
+};
+
+const fmtCompactCost = (n) => {
+  const v = Number(n || 0);
+  if (v >= 10_000) return `$${formatCompactNumber(v)}`;
+  if (v >= 100) return `$${v.toFixed(2)}`;
+  return `$${v.toFixed(2)}`;
 };
 
 function buildSmoothSparklinePaths(values, width = 260, height = 42, padY = 5) {
@@ -112,7 +111,7 @@ export default function OverviewCards({ stats, chartData = [] }) {
       <div className="grid min-w-0 grid-cols-2 lg:grid-cols-6 gap-3">
         <div className="relative overflow-hidden min-w-0 col-span-2 sm:col-span-1 lg:col-span-2 rounded-2xl border border-primary/40 bg-gradient-to-br from-primary/90 via-primary/75 to-indigo-600/85 p-4 sm:p-5 flex flex-col justify-between gap-2 text-white shadow-[0_12px_32px_-12px_rgba(229,106,74,0.5)]">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-medium text-white/85 tracking-wide">
                   Total Requests
@@ -124,9 +123,10 @@ export default function OverviewCards({ stats, chartData = [] }) {
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight font-mono tabular-nums truncate" title={fmt(totalRequests)}>
-                {fmtAdaptive(totalRequests)}
-              </p>
+              <AdaptiveNumber
+                value={totalRequests}
+                className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight font-mono tabular-nums"
+              />
             </div>
             <Gauge className="size-8 sm:size-9 text-white/25 shrink-0 stroke-[1.5]" />
           </div>
@@ -137,13 +137,14 @@ export default function OverviewCards({ stats, chartData = [] }) {
 
         <div className="relative overflow-hidden min-w-0 col-span-1 lg:col-span-2 rounded-2xl glass-card p-4 sm:p-5 flex flex-col justify-between gap-2">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <span className="text-[11px] font-medium text-text-muted tracking-wide block truncate">
                 Total Input Tokens
               </span>
-              <p className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums truncate" title={fmt(totalPrompt)}>
-                {fmtAdaptive(totalPrompt)}
-              </p>
+              <AdaptiveNumber
+                value={totalPrompt}
+                className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums"
+              />
             </div>
             <Layers className="size-7 sm:size-8 text-text-muted/25 shrink-0 stroke-[1.5]" />
           </div>
@@ -154,13 +155,14 @@ export default function OverviewCards({ stats, chartData = [] }) {
 
         <div className="relative overflow-hidden min-w-0 col-span-1 lg:col-span-2 rounded-2xl glass-card p-4 sm:p-5 flex flex-col justify-between gap-2">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <span className="text-[11px] font-medium text-text-muted tracking-wide block truncate">
                 Cached Tokens
               </span>
-              <p className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums truncate" title={fmt(totalCached)}>
-                {fmtAdaptive(totalCached)}
-              </p>
+              <AdaptiveNumber
+                value={totalCached}
+                className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums"
+              />
             </div>
             <Database className="size-7 sm:size-8 text-text-muted/25 shrink-0 stroke-[1.5]" />
           </div>
@@ -171,13 +173,14 @@ export default function OverviewCards({ stats, chartData = [] }) {
 
         <div className="relative overflow-hidden min-w-0 col-span-1 lg:col-span-3 rounded-2xl glass-card p-4 sm:p-5 flex flex-col justify-between gap-2">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <span className="text-[11px] font-medium text-text-muted tracking-wide block truncate">
                 Output Tokens
               </span>
-              <p className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums truncate" title={fmt(totalOutput)}>
-                {fmtAdaptive(totalOutput)}
-              </p>
+              <AdaptiveNumber
+                value={totalOutput}
+                className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums"
+              />
             </div>
             <BarChart3 className="size-7 sm:size-8 text-text-muted/25 shrink-0 stroke-[1.5]" />
           </div>
@@ -188,13 +191,16 @@ export default function OverviewCards({ stats, chartData = [] }) {
 
         <div className="relative overflow-hidden min-w-0 col-span-1 lg:col-span-3 rounded-2xl glass-card p-4 sm:p-5 flex flex-col justify-between gap-2">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <span className="text-[11px] font-medium text-text-muted tracking-wide block truncate">
                 Est. Cost
               </span>
-              <p className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums truncate" title={`~$${totalCost.toFixed(6)}`}>
-                ~{fmtCost(totalCost)}
-              </p>
+              <AdaptiveNumber
+                fullText={`~${fmtCost(totalCost)}`}
+                compactText={`~${fmtCompactCost(totalCost)}`}
+                title={`~$${totalCost.toFixed(6)}`}
+                className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums"
+              />
               <span className="text-[10px] text-text-muted/75 block mt-0.5 truncate">
                 Estimated, not actual billing
               </span>

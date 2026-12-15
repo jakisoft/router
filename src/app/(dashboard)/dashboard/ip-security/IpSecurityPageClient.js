@@ -1,15 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
-
-const fmtNum = (n) => new Intl.NumberFormat("en-US").format(Math.round(Number(n || 0)));
-
-const fmtAdaptive = (n) => {
-  const v = Math.round(Number(n || 0));
-  if (v >= 1_000_000_000_000) return `${(v / 1_000_000_000_000).toFixed(2)}T`;
-  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
-  return fmtNum(v);
-};
+import AdaptiveNumber, { formatFullNumber as fmtNum } from "@/shared/components/AdaptiveNumber";
 import {
   ShieldBan,
   ShieldCheck,
@@ -523,9 +515,9 @@ export default function IpSecurityPageClient() {
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Unique IPs</p>
-              <p className="text-2xl font-bold text-text-main mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.uniqueIps)} data-i18n-skip="true">{fmtAdaptive(stats.uniqueIps)}</p>
+              <AdaptiveNumber value={stats.uniqueIps} className="text-2xl font-bold text-text-main mt-1 font-mono tabular-nums" data-i18n-skip="true" />
             </div>
             <div className="size-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
               <Globe className="size-4.5" />
@@ -535,9 +527,9 @@ export default function IpSecurityPageClient() {
 
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Web Frontend</p>
-              <p className="text-2xl font-bold text-sky-500 mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.totalWebRequests)} data-i18n-skip="true">{fmtAdaptive(stats.totalWebRequests)}</p>
+              <AdaptiveNumber value={stats.totalWebRequests} className="text-2xl font-bold text-sky-500 mt-1 font-mono tabular-nums" data-i18n-skip="true" />
               <p className="text-[10px] text-text-muted truncate tabular-nums" data-i18n-skip="true">{fmtNum(stats.uniqueWebIps)} visitors</p>
             </div>
             <div className="size-9 rounded-xl bg-sky-500/12 text-sky-500 flex items-center justify-center shrink-0">
@@ -548,9 +540,9 @@ export default function IpSecurityPageClient() {
 
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">API Requests</p>
-              <p className="text-2xl font-bold text-emerald-500 mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.totalApiRequests)} data-i18n-skip="true">{fmtAdaptive(stats.totalApiRequests)}</p>
+              <AdaptiveNumber value={stats.totalApiRequests} className="text-2xl font-bold text-emerald-500 mt-1 font-mono tabular-nums" data-i18n-skip="true" />
               <p className="text-[10px] text-text-muted truncate tabular-nums" data-i18n-skip="true">{fmtNum(stats.uniqueApiIps)} clients</p>
             </div>
             <div className="size-9 rounded-xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
@@ -561,9 +553,9 @@ export default function IpSecurityPageClient() {
 
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Failed Logins</p>
-              <p className="text-2xl font-bold text-amber-500 mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.failedLoginAttempts)} data-i18n-skip="true">{fmtAdaptive(stats.failedLoginAttempts)}</p>
+              <AdaptiveNumber value={stats.failedLoginAttempts} className="text-2xl font-bold text-amber-500 mt-1 font-mono tabular-nums" data-i18n-skip="true" />
             </div>
             <div className="size-9 rounded-xl bg-amber-500/12 text-amber-500 flex items-center justify-center shrink-0">
               <LogIn className="size-4.5" />
@@ -573,9 +565,9 @@ export default function IpSecurityPageClient() {
 
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Threats Caught</p>
-              <p className="text-2xl font-bold text-orange-500 mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.totalThreats)} data-i18n-skip="true">{fmtAdaptive(stats.totalThreats)}</p>
+              <AdaptiveNumber value={stats.totalThreats} className="text-2xl font-bold text-orange-500 mt-1 font-mono tabular-nums" data-i18n-skip="true" />
             </div>
             <div className="size-9 rounded-xl bg-orange-500/12 text-orange-500 flex items-center justify-center shrink-0">
               <Flame className="size-4.5" />
@@ -585,9 +577,9 @@ export default function IpSecurityPageClient() {
 
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Blocked IPs</p>
-              <p className="text-2xl font-bold text-rose-500 mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.activeBlockedIps)} data-i18n-skip="true">{fmtAdaptive(stats.activeBlockedIps)}</p>
+              <AdaptiveNumber value={stats.activeBlockedIps} className="text-2xl font-bold text-rose-500 mt-1 font-mono tabular-nums" data-i18n-skip="true" />
             </div>
             <div className="size-9 rounded-xl bg-rose-500/12 text-rose-500 flex items-center justify-center shrink-0">
               <ShieldBan className="size-4.5" />
