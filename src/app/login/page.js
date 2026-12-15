@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { ShieldCheck, Lock, Radio, Layers, Gauge, ShieldBan } from "lucide-react";
-import { Button, Input, Skeleton, ThemeToggle } from "@/shared/components";
+import { Button, Input, Skeleton, ThemeToggle, BrandLogo } from "@/shared/components";
 
 export default function LoginPage() {
   const [password, setPassword] = useState("");
@@ -201,9 +201,13 @@ export default function LoginPage() {
       <div className="relative z-10 w-full max-w-[410px] text-left scale-in">
         <div className="mb-7 space-y-2.5">
           <div className="flex items-center gap-3">
-            <div className="size-11 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 shadow-[0_10px_28px_-6px_rgba(229,106,74,0.55)] ring-1 ring-white/25 flex items-center justify-center text-white shrink-0">
-              {is2faPending ? <ShieldCheck className="size-5" /> : <Radio className="size-5" />}
-            </div>
+            {is2faPending ? (
+              <div className="size-11 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 shadow-[0_10px_28px_-6px_rgba(229,106,74,0.55)] ring-1 ring-white/25 flex items-center justify-center text-white shrink-0">
+                <ShieldCheck className="size-5" />
+              </div>
+            ) : (
+              <BrandLogo size={44} />
+            )}
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full glass-pill text-[10px] font-semibold uppercase tracking-wider text-primary">
               <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
               AI Gateway

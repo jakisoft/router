@@ -134,7 +134,6 @@ export async function handleChat(request, clientRawRequest = null, options = {})
         if (bypassResponse)
             return bypassResponse.response || bypassResponse;
         const requiredCapabilities = detectRequiredCapabilities(body);
-        let requestedModel = modelStr;
         let injectModelName = null;
         const variants = await getInjectVariants().catch(() => ({}));
         if (variants[modelStr] && variants[modelStr].enabled !== false) {
@@ -146,7 +145,7 @@ export async function handleChat(request, clientRawRequest = null, options = {})
             if (typeof v.max_tokens === "number" && body.max_tokens === undefined) body.max_tokens = v.max_tokens;
         }
         const targetModelStr = body.model;
-        const effectiveRequestedModel = injectModelName || (contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null);
+        const effectiveRequestedModel = injectModelName || (contextMarker ? `${modelStr}[${contextMarker}]` : modelStr);
         const comboModels = await getComboModels(targetModelStr);
         if (comboModels) {
             const comboStrategies = settings.comboStrategies || {};
@@ -165,7 +164,7 @@ export async function handleChat(request, clientRawRequest = null, options = {})
                             const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
                             cleanRawReq = { ...clientRawRequest, body: cleanBody };
                         }
-                        return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, effectiveRequestedModel || modelStr);
+                        return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, effectiveRequestedModel, { comboName: targetModelStr, variantName: injectModelName });
                     },
                     log,
                     comboName: modelStr,
@@ -179,7 +178,7 @@ export async function handleChat(request, clientRawRequest = null, options = {})
             return await handleComboChat({
                 body,
                 models: augmentedModels,
-                handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, effectiveRequestedModel || modelStr), adapterAdded),
+                handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, effectiveRequestedModel, { comboName: targetModelStr, variantName: injectModelName }), adapterAdded),
                 log,
                 comboName: modelStr,
                 comboStrategy,
@@ -205,18 +204,18 @@ export async function handleChat(request, clientRawRequest = null, options = {})
             return await handleComboChat({
                 body,
                 models: soloAugmented,
-                handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, effectiveRequestedModel), adapterAdded),
+                handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, effectiveRequestedModel, { variantName: injectModelName }), adapterAdded),
                 log,
                 comboName: targetModelStr,
                 comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings)
             });
         }
-        return await handleSingleModelChat(body, targetModelStr, clientRawRequest, request, apiKey, effectiveRequestedModel);
+        return await handleSingleModelChat(body, targetModelStr, clientRawRequest, request, apiKey, effectiveRequestedModel, { variantName: injectModelName });
     } finally {
         releaseKeySlot();
     }
 }
-async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null) {
+async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null, injectMeta = {}) {
     const modelInfo = await getModelInfo(modelStr);
     if (!modelInfo.provider) {
         const comboModels = await getComboModels(modelStr);
@@ -240,7 +239,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
                             const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
                             cleanRawReq = { ...clientRawRequest, body: cleanBody };
                         }
-                        return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, requestedModel);
+                        return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, requestedModel, { ...injectMeta, comboName: injectMeta.comboName || modelStr });
                     },
                     log,
                     comboName: modelStr,
@@ -256,7 +255,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
             return handleComboChat({
                 body,
                 models: augmentedModels,
-                handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, requestedModel), adapterAdded),
+                handleSingleModel: withCapacityAdapterStripping((b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey, requestedModel, { ...injectMeta, comboName: injectMeta.comboName || modelStr }), adapterAdded),
                 log,
                 comboName: modelStr,
                 comboStrategy,
@@ -312,15 +311,23 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         const providerThinking = (chatSettings.providerThinking || {})[provider] || null;
         const secCfg = await getSecurityConfigCached().catch(() => null);
         const keyRecord = apiKey ? await getApiKeyByKey(apiKey).catch(() => null) : null;
-        const reqPrefix = requestedModel && requestedModel.includes("/")
-            ? requestedModel.slice(0, requestedModel.indexOf("/"))
+        const reqPrefixSource = requestedModel && requestedModel.includes("/")
+            ? requestedModel
+            : modelStr && modelStr.includes("/")
+                ? modelStr
+                : null;
+        const reqPrefix = reqPrefixSource
+            ? reqPrefixSource.slice(0, reqPrefixSource.indexOf("/"))
             : null;
         const resolvedInjects = await resolvePromptInjections({
             apiKeyId: keyRecord?.id || null,
             prefix: reqPrefix,
-            requestedModel: requestedModel || model,
+            provider,
+            requestedModel: requestedModel || modelStr || model,
             resolvedModel: `${provider}/${model}`,
             bareModel: model,
+            comboName: injectMeta?.comboName || null,
+            variantName: injectMeta?.variantName || null,
         });
         const promptInjects = secCfg?.promptAutoHarden
             ? [

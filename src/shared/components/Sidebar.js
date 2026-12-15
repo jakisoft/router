@@ -33,6 +33,7 @@ import { APP_CONFIG, UPDATER_CONFIG } from "@/shared/constants/config";
 import { MEDIA_PROVIDER_KINDS } from "@/shared/constants/providers";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import useSettingsStore from "@/store/settingsStore";
+import BrandLogo from "./BrandLogo";
 import Button from "./Button";
 import { ConfirmModal } from "./Modal";
 
@@ -152,9 +153,7 @@ export default function Sidebar({ onClose }) {
 
         <div className="px-4 py-3 flex flex-col gap-2">
           <Link href="/dashboard" onClick={onClose} className="flex items-center gap-3 p-2 rounded-2xl hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors group">
-            <div className="flex items-center justify-center size-9 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 shadow-[0_6px_18px_-4px_rgba(229,106,74,0.55)] ring-1 ring-white/25 text-white transition-transform group-hover:scale-105 shrink-0">
-              <Radio className="size-4.5" />
-            </div>
+            <BrandLogo size={36} className="transition-transform group-hover:scale-105" />
             <div className="flex flex-col min-w-0">
               <h1 className="text-sm font-semibold tracking-tight text-text-main truncate">
                 {APP_CONFIG.name}

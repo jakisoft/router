@@ -345,15 +345,17 @@ async function buildModelsMessage() {
   let customVariants = 0;
   let comboCount = 0;
   try {
-    const { getInjectGlobal, getInjectUserPrompts, getInjectVariants } = await import("@/lib/db/repos/promptInjectRepo.js");
-    const [glob, byUser, variants, combos] = await Promise.all([
+    const { getInjectGlobal, getInjectRules, getInjectUserPrompts, getInjectVariants } = await import("@/lib/db/repos/promptInjectRepo.js");
+    const [glob, rules, byUser, variants, combos] = await Promise.all([
       getInjectGlobal(),
+      getInjectRules(),
       getInjectUserPrompts(),
       getInjectVariants(),
       getCombos(),
     ]);
     customVariants = Object.keys(variants || {}).length;
-    injectCount = (glob?.enabled ? 1 : 0) + Object.keys(byUser || {}).length + customVariants;
+    const activeRules = (Array.isArray(rules) ? rules : []).filter((r) => r.enabled).length;
+    injectCount = (glob?.enabled ? 1 : 0) + activeRules + Object.keys(byUser || {}).length + customVariants;
     comboCount = Array.isArray(combos) ? combos.length : 0;
   } catch {}
 

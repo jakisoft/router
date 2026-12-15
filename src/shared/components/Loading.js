@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@/shared/utils/cn";
+import BrandLogo from "./BrandLogo";
 
 export function Spinner({ size = "md", className }) {
   const sizes = {
@@ -55,15 +56,21 @@ export function CardSkeleton({ className }) {
 
 export function KpiRowSkeleton({ count = 4 }) {
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="glass-card rounded-2xl p-4 flex flex-col gap-3">
+        <div key={i} className="glass-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5">
           <div className="flex items-center justify-between">
             <Skeleton className="h-3 w-24" />
-            <Skeleton className="size-7 rounded-xl" />
+            <Skeleton className="size-8 rounded-xl" />
           </div>
-          <Skeleton className="h-7 w-28" />
-          <Skeleton className="h-2.5 w-36" />
+          <div className="space-y-2.5">
+            <Skeleton className="h-7 w-36" />
+            <Skeleton className="h-1.5 w-full rounded-full" />
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-4 w-16 rounded-full" />
+              <Skeleton className="h-4 w-20 rounded-full" />
+            </div>
+          </div>
         </div>
       ))}
     </div>
@@ -72,7 +79,7 @@ export function KpiRowSkeleton({ count = 4 }) {
 
 export function GridCardsSkeleton({ count = 6, cols = "grid-cols-1 md:grid-cols-2 xl:grid-cols-3" }) {
   return (
-    <div className={cn("grid gap-3", cols)}>
+    <div className={cn("grid gap-3.5", cols)}>
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="glass-card rounded-2xl p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
@@ -101,33 +108,90 @@ export function GridCardsSkeleton({ count = 6, cols = "grid-cols-1 md:grid-cols-
 
 export function UsagePageSkeleton() {
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex items-center justify-between gap-3">
-        <Skeleton className="h-9 w-48 rounded-2xl" />
-        <Skeleton className="h-9 w-64 rounded-2xl" />
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-border/50 pb-3">
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-7 w-28 rounded-full" />
+          <Skeleton className="h-7 w-20 rounded-full" />
+          <Skeleton className="h-7 w-28 rounded-full" />
+        </div>
+        <Skeleton className="h-8 w-64 rounded-2xl" />
       </div>
       <KpiRowSkeleton count={4} />
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] gap-3">
-        <div className="glass-card rounded-2xl p-5 h-[360px] flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-6 w-24 rounded-full" />
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)] gap-3.5">
+        <div className="glass-card rounded-2xl p-5 h-[340px] flex flex-col gap-4">
+          <div className="flex items-center justify-between pb-3 border-b border-border/50">
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-5 w-12 rounded-full" />
+              <Skeleton className="h-5 w-28 rounded-full" />
+            </div>
+            <Skeleton className="h-8 w-44 rounded-2xl" />
           </div>
-          <Skeleton className="flex-1 w-full rounded-xl" />
+          <Skeleton className="flex-1 w-full rounded-2xl" />
         </div>
-        <div className="glass-card rounded-2xl p-4 h-[360px] flex flex-col gap-3">
-          <Skeleton className="h-4 w-32" />
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-9 w-full rounded-xl" />
-          ))}
+        <div className="glass-card rounded-2xl h-[340px] flex flex-col overflow-hidden">
+          <div className="px-4 py-3 border-b border-border/50 flex items-center justify-between">
+            <Skeleton className="h-3.5 w-28" />
+            <Skeleton className="h-5 w-16 rounded-full" />
+          </div>
+          <div className="p-3 space-y-2.5 flex-1">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex items-center justify-between gap-3 py-1">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <Skeleton className="size-2 rounded-full shrink-0" />
+                  <Skeleton className="h-3.5 w-32" />
+                </div>
+                <Skeleton className="h-3.5 w-16" />
+                <Skeleton className="h-3 w-10" />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
-      <div className="glass-card rounded-2xl p-5 h-[280px] flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <Skeleton className="h-4 w-44" />
-          <Skeleton className="h-8 w-44 rounded-xl" />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+        {Array.from({ length: 2 }).map((_, idx) => (
+          <div key={idx} className="glass-card rounded-2xl p-5 flex flex-col gap-3.5">
+            <div className="flex items-center justify-between pb-3 border-b border-border/50">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-8 w-44 rounded-2xl" />
+            </div>
+            {Array.from({ length: 5 }).map((__, i) => (
+              <div key={i} className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-3.5 w-36" />
+                  <Skeleton className="h-3.5 w-20" />
+                </div>
+                <Skeleton className="h-1.5 w-full rounded-full" />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ProvidersPageSkeleton() {
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Skeleton className="h-9 w-72 rounded-xl" />
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-9 w-28 rounded-xl" />
+          <Skeleton className="h-9 w-32 rounded-xl" />
         </div>
-        <Skeleton className="flex-1 w-full rounded-xl" />
+      </div>
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-4 w-36" />
+          <Skeleton className="h-7 w-24 rounded-full" />
+        </div>
+        <GridCardsSkeleton count={8} cols="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" />
+      </div>
+      <div className="space-y-3">
+        <Skeleton className="h-4 w-32" />
+        <GridCardsSkeleton count={4} cols="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" />
       </div>
     </div>
   );
@@ -166,31 +230,177 @@ export function ProviderDetailSkeleton() {
 
 export function EndpointPageSkeleton() {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <div className="glass-card rounded-2xl p-5 flex flex-col gap-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-border/50">
           <div className="flex items-center gap-3">
             <Skeleton className="size-9 rounded-xl" />
             <div className="space-y-1.5">
-              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-4 w-36" />
               <Skeleton className="h-3 w-56" />
             </div>
           </div>
-          <Skeleton className="h-6 w-24 rounded-full" />
+          <Skeleton className="h-7 w-24 rounded-full" />
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-          <Skeleton className="h-32 rounded-2xl" />
-          <Skeleton className="h-32 rounded-2xl" />
-          <Skeleton className="h-32 rounded-2xl" />
+        <div className="space-y-2.5">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="glass-subcard rounded-2xl p-3.5 flex items-center justify-between gap-3">
+              <div className="space-y-1.5 flex-1">
+                <Skeleton className="h-3.5 w-32" />
+                <Skeleton className="h-3 w-64" />
+              </div>
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-7 w-16 rounded-lg" />
+                <Skeleton className="h-7 w-16 rounded-lg" />
+              </div>
+            </div>
+          ))}
         </div>
       </div>
       <div className="glass-card rounded-2xl p-5 flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <Skeleton className="h-4 w-28" />
-          <Skeleton className="h-8 w-28 rounded-xl" />
+        <div className="flex items-center justify-between pb-3 border-b border-border/50">
+          <div className="space-y-1.5">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-3 w-48" />
+          </div>
+          <Skeleton className="h-9 w-32 rounded-xl" />
         </div>
         <GridCardsSkeleton count={4} cols="grid-cols-1 xl:grid-cols-2" />
       </div>
+    </div>
+  );
+}
+
+export function PromptInjectionSkeleton() {
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <KpiRowSkeleton count={4} />
+      <div className="glass-card rounded-2xl p-5 flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/50">
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-8 rounded-xl" />
+            <div className="space-y-1.5">
+              <Skeleton className="h-4 w-44" />
+              <Skeleton className="h-3 w-72" />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-32 rounded-xl" />
+            <Skeleton className="h-8 w-32 rounded-xl" />
+          </div>
+        </div>
+        <Skeleton className="h-9 w-72 rounded-xl" />
+        <div className="space-y-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="glass-subcard rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Skeleton className="h-5 w-8 rounded-md" />
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-5 w-16 rounded-full" />
+                  <Skeleton className="h-5 w-16 rounded-full" />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Skeleton className="h-6 w-10 rounded-full" />
+                  <Skeleton className="size-8 rounded-xl" />
+                  <Skeleton className="size-8 rounded-xl" />
+                </div>
+              </div>
+              <div className="flex gap-1.5">
+                <Skeleton className="h-5 w-24 rounded-lg" />
+                <Skeleton className="h-5 w-32 rounded-lg" />
+              </div>
+              <Skeleton className="h-9 w-full rounded-xl" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function BasicChatSkeleton() {
+  return (
+    <div className="flex h-[calc(100vh-92px)] min-h-[540px] gap-3">
+      <div className="hidden lg:flex w-[260px] shrink-0 glass-card rounded-3xl p-3.5 flex-col gap-3">
+        <Skeleton className="h-9 w-full rounded-xl" />
+        <Skeleton className="h-8 w-full rounded-xl" />
+        <div className="space-y-2 flex-1 pt-2">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <Skeleton key={i} className="h-11 w-full rounded-2xl" />
+          ))}
+        </div>
+      </div>
+      <div className="flex-1 min-w-0 glass-card rounded-3xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+        <div className="flex items-center justify-between pb-3 border-b border-border/50">
+          <div className="flex items-center gap-2.5">
+            <Skeleton className="h-8 w-44 rounded-xl" />
+            <Skeleton className="h-8 w-24 rounded-xl" />
+          </div>
+          <div className="flex items-center gap-2">
+            <Skeleton className="size-8 rounded-xl" />
+            <Skeleton className="size-8 rounded-xl" />
+          </div>
+        </div>
+        <div className="flex-1 flex flex-col items-center justify-center gap-4 max-w-2xl mx-auto w-full">
+          <Skeleton className="size-12 rounded-2xl" />
+          <Skeleton className="h-6 w-60" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full mt-2">
+            <Skeleton className="h-16 rounded-2xl" />
+            <Skeleton className="h-16 rounded-2xl" />
+            <Skeleton className="h-16 rounded-2xl" />
+            <Skeleton className="h-16 rounded-2xl" />
+          </div>
+        </div>
+        <div className="max-w-3xl mx-auto w-full">
+          <Skeleton className="h-24 w-full rounded-3xl" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function CombosPageSkeleton() {
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1.5">
+          <Skeleton className="h-5 w-44" />
+          <Skeleton className="h-3 w-72" />
+        </div>
+        <Skeleton className="h-9 w-36 rounded-xl" />
+      </div>
+      <div className="glass-card rounded-2xl p-4 flex flex-wrap gap-2">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-9 w-36 rounded-xl" />
+        ))}
+      </div>
+      <GridCardsSkeleton count={4} cols="grid-cols-1 md:grid-cols-2" />
+    </div>
+  );
+}
+
+export function QuotaPageSkeleton() {
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex items-center justify-between gap-3">
+        <Skeleton className="h-5 w-40" />
+        <Skeleton className="h-9 w-28 rounded-xl" />
+      </div>
+      <GridCardsSkeleton count={6} cols="grid-cols-1 md:grid-cols-2 xl:grid-cols-3" />
+    </div>
+  );
+}
+
+export function ProfilePageSkeleton() {
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <CardSkeleton />
+        <CardSkeleton />
+      </div>
+      <CardSkeleton />
+      <CardSkeleton />
     </div>
   );
 }
@@ -231,22 +441,14 @@ export function ConsoleLogSkeleton() {
 }
 
 export function DashboardPageSkeleton() {
-  return (
-    <div className="flex flex-col gap-5">
-      <KpiRowSkeleton count={4} />
-      <CardSkeleton />
-      <GridCardsSkeleton count={4} cols="grid-cols-1 md:grid-cols-2" />
-    </div>
-  );
+  return <EndpointPageSkeleton />;
 }
 
 export function PageLoading({ message = "Loading..." }) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center glass-stage p-6">
       <div className="glass-modal rounded-3xl px-8 py-7 flex flex-col items-center gap-3.5 max-w-xs w-full">
-        <div className="size-12 rounded-2xl bg-primary/12 text-primary flex items-center justify-center ring-1 ring-primary/20">
-          <Spinner size="lg" />
-        </div>
+        <BrandLogo size={48} className="animate-pulse" />
         <div className="w-full space-y-2">
           <Skeleton className="h-2.5 w-3/4 mx-auto rounded-full" />
           <Skeleton className="h-2 w-1/2 mx-auto rounded-full" />
@@ -269,10 +471,22 @@ export default function Loading({ type = "spinner", ...props }) {
       return <DashboardPageSkeleton {...props} />;
     case "usage":
       return <UsagePageSkeleton {...props} />;
+    case "providers":
+      return <ProvidersPageSkeleton {...props} />;
     case "provider-detail":
       return <ProviderDetailSkeleton {...props} />;
     case "endpoint":
       return <EndpointPageSkeleton {...props} />;
+    case "prompt-injection":
+      return <PromptInjectionSkeleton {...props} />;
+    case "basic-chat":
+      return <BasicChatSkeleton {...props} />;
+    case "combos":
+      return <CombosPageSkeleton {...props} />;
+    case "quota":
+      return <QuotaPageSkeleton {...props} />;
+    case "profile":
+      return <ProfilePageSkeleton {...props} />;
     case "ip-security":
       return <IpSecuritySkeleton {...props} />;
     case "console":

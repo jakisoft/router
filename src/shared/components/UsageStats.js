@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { Radio, RefreshCw, Loader2, Clock, ArrowUp, ArrowDown } from "lucide-react";
+import { Radio, RefreshCw, Clock, Network } from "lucide-react";
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
 import Badge from "./Badge";
 import Card from "./Card";
@@ -43,10 +43,10 @@ function TimeAgo({ timestamp }) {
 
 function RecentRequests({ requests = [] }) {
   return (
-    <div className="flex min-w-0 flex-col overflow-hidden h-[320px] sm:h-[480px] rounded-2xl glass-card">
+    <div className="flex min-w-0 flex-col overflow-hidden h-[340px] rounded-2xl glass-card">
       <div className="px-4 py-3 border-b border-border/60 shrink-0 flex items-center justify-between">
         <span className="text-xs font-semibold text-text-main uppercase tracking-wider">Recent Requests</span>
-        <span className="px-2 py-0.5 rounded-full glass-pill text-[10px] text-text-muted font-mono">{requests.length} logged</span>
+        <span className="px-2 py-0.5 rounded-full glass-pill text-[10px] text-text-muted font-mono tabular-nums">{requests.length} logged</span>
       </div>
 
       {!requests.length ? (
@@ -222,6 +222,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   const [providers, setProviders] = useState([]);
   const [periodLocal, setPeriodLocal] = useState("today");
   const [liveTick, setLiveTick] = useState(0);
+  const [showTopology, setShowTopology] = useState(false);
   const isInitialLoad = useRef(true);
   const hasLoadedStats = useRef(false);
   const period = periodProp ?? periodLocal;
@@ -457,7 +458,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-border/50 pb-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-emerald-500/25 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 text-xs">
             <Radio className="size-2.5 animate-pulse" />
             <span className="text-[11px] font-medium">Live auto-poll</span>
@@ -472,6 +473,20 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           >
             <RefreshCw className={`size-3 ${fetching ? "animate-spin text-primary" : ""}`} />
             <span className="text-[11px] font-medium">Refresh</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTopology((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
+              showTopology
+                ? "bg-primary text-white shadow-xs"
+                : "glass-pill hover:border-primary/35 text-text-muted hover:text-text-main"
+            }`}
+            title="Toggle live routing topology canvas"
+          >
+            <Network className="size-3" />
+            <span className="text-[11px] font-medium">Live Topology</span>
           </button>
         </div>
 
@@ -498,20 +513,22 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
 
       <OverviewCards stats={stats} />
 
-      <div className="grid min-w-0 grid-cols-1 items-stretch gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+      {showTopology && (
         <ProviderTopology
           providers={providers}
           activeRequests={stats.activeRequests || []}
           lastProvider={stats.recentRequests?.[0]?.provider || ""}
           errorProvider={stats.errorProvider || ""}
         />
+      )}
+
+      <div className="grid min-w-0 grid-cols-1 items-stretch gap-3.5 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
+        <UsageChart period={period} refreshKey={liveTick} />
         <RecentRequests requests={stats.recentRequests || []} />
       </div>
 
-      <UsageChart period={period} refreshKey={liveTick} />
-
       {(stats.byProvider || stats.byModel) && (
-        <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-1 gap-3.5 lg:grid-cols-2">
           <ProviderBarChart byProvider={stats.byProvider} />
           <TopModelsChart byModel={stats.byModel} />
         </div>

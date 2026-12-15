@@ -1,4 +1,3 @@
-
 const { spawn } = require("child_process");
 const http = require("http");
 const net = require("net");
@@ -6,7 +5,7 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 
-const packageName = process.env.UPDATER_PKG_NAME || "9router";
+const packageName = process.env.UPDATER_PKG_NAME || "@jakisoft/router";
 const port = parseInt(process.env.UPDATER_PORT || "20129", 10);
 const tailLines = parseInt(process.env.UPDATER_TAIL_LINES || "8", 10);
 const maxRetries = parseInt(process.env.UPDATER_RETRIES || "3", 10);
@@ -15,17 +14,24 @@ const lingerMs = parseInt(process.env.UPDATER_LINGER_MS || "30000", 10);
 const waitMinMs = parseInt(process.env.UPDATER_WAIT_MIN_MS || "3000", 10);
 const waitMaxMs = parseInt(process.env.UPDATER_WAIT_MAX_MS || "15000", 10);
 const waitCheckMs = parseInt(process.env.UPDATER_WAIT_CHECK_MS || "500", 10);
-const appPort = parseInt(process.env.UPDATER_APP_PORT || "20128", 10);
+const appPort = parseInt(process.env.UPDATER_APP_PORT || "20127", 10);
 
 function getDataDir() {
   if (process.env.DATA_DIR) return process.env.DATA_DIR;
-  if (process.platform === "win32") {
-    return path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "9router");
-  }
-  return path.join(os.homedir(), ".9router");
+  if (fs.existsSync("/var/lib/9router")) return "/var/lib/9router";
+  const preferred = process.platform === "win32"
+    ? path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "jakyrouter")
+    : path.join(os.homedir(), ".jakyrouter");
+  if (fs.existsSync(preferred)) return preferred;
+  const legacy = process.platform === "win32"
+    ? path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "9router")
+    : path.join(os.homedir(), ".9router");
+  if (fs.existsSync(legacy)) return legacy;
+  return preferred;
 }
+
 const updateDir = path.join(getDataDir(), "update");
-try { fs.mkdirSync(updateDir, { recursive: true }); } catch {  }
+try { fs.mkdirSync(updateDir, { recursive: true }); } catch {}
 const statusFile = path.join(updateDir, "status.json");
 const logFile = path.join(updateDir, "install.log");
 
@@ -48,11 +54,11 @@ function pushLog(line) {
   if (!trimmed) return;
   state.logTail.push(trimmed);
   if (state.logTail.length > tailLines) state.logTail = state.logTail.slice(-tailLines);
-  try { fs.appendFileSync(logFile, `${trimmed}\n`); } catch {  }
+  try { fs.appendFileSync(logFile, `${trimmed}\n`); } catch {}
 }
 
 function persistStatus() {
-  try { fs.writeFileSync(statusFile, JSON.stringify(state, null, 2)); } catch {  }
+  try { fs.writeFileSync(statusFile, JSON.stringify(state, null, 2)); } catch {}
 }
 
 function setPhase(phase) {
@@ -112,7 +118,7 @@ async function waitForAppExit() {
     }
     await sleep(waitCheckMs);
   }
-  pushLog(`[updater] timeout waiting for app, proceeding anyway`);
+  pushLog("[updater] timeout waiting for app, proceeding anyway");
 }
 
 function sleep(ms) {
@@ -122,11 +128,11 @@ function sleep(ms) {
 function runInstall() {
   state.attempt += 1;
   setPhase("installing");
-  pushLog(`[updater] attempt ${state.attempt}/${maxRetries} — npm i -g ${packageName} --prefer-online`);
+  pushLog(`[updater] attempt ${state.attempt}/${maxRetries} — npm i -g ${packageName}@latest --prefer-online`);
 
   const isWin = process.platform === "win32";
   const cmd = isWin ? "npm.cmd" : "npm";
-  const args = ["i", "-g", packageName, "--prefer-online"];
+  const args = ["i", "-g", `${packageName}@latest`, "--prefer-online"];
 
   const child = spawn(cmd, args, {
     stdio: ["ignore", "pipe", "pipe"],
@@ -168,7 +174,7 @@ function openBrowser(url) {
   const cmd = platform === "darwin" ? `open "${url}"`
     : platform === "win32" ? `start "" "${url}"`
     : `xdg-open "${url}"`;
-  try { spawn(cmd, { shell: true, detached: true, stdio: "ignore" }).unref(); } catch {  }
+  try { spawn(cmd, { shell: true, detached: true, stdio: "ignore" }).unref(); } catch {}
 }
 
 async function waitForAppAndOpenBrowser() {
@@ -177,12 +183,12 @@ async function waitForAppAndOpenBrowser() {
     const busy = await isAppPortBusy();
     if (busy) {
       openBrowser(`http://localhost:${appPort}/dashboard`);
-      pushLog(`[updater] app ready, opened dashboard`);
+      pushLog("[updater] app ready, opened dashboard");
       return;
     }
     await sleep(1000);
   }
-  pushLog(`[updater] app not responding within 30s, skip browser open`);
+  pushLog("[updater] app not responding within 30s, skip browser open");
 }
 
 function relaunchApp() {
@@ -190,7 +196,7 @@ function relaunchApp() {
   const cmd = process.env.UPDATER_RELAUNCH_CMD;
   if (!cmd) return;
   let args = [];
-  try { args = JSON.parse(process.env.UPDATER_RELAUNCH_ARGS || "[]"); } catch {  }
+  try { args = JSON.parse(process.env.UPDATER_RELAUNCH_ARGS || "[]"); } catch {}
   const isWin = process.platform === "win32";
   try {
     const child = spawn(cmd, args, {
@@ -217,7 +223,7 @@ function finalize(success, exitCode, error) {
   setPhase(success ? "done" : "error");
   if (success) relaunchApp();
   setTimeout(() => {
-    try { server.close(); } catch {  }
+    try { server.close(); } catch {}
     process.exit(success ? 0 : 1);
   }, lingerMs);
 }

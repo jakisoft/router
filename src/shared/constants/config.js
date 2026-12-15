@@ -7,14 +7,16 @@ export const APP_CONFIG = {
 };
 
 export const GITHUB_CONFIG = {
+  repoUrl: "https://github.com/jakisoft/router",
+  releasesUrl: "https://github.com/jakisoft/router/releases",
   changelogUrl: "https://raw.githubusercontent.com/jakisoft/router/refs/heads/main/CHANGELOG.md",
   donateUrl: process.env.NEXT_PUBLIC_DONATE_URL || "https://github.com/sponsors/jakisoft",
 };
 
 export const UPDATER_CONFIG = {
-  npmPackageName: "jakyrouter",
-  installCmd: "npm i -g jakyrouter",
-  installCmdLatest: "npm i -g jakyrouter@latest --prefer-online",
+  npmPackageName: "@jakisoft/router",
+  installCmd: "npm i -g @jakisoft/router",
+  installCmdLatest: "npm i -g @jakisoft/router@latest --prefer-online",
   shutdownCountdownSec: 3,
   exitDelayMs: 500,
   statusPort: 20129,
@@ -26,7 +28,7 @@ export const UPDATER_CONFIG = {
   waitForExitMinMs: 5000,
   waitForExitMaxMs: 20000,
   waitForExitCheckMs: 500,
-  appPort: 20128,
+  appPort: 20127,
 };
 
 export const THEME_CONFIG = {

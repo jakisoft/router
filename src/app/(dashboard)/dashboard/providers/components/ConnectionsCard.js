@@ -397,7 +397,7 @@ export default function ConnectionsCard({ providerId, isOAuth, loginProviderId =
     } catch (e) { console.log("update connection error:", e); }
   };
 
-  if (loading) return <Card><div className="h-20 animate-pulse bg-black/5 rounded-lg" /></Card>;
+  if (loading) return <Card><div className="h-20 shimmer-skeleton rounded-xl" /></Card>;
 
   return (
     <>

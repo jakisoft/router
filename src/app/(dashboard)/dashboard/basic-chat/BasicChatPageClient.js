@@ -70,7 +70,7 @@ import { getProviderIconSrc, getCustomProviderFaviconSrc, CUSTOM_PROVIDER_FALLBA
 import { AGENT_TOOLS_CATALOG, CHAT_SAFE_TOOL_IDS, getToolMeta, formatNaturalToolStep } from "./agentToolsCatalog";
 import MarkdownContent, { CustomCodeBlock } from "./components/MarkdownContent";
 import WorkspacePanel from "./components/WorkspacePanel";
-import { AskUserCard, AnsweredQuestionCard, PlanApprovalCard, InlinePlanCard, LiveTaskTracker, CitationsCluster } from "./components/InteractiveCards";
+import { AskUserCard, AnsweredQuestionCard, PlanApprovalCard, InlinePlanCard, InlineArtifactCard, LiveTaskTracker, CitationsCluster } from "./components/InteractiveCards";
 
 const CHAT_STARTER_PROMPTS = [
   { title: "Deep web research", text: "/deep-research Compare the latest AI models right now with a table and cited sources." },
@@ -487,7 +487,26 @@ function ToolActivityThread({ steps = [], onOpenWorkspaceTarget, liveFilePaths }
                 </div>
                 {isOpen && (
                   <div className="mt-1 mb-2 space-y-2 pl-5">
-                    {step.arguments && Object.keys(step.arguments).length > 0 && (
+                    {step.name === "patch_file" && (step.arguments?.target || step.arguments?.replacement) ? (
+                      <div className="rounded-xl border border-border/60 overflow-hidden font-mono text-[11px] max-h-56 overflow-y-auto custom-scrollbar bg-black/[0.03] dark:bg-black/30">
+                        <div className="px-2.5 py-1 border-b border-border/50 text-[10px] text-text-muted flex items-center justify-between">
+                          <span data-i18n-skip="true">{step.arguments.path}</span>
+                          <span>diff</span>
+                        </div>
+                        <div className="divide-y divide-border/20">
+                          {String(step.arguments.target || "").split("\n").slice(0, 18).map((line, li) => (
+                            <div key={`rm-${li}`} className="px-2.5 py-0.5 bg-rose-500/12 text-rose-600 dark:text-rose-300 whitespace-pre-wrap break-all">
+                              - {line}
+                            </div>
+                          ))}
+                          {String(step.arguments.replacement || "").split("\n").slice(0, 18).map((line, li) => (
+                            <div key={`add-${li}`} className="px-2.5 py-0.5 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 whitespace-pre-wrap break-all">
+                              + {line}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : step.arguments && Object.keys(step.arguments).length > 0 && (
                       <div>
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">Input</p>
                         <CustomCodeBlock
@@ -2228,15 +2247,17 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
     }
   };
 
-  const handleApprovePlan = async () => {
+  const handleApprovePlan = async (editedSteps) => {
     if (!activeRunId || !pendingPlanApproval) return;
     const prevPlan = pendingPlanApproval;
     setPendingPlanApproval(null);
     try {
+      const payload = { decision: "approve" };
+      if (Array.isArray(editedSteps) && editedSteps.length > 0) payload.steps = editedSteps;
       const res = await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/plan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision: "approve" }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) setPendingPlanApproval(prevPlan);
     } catch {
@@ -2764,6 +2785,18 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                                   </div>
                                 );
                               }
+                              if (blk.type === "artifact" && blk.artifact) {
+                                const art = blk.artifact;
+                                if (art.path && !liveWorkspacePathSet.has(art.path) && !isStreaming) return null;
+                                return (
+                                  <InlineArtifactCard
+                                    key={blk.id || bIdx}
+                                    artifact={art}
+                                    onOpen={openInWorkspaceArtifact}
+                                    onImageClick={(src, name) => setLightboxImage({ src, name: name || "Image" })}
+                                  />
+                                );
+                              }
                               if (blk.type === "text" && blk.content) {
                                 return (
                                   <div key={blk.id || bIdx} className="min-w-0" data-i18n-skip="true">
@@ -2890,90 +2923,28 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                         )}
 
                         {artifacts.length > 0 && (() => {
-                          const livePaths = new Set(workspaceFiles.map((f) => f.path));
-                          const visibleArtifacts = artifacts.filter((a) => !a.path || livePaths.has(a.path));
-                          if (visibleArtifacts.length === 0) return null;
-                          const mediaArts = visibleArtifacts.filter((a) => ["image", "video", "audio"].includes(a.kind));
-                          const stepPaths = new Set();
-                          const allMsgSteps = Array.isArray(message.blocks) && message.blocks.length > 0
-                            ? message.blocks.filter((b) => b.type === "tools").flatMap((b) => b.steps || [])
-                            : (Array.isArray(message.steps) ? message.steps : []);
-                          for (const s of allMsgSteps) {
-                            const sp = s.output?.file?.path || s.arguments?.path || "";
-                            if (sp) stepPaths.add(sp);
-                          }
-                          const extraPreviewArts = visibleArtifacts.filter(
-                            (a) => !["image", "video", "audio"].includes(a.kind) && a.livePreview && (!a.path || !stepPaths.has(a.path))
+                          const inlineKeys = new Set(
+                            (Array.isArray(message.blocks) ? message.blocks : [])
+                              .filter((b) => b.type === "artifact" && b.artifact)
+                              .map((b) => b.artifact.path || b.artifact.id || b.artifact.name)
                           );
-                          if (mediaArts.length === 0 && extraPreviewArts.length === 0) return null;
+                          const livePaths = new Set(workspaceFiles.map((f) => f.path));
+                          const visibleArtifacts = artifacts.filter((a) => {
+                            const key = a.path || a.id || a.name;
+                            if (inlineKeys.has(key)) return false;
+                            return !a.path || livePaths.has(a.path);
+                          });
+                          if (visibleArtifacts.length === 0) return null;
                           return (
                             <div className="mt-2.5 space-y-2">
-                              {mediaArts.length > 0 && (
-                                <div className="flex flex-wrap gap-2.5">
-                                  {mediaArts.map((art) => {
-                                    if (art.kind === "video") {
-                                      return (
-                                        <div key={art.path} className="w-full max-w-lg rounded-2xl overflow-hidden border border-border/50 bg-black/90 shadow-sm">
-                                          <video src={art.url} controls playsInline className="w-full max-h-80 bg-black" />
-                                          <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-zinc-900 text-zinc-300">
-                                            <span data-i18n-skip="true" className="text-[11px] font-mono truncate">{art.name}</span>
-                                            <div className="flex items-center gap-1 shrink-0">
-                                              <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="p-1 text-zinc-400 hover:text-white cursor-pointer" title={t("Open in Workspace")}><PanelRightOpen className="size-3.5" /></button>
-                                              <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 text-zinc-400 hover:text-white"><Download className="size-3.5" /></a>
-                                            </div>
-                                          </div>
-                                        </div>
-                                      );
-                                    }
-                                    if (art.kind === "audio") {
-                                      return (
-                                        <div key={art.path} className="w-full max-w-md rounded-2xl glass-subcard p-3 space-y-2">
-                                          <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2 min-w-0"><Music className="size-4 text-primary shrink-0" /><span data-i18n-skip="true" className="text-xs font-semibold text-text-main truncate">{art.name}</span></div>
-                                            <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary"><Download className="size-3.5" /></a>
-                                          </div>
-                                          <audio src={art.url} controls className="w-full h-9" />
-                                        </div>
-                                      );
-                                    }
-                                    return (
-                                      <div key={art.path} className="overflow-hidden rounded-2xl border border-border/50 bg-white/85 dark:bg-zinc-900/80 max-w-sm shadow-sm">
-                                        <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="block w-full cursor-pointer">
-                                          <img src={art.url} alt={art.name} className="max-h-64 w-auto object-contain mx-auto p-1" loading="lazy" />
-                                        </button>
-                                        <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-t border-border/40 bg-black/[0.03] dark:bg-white/[0.03]">
-                                          <span data-i18n-skip="true" className="text-[11px] font-mono text-text-muted truncate">{art.name}</span>
-                                          <div className="flex items-center gap-1 shrink-0">
-                                            <button type="button" onClick={() => openInWorkspaceArtifact(art)} className="p-1 rounded-lg text-text-muted hover:text-text-main cursor-pointer" title={t("Open in Workspace")}><PanelRightOpen className="size-3.5" /></button>
-                                            <a href={art.downloadUrl} target="_blank" rel="noreferrer" className="p-1 rounded-lg text-text-muted hover:text-primary" title={t("Download")}><Download className="size-3.5" /></a>
-                                          </div>
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              )}
-
-                              {extraPreviewArts.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {extraPreviewArts.map((art) => (
-                                    <button
-                                      key={art.path || art.id || art.name}
-                                      type="button"
-                                      onClick={() => openInWorkspaceArtifact({ ...art, _openMode: "preview" })}
-                                      title={t("Open in Workspace")}
-                                      className="group/chip inline-flex items-center gap-1.5 max-w-full h-6.5 px-2.5 rounded-full glass-pill border border-border/65 hover:border-primary/50 text-[11px] transition-all cursor-pointer"
-                                    >
-                                      <MonitorPlay className="size-3 text-primary shrink-0" />
-                                      <span data-i18n-skip="true" className="font-mono font-medium text-text-main group-hover/chip:text-primary truncate max-w-[220px]">
-                                        {art.title || art.path || art.name}
-                                      </span>
-                                      <span className="text-[10px] font-medium text-primary shrink-0">{t("Preview")}</span>
-                                      <PanelRightOpen className="size-2.5 text-text-muted/70 group-hover/chip:text-primary shrink-0" />
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
+                              {visibleArtifacts.map((art) => (
+                                <InlineArtifactCard
+                                  key={art.path || art.id || art.name}
+                                  artifact={art}
+                                  onOpen={openInWorkspaceArtifact}
+                                  onImageClick={(src, name) => setLightboxImage({ src, name: name || "Image" })}
+                                />
+                              ))}
                             </div>
                           );
                         })()}

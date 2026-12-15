@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import {
   Card,
-  GridCardsSkeleton,
+  ProvidersPageSkeleton,
   Badge,
   Button,
   Toggle,
@@ -401,11 +401,7 @@ export default function ProvidersPage() {
   ];
 
   if (loading) {
-    return (
-      <div className="flex flex-col gap-5">
-        <GridCardsSkeleton count={8} cols="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" />
-      </div>
-    );
+    return <ProvidersPageSkeleton />;
   }
 
   const hasAnyResult = totalCount > 0;

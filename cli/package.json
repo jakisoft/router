@@ -1,7 +1,16 @@
 {
-  "name": "jakyrouter",
-  "version": "0.6.0",
-  "description": "JakyRouter CLI - Start and manage JakyRouter server",
+  "name": "@jakisoft/router",
+  "version": "1.0.0",
+  "description": "JakyRouter CLI - Self-Hosted AI Gateway, Agent Playground, and Token Saver",
+  "author": "JakiSoft",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jakisoft/router.git"
+  },
+  "homepage": "https://github.com/jakisoft/router#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "jakyrouter": "./cli.js",
     "9router": "./cli.js"

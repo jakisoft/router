@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { Card, Button, Input, Modal, Toggle, Badge, ConfirmModal } from "@/shared/components";
+import TagMultiSelect from "@/app/(dashboard)/dashboard/endpoint/components/TagMultiSelect";
 import {
-  ShieldAlert,
   Plus,
   Pencil,
   Trash2,
@@ -20,6 +20,12 @@ import {
   ShieldCheck,
   Tag,
   Save,
+  ArrowUp,
+  ArrowDown,
+  Filter,
+  MessageSquare,
+  SlidersHorizontal,
+  Ban,
 } from "lucide-react";
 
 const SECURITY_PRESETS = [
@@ -65,19 +71,83 @@ function TextMetrics({ text }) {
   );
 }
 
+function PromptInjectionPageSkeleton() {
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="glass-card rounded-2xl p-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <div className="shimmer-skeleton h-3 w-24 rounded-lg" />
+              <div className="shimmer-skeleton size-7 rounded-xl" />
+            </div>
+            <div className="shimmer-skeleton h-7 w-20 rounded-lg" />
+            <div className="shimmer-skeleton h-2.5 w-32 rounded-lg" />
+          </div>
+        ))}
+      </div>
+      <div className="glass-card rounded-2xl p-5 flex flex-col gap-4">
+        <div className="flex items-center justify-between pb-3 border-b border-border/50">
+          <div className="flex items-center gap-3">
+            <div className="shimmer-skeleton size-8 rounded-xl" />
+            <div className="space-y-1.5">
+              <div className="shimmer-skeleton h-3.5 w-44 rounded-lg" />
+              <div className="shimmer-skeleton h-2.5 w-64 rounded-lg" />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <div className="shimmer-skeleton h-8 w-28 rounded-xl" />
+            <div className="shimmer-skeleton h-8 w-28 rounded-xl" />
+          </div>
+        </div>
+        <div className="space-y-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="shimmer-skeleton h-24 w-full rounded-2xl" />
+          ))}
+        </div>
+      </div>
+      <div className="glass-card rounded-2xl p-5 flex flex-col gap-4">
+        <div className="shimmer-skeleton h-4 w-48 rounded-lg" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div className="shimmer-skeleton h-28 rounded-xl" />
+          <div className="shimmer-skeleton h-28 rounded-xl" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const EMPTY_RULE_FORM = {
+  id: "",
+  name: "",
+  description: "",
+  enabled: true,
+  priority: 10,
+  position: "prepend",
+  mode: "single",
+  content: "",
+  turns: [{ role: "user", content: "" }],
+  scope: "global",
+  prefixMode: "all",
+  prefixes: [],
+  modelMode: "all",
+  models: [],
+  keyMode: "all",
+  keys: [],
+  excludeModels: [],
+  excludeKeys: [],
+};
+
 export default function PromptInjectionPage() {
   const [loading, setLoading] = useState(true);
-  const [savingGlobal, setSavingGlobal] = useState(false);
-  const [globalData, setGlobalData] = useState({ enabled: false, content: "", position: "prepend" });
-  const [globalFileInfo, setGlobalFileInfo] = useState(null);
-  const [globalUploadMode, setGlobalUploadMode] = useState("replace");
+  const [rules, setRules] = useState([]);
+  const [legacyGlobal, setLegacyGlobal] = useState(null);
   const [variants, setVariants] = useState([]);
-  const [prefixRules, setPrefixRules] = useState([]);
-  const [availablePrefixes, setAvailablePrefixes] = useState([]);
-  const [modelRules, setModelRules] = useState([]);
-  const [keyRules, setKeyRules] = useState([]);
+  const [legacyPrefixRules, setLegacyPrefixRules] = useState([]);
+  const [legacyModelRules, setLegacyModelRules] = useState([]);
+  const [legacyKeyRules, setLegacyKeyRules] = useState([]);
   const [apiKeys, setApiKeys] = useState([]);
-  const [availableModels, setAvailableModels] = useState([]);
+  const [accessOptions, setAccessOptions] = useState({ prefixes: [], modelsByPrefix: {}, allModels: [] });
   const [guardConfig, setGuardConfig] = useState({
     promptGuardMode: "log",
     promptGuardAutoBanThreshold: 5,
@@ -87,7 +157,17 @@ export default function PromptInjectionPage() {
   });
   const [savingGuard, setSavingGuard] = useState(false);
 
-  const [modalOpen, setModalOpen] = useState(false);
+  const [ruleFilter, setRuleFilter] = useState("all");
+  const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  const [ruleForm, setRuleForm] = useState(EMPTY_RULE_FORM);
+  const [ruleFileInfo, setRuleFileInfo] = useState(null);
+  const [ruleUploadMode, setRuleUploadMode] = useState("replace");
+  const [showExclusions, setShowExclusions] = useState(false);
+  const [excludeModelMode, setExcludeModelMode] = useState("all");
+  const [excludeKeyMode, setExcludeKeyMode] = useState("all");
+  const [ruleSaving, setRuleSaving] = useState(false);
+
+  const [variantModalOpen, setVariantModalOpen] = useState(false);
   const [editingVariant, setEditingVariant] = useState(null);
   const [variantFileInfo, setVariantFileInfo] = useState(null);
   const [formVariant, setFormVariant] = useState({
@@ -100,49 +180,32 @@ export default function PromptInjectionPage() {
     top_p: "",
     max_tokens: "",
   });
-  const [modalSaving, setModalSaving] = useState(false);
-
-  const [ruleModalOpen, setRuleModalOpen] = useState(false);
-  const [ruleType, setRuleType] = useState("model");
-  const [ruleTarget, setRuleTarget] = useState("");
-  const [ruleContent, setRuleContent] = useState("");
-  const [rulePosition, setRulePosition] = useState("prepend");
-  const [ruleEnabled, setRuleEnabled] = useState(true);
-  const [ruleFileInfo, setRuleFileInfo] = useState(null);
-  const [ruleSaving, setRuleSaving] = useState(false);
+  const [variantSaving, setVariantSaving] = useState(false);
 
   const [confirmState, setConfirmState] = useState(null);
   const [statusMsg, setStatusMsg] = useState({ type: "", text: "" });
   const [copiedSlug, setCopiedSlug] = useState("");
+
   const [previewModel, setPreviewModel] = useState("");
   const [previewKeyId, setPreviewKeyId] = useState("");
-  const [previewStack, setPreviewStack] = useState(null);
+  const [previewResult, setPreviewResult] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
 
-  const globalFileRef = useRef(null);
-  const variantFileRef = useRef(null);
   const ruleFileRef = useRef(null);
+  const variantFileRef = useRef(null);
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [injRes, modRes, keysRes, optRes] = await Promise.all([
+      const [injRes, keysRes, optRes] = await Promise.all([
         fetch("/api/prompt-injection", { cache: "no-store" }),
-        fetch("/api/v1/models").catch(() => null),
-        fetch("/api/keys").catch(() => null),
+        fetch("/api/keys", { cache: "no-store" }).catch(() => null),
         fetch("/api/keys/access-options", { cache: "no-store" }).catch(() => null),
       ]);
       if (injRes.ok) {
         const data = await injRes.json();
-        if (data.global) {
-          setGlobalData({
-            enabled: Boolean(data.global.enabled),
-            content: data.global.content || data.global.prompt || "",
-            position: data.global.position || (data.global.mode === "append" || data.global.mode === "replace" ? data.global.mode : "prepend"),
-          });
-        } else {
-          setGlobalData({ enabled: false, content: "", position: "prepend" });
-        }
+        setRules(Array.isArray(data.rules) ? data.rules : []);
+        setLegacyGlobal(data.global || null);
         if (Array.isArray(data.variants)) {
           setVariants(data.variants);
         } else if (data.variants && typeof data.variants === "object") {
@@ -150,17 +213,17 @@ export default function PromptInjectionPage() {
         } else {
           setVariants([]);
         }
-        setModelRules(
+        setLegacyModelRules(
           data.prompts && typeof data.prompts === "object"
             ? Object.entries(data.prompts).map(([k, v]) => ({ target: k, ...v }))
             : []
         );
-        setPrefixRules(
+        setLegacyPrefixRules(
           data.prefixPrompts && typeof data.prefixPrompts === "object"
             ? Object.entries(data.prefixPrompts).map(([k, v]) => ({ target: k, ...v }))
             : []
         );
-        setKeyRules(
+        setLegacyKeyRules(
           data.userPrompts && typeof data.userPrompts === "object"
             ? Object.entries(data.userPrompts).map(([k, v]) => ({ target: k, ...v }))
             : []
@@ -171,13 +234,11 @@ export default function PromptInjectionPage() {
       }
       if (optRes && optRes.ok) {
         const optData = await optRes.json().catch(() => ({}));
-        setAvailablePrefixes(Array.isArray(optData.prefixes) ? optData.prefixes : []);
-      }
-      if (modRes && modRes.ok) {
-        const modData = await modRes.json().catch(() => ({}));
-        if (Array.isArray(modData.data)) {
-          setAvailableModels(modData.data.map((m) => m.id).filter(Boolean));
-        }
+        setAccessOptions({
+          prefixes: Array.isArray(optData.prefixes) ? optData.prefixes : [],
+          modelsByPrefix: optData.modelsByPrefix || {},
+          allModels: Array.isArray(optData.allModels) ? optData.allModels : [],
+        });
       }
       if (keysRes && keysRes.ok) {
         const keysData = await keysRes.json().catch(() => ({}));
@@ -194,210 +255,302 @@ export default function PromptInjectionPage() {
     fetchData();
   }, []);
 
-  const persistGlobal = async (nextGlobal, successText = "Global prompt injection saved.") => {
-    try {
-      setSavingGlobal(true);
-      setStatusMsg({ type: "", text: "" });
-      const res = await fetch("/api/prompt-injection", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          global: {
-            enabled: nextGlobal.enabled,
-            content: nextGlobal.content,
-            position: nextGlobal.position,
-          },
-        }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to save global injection");
+  const prefixSelectOptions = useMemo(
+    () =>
+      (accessOptions.prefixes || []).map((p) => ({
+        value: p.value,
+        label: p.label || p.value,
+        sublabel: p.label && p.label !== p.value ? p.label : "",
+        badge: p.kind === "combo" ? "Combo" : p.kind === "node" ? "Custom" : p.kind === "variant" ? "Variant" : "Provider",
+        meta: p.modelCount ? `${p.modelCount} models` : "",
+      })),
+    [accessOptions.prefixes]
+  );
+
+  const modelSelectOptions = useMemo(() => {
+    const selectedPrefixes = ruleForm.prefixMode === "custom" ? ruleForm.prefixes : [];
+    const source =
+      selectedPrefixes.length > 0
+        ? selectedPrefixes.flatMap((p) => {
+            const matchKey = Object.keys(accessOptions.modelsByPrefix || {}).find(
+              (k) => k.toLowerCase() === String(p).toLowerCase()
+            );
+            return matchKey ? accessOptions.modelsByPrefix[matchKey] || [] : [];
+          })
+        : accessOptions.allModels || [];
+
+    const map = new Map();
+    for (const m of source) {
+      if (!m?.value) continue;
+      const key = m.value.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          value: m.value,
+          label: m.label || m.value,
+          sublabel: m.label && m.label !== m.value ? m.label : "",
+          badge: m.prefix || m.kind || "",
+          meta: m.kind && m.kind !== "llm" ? m.kind : "",
+        });
       }
-      setStatusMsg({ type: "success", text: successText });
-      await fetchData();
-    } catch (err) {
-      setStatusMsg({ type: "error", text: err.message });
-    } finally {
-      setSavingGlobal(false);
     }
+    return Array.from(map.values());
+  }, [accessOptions, ruleForm.prefixMode, ruleForm.prefixes]);
+
+  const allModelOptionsFlat = useMemo(
+    () =>
+      (accessOptions.allModels || []).map((m) => ({
+        value: m.value,
+        label: m.label || m.value,
+        sublabel: m.label && m.label !== m.value ? m.label : "",
+        badge: m.prefix || m.kind || "",
+        meta: m.kind && m.kind !== "llm" ? m.kind : "",
+      })),
+    [accessOptions.allModels]
+  );
+
+  const keySelectOptions = useMemo(
+    () =>
+      apiKeys.map((k) => ({
+        value: k.id,
+        label: k.name || k.id,
+        sublabel: k.key ? `${k.key.slice(0, 12)}...${k.key.slice(-4)}` : k.id,
+        badge: k.isActive === false ? "Disabled" : "Key",
+      })),
+    [apiKeys]
+  );
+
+  const keyNameById = useMemo(() => {
+    const map = {};
+    for (const k of apiKeys) map[k.id] = k.name || k.id;
+    return map;
+  }, [apiKeys]);
+
+  const activeGlobalCount = useMemo(() => {
+    const fromRules = rules.filter((r) => r.scope === "global" && r.enabled).length;
+    return fromRules + (legacyGlobal?.enabled ? 1 : 0);
+  }, [rules, legacyGlobal]);
+
+  const activeCustomCount = useMemo(() => {
+    const fromRules = rules.filter((r) => r.scope === "custom" && r.enabled).length;
+    const fromLegacy =
+      legacyModelRules.filter((r) => r.enabled !== false).length +
+      legacyPrefixRules.filter((r) => r.enabled !== false).length +
+      legacyKeyRules.filter((r) => r.enabled !== false).length;
+    return fromRules + fromLegacy;
+  }, [rules, legacyModelRules, legacyPrefixRules, legacyKeyRules]);
+
+  const filteredRules = useMemo(() => {
+    if (ruleFilter === "global") return rules.filter((r) => r.scope === "global");
+    if (ruleFilter === "custom") return rules.filter((r) => r.scope === "custom");
+    if (ruleFilter === "active") return rules.filter((r) => r.enabled);
+    return rules;
+  }, [rules, ruleFilter]);
+
+  const openNewRuleModal = (scope = "custom") => {
+    const nextPriority = rules.length > 0 ? Math.max(...rules.map((r) => r.priority || 0)) + 10 : 10;
+    setRuleForm({
+      ...EMPTY_RULE_FORM,
+      scope,
+      priority: nextPriority,
+      name: scope === "global" ? `Global Rule #${rules.filter((r) => r.scope === "global").length + 1}` : "",
+      modelMode: scope === "custom" ? "custom" : "all",
+    });
+    setRuleFileInfo(null);
+    setShowExclusions(false);
+    setExcludeModelMode("all");
+    setExcludeKeyMode("all");
+    setRuleModalOpen(true);
   };
 
-  const handleSaveGlobal = () => persistGlobal(globalData);
-
-  const handleToggleGlobal = async (nextEnabled) => {
-    if (nextEnabled && !globalData.content.trim()) {
-      setGlobalData((prev) => ({ ...prev, enabled: true }));
-      setStatusMsg({ type: "error", text: "Enter or upload a text file prompt first, then save." });
-      return;
-    }
-    const next = { ...globalData, enabled: nextEnabled };
-    setGlobalData(next);
-    if (globalData.content.trim()) {
-      await persistGlobal(next, nextEnabled ? "Global prompt injection enabled." : "Global prompt injection disabled.");
-    }
-  };
-
-  const handleGlobalFileLoad = async (file) => {
-    if (!file) return;
-    try {
-      const text = await readTextFile(file);
-      const nextContent =
-        globalUploadMode === "append" && globalData.content.trim()
-          ? `${globalData.content.trimEnd()}\n\n${text}`
-          : text;
-      setGlobalData((prev) => ({ ...prev, content: nextContent }));
-      setGlobalFileInfo({ name: file.name, size: file.size });
-      setStatusMsg({ type: "success", text: `Loaded "${file.name}" (${text.length.toLocaleString()} chars). Click Save to apply.` });
-    } catch {
-      setStatusMsg({ type: "error", text: "Failed to read selected text file." });
-    }
-  };
-
-  const handleVariantFileLoad = async (file) => {
-    if (!file) return;
-    try {
-      const text = await readTextFile(file);
-      setFormVariant((prev) => ({ ...prev, content: text }));
-      setVariantFileInfo({ name: file.name, size: file.size });
-    } catch {
-      setStatusMsg({ type: "error", text: "Failed to read selected text file." });
-    }
+  const openEditRuleModal = (rule) => {
+    setRuleForm({
+      id: rule.id || "",
+      name: rule.name || "",
+      description: rule.description || "",
+      enabled: rule.enabled !== false,
+      priority: rule.priority ?? 10,
+      position: rule.position || "prepend",
+      mode: rule.mode === "chat" ? "chat" : "single",
+      content: rule.content || "",
+      turns: Array.isArray(rule.turns) && rule.turns.length > 0 ? rule.turns : [{ role: "user", content: "" }],
+      scope: rule.scope === "custom" ? "custom" : "global",
+      prefixMode: rule.prefixMode === "custom" ? "custom" : "all",
+      prefixes: Array.isArray(rule.prefixes) ? rule.prefixes : [],
+      modelMode: rule.modelMode === "custom" ? "custom" : "all",
+      models: Array.isArray(rule.models) ? rule.models : [],
+      keyMode: rule.keyMode === "custom" ? "custom" : "all",
+      keys: Array.isArray(rule.keys) ? rule.keys : [],
+      excludeModels: Array.isArray(rule.excludeModels) ? rule.excludeModels : [],
+      excludeKeys: Array.isArray(rule.excludeKeys) ? rule.excludeKeys : [],
+    });
+    setRuleFileInfo(null);
+    const hasExModels = Array.isArray(rule.excludeModels) && rule.excludeModels.length > 0;
+    const hasExKeys = Array.isArray(rule.excludeKeys) && rule.excludeKeys.length > 0;
+    setShowExclusions(hasExModels || hasExKeys);
+    setExcludeModelMode(hasExModels ? "custom" : "all");
+    setExcludeKeyMode(hasExKeys ? "custom" : "all");
+    setRuleModalOpen(true);
   };
 
   const handleRuleFileLoad = async (file) => {
     if (!file) return;
     try {
       const text = await readTextFile(file);
-      setRuleContent(text);
+      const nextContent =
+        ruleUploadMode === "append" && ruleForm.content.trim()
+          ? `${ruleForm.content.trimEnd()}\n\n${text}`
+          : text;
+      setRuleForm((prev) => ({ ...prev, content: nextContent }));
       setRuleFileInfo({ name: file.name, size: file.size });
     } catch {
-      setStatusMsg({ type: "error", text: "Failed to read selected text file." });
+      setStatusMsg({ type: "error", text: "Failed to read selected file." });
     }
   };
 
-  const handleOpenAddModal = () => {
-    setEditingVariant(null);
-    setVariantFileInfo(null);
-    setStatusMsg({ type: "", text: "" });
-    setFormVariant({
-      name: "",
-      model: "",
-      content: "",
-      position: "prepend",
-      enabled: true,
-      temperature: "",
-      top_p: "",
-      max_tokens: "",
-    });
-    setModalOpen(true);
-  };
-
-  const handleOpenEditModal = (v) => {
-    setEditingVariant(v.name);
-    setVariantFileInfo(null);
-    setStatusMsg({ type: "", text: "" });
-    setFormVariant({
-      name: v.name,
-      model: v.model || "",
-      content: v.content || v.prompt || "",
-      position: v.position || (v.mode === "append" || v.mode === "replace" ? v.mode : "prepend"),
-      enabled: v.enabled !== false,
-      temperature: v.temperature ?? "",
-      top_p: v.top_p ?? "",
-      max_tokens: v.max_tokens ?? "",
-    });
-    setModalOpen(true);
-  };
-
-  const handleSaveVariant = async (e) => {
+  const handleSaveRule = async (e) => {
     e.preventDefault();
-    if (!formVariant.name.trim() || !formVariant.model.trim() || !formVariant.content.trim()) {
-      setStatusMsg({ type: "error", text: "Variant slug, target model, and instructions are required." });
+    if (!ruleForm.name.trim()) {
+      setStatusMsg({ type: "error", text: "Rule name is required." });
       return;
+    }
+    if (ruleForm.mode === "single" && !ruleForm.content.trim()) {
+      setStatusMsg({ type: "error", text: "Prompt instructions are required." });
+      return;
+    }
+    if (ruleForm.mode === "chat" && !ruleForm.turns.some((t) => t.content.trim())) {
+      setStatusMsg({ type: "error", text: "Add at least one non-empty turn." });
+      return;
+    }
+    if (ruleForm.scope === "custom") {
+      const hasAnyTarget =
+        (ruleForm.prefixMode === "custom" && ruleForm.prefixes.length > 0) ||
+        (ruleForm.modelMode === "custom" && ruleForm.models.length > 0) ||
+        (ruleForm.keyMode === "custom" && ruleForm.keys.length > 0);
+      if (!hasAnyTarget) {
+        setStatusMsg({ type: "error", text: "Select at least one Prefix, Model/Combo, or API Key tag for a Custom rule." });
+        return;
+      }
     }
 
     try {
-      setModalSaving(true);
+      setRuleSaving(true);
       setStatusMsg({ type: "", text: "" });
       const payload = {
-        name: formVariant.name.trim(),
-        model: formVariant.model.trim(),
-        content: formVariant.content,
-        position: formVariant.position,
-        enabled: formVariant.enabled,
+        ...ruleForm,
+        name: ruleForm.name.trim(),
+        description: ruleForm.description.trim(),
+        priority: Number(ruleForm.priority) || 10,
       };
-      if (formVariant.temperature !== "") payload.temperature = Number(formVariant.temperature);
-      if (formVariant.top_p !== "") payload.top_p = Number(formVariant.top_p);
-      if (formVariant.max_tokens !== "") payload.max_tokens = parseInt(formVariant.max_tokens, 10);
-
+      if (!payload.id) delete payload.id;
       const res = await fetch("/api/prompt-injection", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ variant: payload }),
+        body: JSON.stringify({ rule: payload }),
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Failed to save variant");
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to save rule");
       }
-      setModalOpen(false);
-      setStatusMsg({ type: "success", text: `Variant "${formVariant.name.trim()}" saved.` });
+      setRuleModalOpen(false);
+      setStatusMsg({ type: "success", text: `Rule "${payload.name}" saved.` });
       await fetchData();
     } catch (err) {
       setStatusMsg({ type: "error", text: err.message });
     } finally {
-      setModalSaving(false);
+      setRuleSaving(false);
     }
   };
 
-  const handleToggleVariant = async (v) => {
+  const handleToggleRule = async (rule) => {
+    try {
+      const res = await fetch("/api/prompt-injection", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ toggleRule: { id: rule.id, enabled: !rule.enabled } }),
+      });
+      if (res.ok) await fetchData();
+    } catch {}
+  };
+
+  const handleMoveRule = async (index, direction) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= rules.length) return;
+    const nextIds = rules.map((r) => r.id);
+    const [moved] = nextIds.splice(index, 1);
+    nextIds.splice(targetIdx, 0, moved);
+    try {
+      const res = await fetch("/api/prompt-injection", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reorderRuleIds: nextIds }),
+      });
+      if (res.ok) await fetchData();
+    } catch {}
+  };
+
+  const handleDeleteRule = (rule) => {
+    setConfirmState({
+      title: "Delete Prompt Injection Rule",
+      message: `Delete rule "${rule.name}"? This immediately stops injecting its prompt.`,
+      onConfirm: async () => {
+        setConfirmState(null);
+        const res = await fetch(`/api/prompt-injection?ruleId=${encodeURIComponent(rule.id)}`, { method: "DELETE" });
+        if (res.ok) {
+          setStatusMsg({ type: "success", text: `Rule "${rule.name}" deleted.` });
+          await fetchData();
+        }
+      },
+    });
+  };
+
+  const handleConvertLegacyGlobal = async () => {
+    if (!legacyGlobal?.content?.trim()) return;
     try {
       const res = await fetch("/api/prompt-injection", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          variant: {
-            ...v,
-            name: v.name,
-            model: v.model,
-            content: v.content || v.prompt || "",
-            position: v.position || "prepend",
-            enabled: v.enabled === false,
+          rule: {
+            name: "Global System Prompt",
+            description: "Migrated from legacy global slot",
+            enabled: legacyGlobal.enabled !== false,
+            priority: 1,
+            position: legacyGlobal.position || "prepend",
+            mode: "single",
+            content: legacyGlobal.content,
+            scope: "global",
           },
         }),
       });
       if (res.ok) {
+        await fetch("/api/prompt-injection?global=1", { method: "DELETE" });
+        setStatusMsg({ type: "success", text: "Legacy global prompt converted into a managed rule." });
         await fetchData();
       }
     } catch {}
   };
 
-  const handleDeleteVariant = (name) => {
+  const handleDeleteLegacy = (type, target) => {
     setConfirmState({
-      title: "Delete Model Variant",
-      message: `Delete variant "${name}"? Clients calling "${name}" will no longer route through this injection.`,
+      title: "Remove Legacy Rule",
+      message: `Remove legacy ${type} rule "${target}"?`,
       onConfirm: async () => {
         setConfirmState(null);
-        try {
-          const res = await fetch(`/api/prompt-injection?variant=${encodeURIComponent(name)}`, {
-            method: "DELETE",
-          });
-          if (res.ok) {
-            setStatusMsg({ type: "success", text: `Variant "${name}" deleted.` });
-            await fetchData();
-          }
-        } catch {}
+        const param =
+          type === "global"
+            ? "global=1"
+            : type === "key"
+              ? `keyId=${encodeURIComponent(target)}`
+              : type === "prefix"
+                ? `prefix=${encodeURIComponent(target)}`
+                : `model=${encodeURIComponent(target)}`;
+        const res = await fetch(`/api/prompt-injection?${param}`, { method: "DELETE" });
+        if (res.ok) {
+          setStatusMsg({ type: "success", text: `Legacy rule removed.` });
+          await fetchData();
+        }
       },
     });
-  };
-
-  const handleOpenRuleModal = (type, existing = null) => {
-    setRuleType(type);
-    setRuleTarget(existing?.target || "");
-    setRuleContent(existing?.content || existing?.prompt || "");
-    setRulePosition(existing?.position || "prepend");
-    setRuleEnabled(existing ? existing.enabled !== false : true);
-    setRuleFileInfo(null);
-    setRuleModalOpen(true);
   };
 
   const handleSaveGuardConfig = async () => {
@@ -420,51 +573,105 @@ export default function PromptInjectionPage() {
     }
   };
 
-  const handleSaveRule = async (e) => {
+  const handleOpenAddVariant = () => {
+    setEditingVariant(null);
+    setVariantFileInfo(null);
+    setFormVariant({
+      name: "",
+      model: "",
+      content: "",
+      position: "prepend",
+      enabled: true,
+      temperature: "",
+      top_p: "",
+      max_tokens: "",
+    });
+    setVariantModalOpen(true);
+  };
+
+  const handleOpenEditVariant = (v) => {
+    setEditingVariant(v.name);
+    setVariantFileInfo(null);
+    setFormVariant({
+      name: v.name,
+      model: v.model || "",
+      content: v.content || v.prompt || "",
+      position: v.position || "prepend",
+      enabled: v.enabled !== false,
+      temperature: v.temperature ?? "",
+      top_p: v.top_p ?? "",
+      max_tokens: v.max_tokens ?? "",
+    });
+    setVariantModalOpen(true);
+  };
+
+  const handleSaveVariant = async (e) => {
     e.preventDefault();
-    if (!ruleTarget.trim() || !ruleContent.trim()) return;
-    setRuleSaving(true);
+    if (!formVariant.name.trim() || !formVariant.model.trim() || !formVariant.content.trim()) {
+      setStatusMsg({ type: "error", text: "Variant slug, target model, and instructions are required." });
+      return;
+    }
     try {
-      const body =
-        ruleType === "key"
-          ? { keyId: ruleTarget.trim(), content: ruleContent, position: rulePosition, enabled: ruleEnabled }
-          : ruleType === "prefix"
-            ? { prefix: ruleTarget.trim(), content: ruleContent, position: rulePosition, enabled: ruleEnabled }
-            : { model: ruleTarget.trim(), content: ruleContent, position: rulePosition, enabled: ruleEnabled };
+      setVariantSaving(true);
+      const payload = {
+        name: formVariant.name.trim(),
+        model: formVariant.model.trim(),
+        content: formVariant.content,
+        position: formVariant.position,
+        enabled: formVariant.enabled,
+      };
+      if (formVariant.temperature !== "") payload.temperature = Number(formVariant.temperature);
+      if (formVariant.top_p !== "") payload.top_p = Number(formVariant.top_p);
+      if (formVariant.max_tokens !== "") payload.max_tokens = parseInt(formVariant.max_tokens, 10);
+
       const res = await fetch("/api/prompt-injection", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ variant: payload }),
       });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to save rule");
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to save variant");
       }
-      setRuleModalOpen(false);
-      setStatusMsg({ type: "success", text: `Rule saved for "${ruleTarget.trim()}".` });
+      setVariantModalOpen(false);
+      setStatusMsg({ type: "success", text: `Variant "${payload.name}" saved.` });
       await fetchData();
     } catch (err) {
       setStatusMsg({ type: "error", text: err.message });
     } finally {
-      setRuleSaving(false);
+      setVariantSaving(false);
     }
   };
 
-  const handleDeleteRule = (type, target) => {
+  const handleToggleVariant = async (v) => {
+    try {
+      const res = await fetch("/api/prompt-injection", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          variant: {
+            ...v,
+            name: v.name,
+            model: v.model,
+            content: v.content || v.prompt || "",
+            position: v.position || "prepend",
+            enabled: v.enabled === false,
+          },
+        }),
+      });
+      if (res.ok) await fetchData();
+    } catch {}
+  };
+
+  const handleDeleteVariant = (name) => {
     setConfirmState({
-      title: "Delete Scoped Rule",
-      message: `Remove prompt injection rule for "${target}"?`,
+      title: "Delete Model Variant",
+      message: `Delete variant "${name}"?`,
       onConfirm: async () => {
         setConfirmState(null);
-        const param =
-          type === "key"
-            ? `keyId=${encodeURIComponent(target)}`
-            : type === "prefix"
-              ? `prefix=${encodeURIComponent(target)}`
-              : `model=${encodeURIComponent(target)}`;
-        const res = await fetch(`/api/prompt-injection?${param}`, { method: "DELETE" });
+        const res = await fetch(`/api/prompt-injection?variant=${encodeURIComponent(name)}`, { method: "DELETE" });
         if (res.ok) {
-          setStatusMsg({ type: "success", text: `Rule removed for "${target}".` });
+          setStatusMsg({ type: "success", text: `Variant "${name}" deleted.` });
           await fetchData();
         }
       },
@@ -485,78 +692,77 @@ export default function PromptInjectionPage() {
       setPreviewLoading(true);
       const qs = new URLSearchParams({ preview: "1", model: previewModel.trim() });
       if (previewKeyId.trim()) qs.set("keyId", previewKeyId.trim());
-      const res = await fetch(`/api/prompt-injection?${qs.toString()}`);
+      const res = await fetch(`/api/prompt-injection?${qs.toString()}`, { cache: "no-store" });
       if (res.ok) {
-        const data = await res.json();
-        setPreviewStack(data.stack || []);
+        setPreviewResult(await res.json());
       }
     } finally {
       setPreviewLoading(false);
     }
   };
 
+  const hasLegacyEntries =
+    Boolean(legacyGlobal?.content) ||
+    legacyModelRules.length > 0 ||
+    legacyPrefixRules.length > 0 ||
+    legacyKeyRules.length > 0;
+
   if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[300px]">
-        <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
+    return <PromptInjectionPageSkeleton />;
   }
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div className="grid min-w-0 grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="min-w-0 rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/[0.07] via-surface to-surface p-4 flex flex-col justify-between shadow-2xs">
+        <div className="min-w-0 rounded-2xl glass-card border-primary/25 bg-gradient-to-br from-primary/[0.09] via-transparent to-transparent p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Global Prompt</span>
-            <div className="size-7 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Global Rules</span>
+            <div className="size-7 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
               <Globe className="size-3.5" />
             </div>
           </div>
-          <div className="mt-2.5 flex items-center gap-2">
-            <span className={`text-lg font-bold tracking-tight ${globalData.enabled ? "text-emerald-500" : "text-text-muted"}`}>
-              {globalData.enabled ? "Active" : "Disabled"}
-            </span>
-            <Badge variant="neutral" size="xs">{POSITION_LABELS[globalData.position] || "Prepend"}</Badge>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold tabular-nums text-text-main">{activeGlobalCount}</span>
+            <span className="text-[11px] text-emerald-500 font-medium">active</span>
           </div>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-border/70 bg-surface p-4 flex flex-col justify-between shadow-2xs">
+        <div className="min-w-0 rounded-2xl glass-card p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Model Variants</span>
-            <div className="size-7 rounded-xl bg-surface-2 text-primary flex items-center justify-center shrink-0">
-              <Sparkles className="size-3.5" />
+            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Custom Rules</span>
+            <div className="size-7 rounded-xl bg-sky-500/14 text-sky-500 flex items-center justify-center shrink-0">
+              <Filter className="size-3.5" />
             </div>
           </div>
-          <div className="mt-2.5">
-            <span className="text-xl font-bold text-text-main">{variants.length}</span>
-            <p className="text-[10px] text-text-muted mt-0.5">Virtual slugs routed to models</p>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold tabular-nums text-text-main">{activeCustomCount}</span>
+            <span className="text-[11px] text-text-muted">targeted</span>
           </div>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-border/70 bg-surface p-4 flex flex-col justify-between shadow-2xs">
+        <div className="min-w-0 rounded-2xl glass-card p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Model Rules</span>
-            <div className="size-7 rounded-xl bg-surface-2 text-sky-500 flex items-center justify-center shrink-0">
+            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Total Rules</span>
+            <div className="size-7 rounded-xl bg-indigo-500/14 text-indigo-500 flex items-center justify-center shrink-0">
               <Layers className="size-3.5" />
             </div>
           </div>
-          <div className="mt-2.5">
-            <span className="text-xl font-bold text-text-main">{modelRules.length}</span>
-            <p className="text-[10px] text-text-muted mt-0.5">Targeted per model ID</p>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold tabular-nums text-text-main">{rules.length}</span>
+            <span className="text-[11px] text-text-muted">unlimited stack</span>
           </div>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-border/70 bg-surface p-4 flex flex-col justify-between shadow-2xs">
+        <div className="min-w-0 rounded-2xl glass-card p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Key Rules</span>
-            <div className="size-7 rounded-xl bg-surface-2 text-amber-500 flex items-center justify-center shrink-0">
-              <KeyRound className="size-3.5" />
+            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Model Variants</span>
+            <div className="size-7 rounded-xl bg-amber-500/14 text-amber-500 flex items-center justify-center shrink-0">
+              <Sparkles className="size-3.5" />
             </div>
           </div>
-          <div className="mt-2.5">
-            <span className="text-xl font-bold text-text-main">{keyRules.length}</span>
-            <p className="text-[10px] text-text-muted mt-0.5">Scoped by client API key</p>
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="text-2xl font-bold tabular-nums text-text-main">{variants.length}</span>
+            <span className="text-[11px] text-text-muted">virtual slugs</span>
           </div>
         </div>
       </div>
@@ -582,8 +788,456 @@ export default function PromptInjectionPage() {
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/60">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="size-8 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+              <SlidersHorizontal className="size-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Prompt Injection Rules</h2>
+              <p className="text-xs text-text-muted mt-0.5">
+                Stack unlimited Global and Custom multi-target rules (Prefixes, Models, Combos, API Keys, Exclusions) in exact priority order.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => openNewRuleModal("global")}>
+              <Globe className="size-3.5" />
+              <span>Add Global Rule</span>
+            </Button>
+            <Button size="sm" variant="primary" onClick={() => openNewRuleModal("custom")}>
+              <Plus className="size-3.5" />
+              <span>Add Custom Rule</span>
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center rounded-xl glass-pill p-1 gap-0.5">
+            {[
+              { id: "all", label: `All (${rules.length})` },
+              { id: "global", label: `Global (${rules.filter((r) => r.scope === "global").length})` },
+              { id: "custom", label: `Custom (${rules.filter((r) => r.scope === "custom").length})` },
+              { id: "active", label: `Active (${rules.filter((r) => r.enabled).length})` },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setRuleFilter(tab.id)}
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  ruleFilter === tab.id
+                    ? "bg-primary text-white shadow-xs"
+                    : "text-text-muted hover:text-text-main"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] text-text-muted">Rules execute top-to-bottom by priority order</span>
+        </div>
+
+        {filteredRules.length === 0 ? (
+          <div className="py-10 px-4 text-center rounded-2xl border border-dashed border-border/70 bg-black/[0.02] dark:bg-white/[0.02] space-y-2">
+            <p className="text-xs font-medium text-text-main">No prompt injection rules yet.</p>
+            <p className="text-[11px] text-text-muted">
+              Create unlimited Global rules or target specific Prefixes, Models, Combos, and API Keys with multi-tag selection.
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {filteredRules.map((rule, idx) => {
+              const realIdx = rules.findIndex((r) => r.id === rule.id);
+              const previewText =
+                rule.mode === "chat"
+                  ? `${(rule.turns || []).length} chat turn(s): ${rule.turns?.[0]?.content || ""}`
+                  : rule.content || "";
+              return (
+                <div
+                  key={rule.id}
+                  className={`glass-subcard rounded-2xl p-4 flex flex-col gap-3 transition-all ${
+                    rule.enabled ? "border-border/70" : "opacity-65"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="px-2 py-0.5 rounded-md bg-black/5 dark:bg-white/10 text-[10px] font-mono font-semibold text-text-muted">
+                          #{realIdx + 1}
+                        </span>
+                        <span className="text-sm font-semibold text-text-main truncate">{rule.name}</span>
+                        <Badge variant={rule.scope === "global" ? "primary" : "info"} size="xs">
+                          {rule.scope === "global" ? "Global" : "Custom"}
+                        </Badge>
+                        <Badge variant="neutral" size="xs">
+                          {POSITION_LABELS[rule.position] || rule.position}
+                        </Badge>
+                        {rule.mode === "chat" && (
+                          <Badge variant="neutral" size="xs">
+                            Chat Turns ({rule.turns?.length || 0})
+                          </Badge>
+                        )}
+                        <Badge variant={rule.enabled ? "success" : "neutral"} size="xs">
+                          {rule.enabled ? "Active" : "Paused"}
+                        </Badge>
+                      </div>
+                      {rule.description && (
+                        <p className="text-xs text-text-muted">{rule.description}</p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Toggle size="sm" checked={rule.enabled} onChange={() => handleToggleRule(rule)} />
+                      {ruleFilter === "all" && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveRule(realIdx, -1)}
+                            className="size-8 inline-flex items-center justify-center rounded-xl glass-pill text-text-muted hover:text-text-main disabled:opacity-35 cursor-pointer"
+                            title="Move up"
+                          >
+                            <ArrowUp className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === filteredRules.length - 1}
+                            onClick={() => handleMoveRule(realIdx, 1)}
+                            className="size-8 inline-flex items-center justify-center rounded-xl glass-pill text-text-muted hover:text-text-main disabled:opacity-35 cursor-pointer"
+                            title="Move down"
+                          >
+                            <ArrowDown className="size-3.5" />
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openEditRuleModal(rule)}
+                        className="size-8 inline-flex items-center justify-center rounded-xl glass-pill text-text-muted hover:text-primary cursor-pointer"
+                        title="Edit rule"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRule(rule)}
+                        className="size-8 inline-flex items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
+                        title="Delete rule"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {rule.scope === "global" ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-primary/10 text-primary font-medium">
+                        <Globe className="size-3" />
+                        All requests
+                      </span>
+                    ) : (
+                      <>
+                        {rule.prefixMode === "custom" && rule.prefixes.map((p) => (
+                          <span key={`p-${p}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-purple-500/12 text-purple-600 dark:text-purple-400 font-mono" data-i18n-skip="true">
+                            <Tag className="size-3" />
+                            {p}/*
+                          </span>
+                        ))}
+                        {rule.modelMode === "custom" && rule.models.map((m) => (
+                          <span key={`m-${m}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-500/12 text-sky-600 dark:text-sky-400 font-mono" data-i18n-skip="true">
+                            <Layers className="size-3" />
+                            {m}
+                          </span>
+                        ))}
+                        {rule.keyMode === "custom" && rule.keys.map((k) => (
+                          <span key={`k-${k}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 font-medium" data-i18n-skip="true">
+                            <KeyRound className="size-3" />
+                            {keyNameById[k] || k}
+                          </span>
+                        ))}
+                      </>
+                    )}
+                    {(rule.excludeModels || []).map((em) => (
+                      <span key={`exm-${em}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/12 text-rose-500 font-mono" data-i18n-skip="true">
+                        <Ban className="size-3" />
+                        !{em}
+                      </span>
+                    ))}
+                    {(rule.excludeKeys || []).map((ek) => (
+                      <span key={`exk-${ek}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/12 text-rose-500 font-medium" data-i18n-skip="true">
+                        <Ban className="size-3" />
+                        !key:{keyNameById[ek] || ek}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="rounded-xl bg-black/[0.03] dark:bg-white/[0.03] border border-border/45 px-3 py-2 flex items-center justify-between gap-3">
+                    <p className="text-[11px] font-mono text-text-muted truncate" data-i18n-skip="true">{previewText}</p>
+                    <span className="text-[10px] font-mono text-text-muted shrink-0">
+                      {rule.mode === "single" ? `${(rule.content || "").length.toLocaleString()}c` : `${(rule.turns || []).length}t`}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {hasLegacyEntries && (
+        <Card className="space-y-3 border-amber-500/30">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-border/60">
+            <div>
+              <h2 className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Legacy Scoped Slots (Active & Compatible)</h2>
+              <p className="text-[11px] text-text-muted mt-0.5">
+                Existing legacy prompts still work automatically alongside the new multi-rule engine.
+              </p>
+            </div>
+            {legacyGlobal?.content && (
+              <Button size="sm" variant="secondary" onClick={handleConvertLegacyGlobal}>
+                Convert Global to Multi-Rule
+              </Button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {legacyGlobal?.content && (
+              <div className="glass-subcard rounded-xl p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant="primary" size="xs">Legacy Global</Badge>
+                    <Badge variant={legacyGlobal.enabled ? "success" : "neutral"} size="xs">
+                      {legacyGlobal.enabled ? "Active" : "Disabled"}
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] font-mono text-text-muted truncate mt-1">{legacyGlobal.content}</p>
+                </div>
+                <button type="button" onClick={() => handleDeleteLegacy("global", "global")} className="size-7 rounded-lg bg-red-500/10 text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer">
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            )}
+            {legacyPrefixRules.map((r) => (
+              <div key={`lp-${r.target}`} className="glass-subcard rounded-xl p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <code className="text-xs font-mono font-semibold text-purple-500">{r.target}/*</code>
+                  <p className="text-[11px] font-mono text-text-muted truncate mt-1">{r.content}</p>
+                </div>
+                <button type="button" onClick={() => handleDeleteLegacy("prefix", r.target)} className="size-7 rounded-lg bg-red-500/10 text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer">
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            ))}
+            {legacyModelRules.map((r) => (
+              <div key={`lm-${r.target}`} className="glass-subcard rounded-xl p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <code className="text-xs font-mono font-semibold text-sky-500">{r.target}</code>
+                  <p className="text-[11px] font-mono text-text-muted truncate mt-1">{r.content}</p>
+                </div>
+                <button type="button" onClick={() => handleDeleteLegacy("model", r.target)} className="size-7 rounded-lg bg-red-500/10 text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer">
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            ))}
+            {legacyKeyRules.map((r) => (
+              <div key={`lk-${r.target}`} className="glass-subcard rounded-xl p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-xs font-semibold text-amber-500">{keyNameById[r.target] || r.target}</span>
+                  <p className="text-[11px] font-mono text-text-muted truncate mt-1">{r.content}</p>
+                </div>
+                <button type="button" onClick={() => handleDeleteLegacy("key", r.target)} className="size-7 rounded-lg bg-red-500/10 text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer">
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/60">
           <div className="flex items-center gap-3">
-            <div className="size-8 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+            <div className="size-8 rounded-xl bg-amber-500/12 text-amber-500 flex items-center justify-center shrink-0">
+              <Sparkles className="size-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Custom Model Variants</h2>
+              <p className="text-xs text-text-muted mt-0.5">
+                Expose virtual model slugs with dedicated prompts and optional sampling overrides.
+              </p>
+            </div>
+          </div>
+          <Button variant="secondary" size="sm" onClick={handleOpenAddVariant}>
+            <Plus className="size-3.5" />
+            <span>Add Variant</span>
+          </Button>
+        </div>
+
+        {variants.length === 0 ? (
+          <div className="py-8 text-center text-xs text-text-muted rounded-xl border border-dashed border-border/70 bg-black/[0.02] dark:bg-white/[0.02]">
+            No model variants configured.
+          </div>
+        ) : (
+          <div className="rounded-xl border border-border/70 overflow-hidden">
+            <div className="overflow-x-auto custom-scrollbar">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-black/[0.03] dark:bg-white/[0.03] text-text-muted uppercase text-[10px] font-semibold tracking-wider border-b border-border/70">
+                  <tr>
+                    <th className="py-3 px-4">Variant Slug</th>
+                    <th className="py-3 px-4">Target Model / Combo</th>
+                    <th className="py-3 px-4">Position</th>
+                    <th className="py-3 px-4">Prompt Preview</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/40">
+                  {variants.map((v) => {
+                    const previewText = v.content || v.prompt || "";
+                    const pos = v.position || "prepend";
+                    return (
+                      <tr key={v.name} className="hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition-colors">
+                        <td className="py-3 px-4 font-mono font-semibold text-text-main">
+                          <div className="flex items-center gap-1.5">
+                            <span data-i18n-skip="true">{v.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopySlug(v.name)}
+                              className="p-1 text-text-muted hover:text-primary rounded-lg cursor-pointer"
+                              title="Copy variant slug"
+                            >
+                              {copiedSlug === v.name ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-text-muted" data-i18n-skip="true">{v.model}</td>
+                        <td className="py-3 px-4">
+                          <Badge variant="neutral" size="xs">{POSITION_LABELS[pos] || pos}</Badge>
+                        </td>
+                        <td className="py-3 px-4 max-w-[260px]">
+                          <p className="truncate text-text-muted font-mono" data-i18n-skip="true">{previewText}</p>
+                        </td>
+                        <td className="py-3 px-4">
+                          <button type="button" onClick={() => handleToggleVariant(v)} className="cursor-pointer">
+                            <Badge variant={v.enabled !== false ? "success" : "neutral"} size="xs">
+                              {v.enabled !== false ? "Active" : "Disabled"}
+                            </Badge>
+                          </button>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditVariant(v)}
+                              className="size-8 inline-flex items-center justify-center rounded-xl glass-pill text-text-muted hover:text-text-main cursor-pointer"
+                            >
+                              <Pencil className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteVariant(v.name)}
+                              className="size-8 inline-flex items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <Card className="space-y-4">
+        <div className="flex items-center gap-2.5 pb-3 border-b border-border/60">
+          <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Eye className="size-4" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Live Injection Stack Tester</h2>
+            <p className="text-xs text-text-muted">Simulate any model, alias, combo, variant, and API key to verify exact resolved injections.</p>
+          </div>
+        </div>
+        <form onSubmit={handlePreview} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_220px_140px] gap-2 items-center">
+          <Input
+            type="text"
+            list="prompt-inject-all-models"
+            placeholder="Model, alias, combo, or variant (e.g. ag/claude-opus-4-6)"
+            value={previewModel}
+            onChange={(e) => setPreviewModel(e.target.value)}
+            inputClassName="h-9 py-1.5 text-xs font-mono"
+          />
+          <select
+            value={previewKeyId}
+            onChange={(e) => setPreviewKeyId(e.target.value)}
+            className="h-9 rounded-xl glass-input px-3 text-xs text-text-main focus:outline-none"
+          >
+            <option value="">Any API Key</option>
+            {apiKeys.map((k) => (
+              <option key={k.id} value={k.id}>{k.name}</option>
+            ))}
+          </select>
+          <Button type="submit" variant="primary" size="md" fullWidth loading={previewLoading}>
+            Test Stack
+          </Button>
+        </form>
+        {previewResult && (
+          <div className="rounded-2xl glass-subcard p-4 space-y-3 text-xs">
+            {previewResult.resolution && (
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-text-muted pb-2 border-b border-border/50">
+                <span>Resolved: <strong className="text-text-main">{previewResult.resolution.resolvedModel || "—"}</strong></span>
+                {previewResult.resolution.prefix && <span>· Prefix: <strong className="text-primary">{previewResult.resolution.prefix}</strong></span>}
+                {previewResult.resolution.comboName && <span>· Combo: <strong className="text-sky-500">{previewResult.resolution.comboName}</strong></span>}
+                {previewResult.resolution.variantName && <span>· Variant: <strong className="text-amber-500">{previewResult.resolution.variantName}</strong></span>}
+              </div>
+            )}
+            {(previewResult.stack || []).length === 0 ? (
+              <p className="text-text-muted">No active prompt injections match this request target.</p>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  {previewResult.stack.map((item, idx) => (
+                    <div key={`${item.name}-${idx}`} className="rounded-xl border border-border/50 bg-black/[0.02] dark:bg-white/[0.02] p-3">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[10px] font-mono text-text-muted">#{idx + 1}</span>
+                          <Badge variant="primary" size="xs">{item.name}</Badge>
+                          <Badge variant="neutral" size="xs">{item.position}</Badge>
+                          {item.source && <Badge variant="neutral" size="xs">{item.source}</Badge>}
+                        </div>
+                        <TextMetrics text={item.text || ""} />
+                      </div>
+                      <pre className="whitespace-pre-wrap font-mono text-[11px] text-text-muted max-h-40 overflow-y-auto custom-scrollbar" data-i18n-skip="true">
+                        {item.mode === "chat"
+                          ? (item.turns || []).map((t) => `[${t.role}] ${t.content}`).join("\n")
+                          : item.text}
+                      </pre>
+                    </div>
+                  ))}
+                </div>
+                {previewResult.mergedPreview && (
+                  <div className="pt-2 border-t border-border/50 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Merged System Prompt Output</span>
+                      <TextMetrics text={previewResult.mergedPreview} />
+                    </div>
+                    <pre className="whitespace-pre-wrap font-mono text-[11px] text-text-main bg-black/[0.03] dark:bg-white/[0.04] p-3 rounded-xl border border-border/50 max-h-56 overflow-y-auto custom-scrollbar" data-i18n-skip="true">
+                      {previewResult.mergedPreview}
+                    </pre>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </Card>
+
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/60">
+          <div className="flex items-center gap-3">
+            <div className="size-8 rounded-xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
               <ShieldCheck className="size-4" />
             </div>
             <div>
@@ -600,13 +1254,13 @@ export default function PromptInjectionPage() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          <div className="rounded-xl border border-border/70 bg-bg/50 p-3.5 flex flex-col gap-3">
+          <div className="rounded-xl glass-subcard p-3.5 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-semibold text-text-main">Prompt Attack Detector</p>
-                <p className="text-[11px] text-text-muted">Detect prompt extraction, override, and DAN/jailbreak attempts</p>
+                <p className="text-[11px] text-text-muted">Detect prompt extraction, override, and jailbreak attempts</p>
               </div>
-              <div className="inline-flex items-center rounded-xl border border-border/70 bg-surface p-0.5">
+              <div className="inline-flex items-center rounded-xl glass-pill p-0.5">
                 {[
                   { v: "off", l: "Off" },
                   { v: "log", l: "Log Only" },
@@ -642,11 +1296,11 @@ export default function PromptInjectionPage() {
             )}
           </div>
 
-          <div className="rounded-xl border border-border/70 bg-bg/50 p-3.5 flex flex-col gap-2.5">
+          <div className="rounded-xl glass-subcard p-3.5 flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold text-text-main">1-Click Anti-Leak Hardening</p>
-                <p className="text-[11px] text-text-muted">Auto-prepend strict anti-disclosure guardrail to every chat request</p>
+                <p className="text-[11px] text-text-muted">Auto-prepend anti-disclosure guardrail to every chat request</p>
               </div>
               <Toggle
                 size="sm"
@@ -658,7 +1312,7 @@ export default function PromptInjectionPage() {
             <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/40">
               <div>
                 <p className="text-xs font-semibold text-text-main">Output Leak Scrubber</p>
-                <p className="text-[11px] text-text-muted">Redact leaked system prompt fragments, API keys, or internal node IDs in model responses</p>
+                <p className="text-[11px] text-text-muted">Redact leaked system prompt fragments, API keys, or internal node IDs</p>
               </div>
               <Toggle
                 size="sm"
@@ -670,7 +1324,7 @@ export default function PromptInjectionPage() {
             <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/40">
               <div>
                 <p className="text-xs font-semibold text-text-main">Strip Client System Prompts</p>
-                <p className="text-[11px] text-text-muted">Ignore system/developer messages sent by clients so they cannot override router rules</p>
+                <p className="text-[11px] text-text-muted">Ignore client system/developer messages so router rules cannot be overridden</p>
               </div>
               <Toggle
                 size="sm"
@@ -682,530 +1336,393 @@ export default function PromptInjectionPage() {
         </div>
       </Card>
 
-      <Card className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/60">
-          <div className="flex items-center gap-3">
-            <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <Globe className="size-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Global System Prompt</h2>
-              <p className="text-xs text-text-muted mt-0.5">
-                Automatically injected across all LLM requests regardless of model or endpoint.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <span className="text-xs font-medium text-text-muted">
-              {globalData.enabled ? "Active" : "Disabled"}
-            </span>
-            <Toggle checked={globalData.enabled} onChange={handleToggleGlobal} />
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-text-muted">Position:</span>
-            <div className="inline-flex items-center gap-1 rounded-xl border border-border/70 bg-surface-2 p-1">
-              {POSITION_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setGlobalData({ ...globalData, position: opt.value })}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                    globalData.position === opt.value
-                      ? "bg-surface text-text-main font-semibold shadow-xs"
-                      : "text-text-muted hover:text-text-main"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={globalFileRef}
-              type="file"
-              accept=".txt,.md,.markdown,.prompt,.json,.yaml,.yml,.csv,.log,text/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) handleGlobalFileLoad(file);
-                e.target.value = "";
-              }}
-            />
-            <select
-              value={globalUploadMode}
-              onChange={(e) => setGlobalUploadMode(e.target.value)}
-              className="h-8 rounded-xl border border-border/70 bg-surface-2/80 px-2.5 text-xs text-text-main focus:outline-none"
-              title="How uploaded file updates the editor"
-            >
-              <option value="replace">File mode: Replace</option>
-              <option value="append">File mode: Append</option>
-            </select>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => globalFileRef.current?.click()}
-            >
-              <Upload className="size-3.5" />
-              <span>Upload .txt / .md</span>
-            </Button>
-            {SECURITY_PRESETS.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => {
-                  const current = globalData.content || "";
-                  const next = current.trim() ? `${current.trim()}\n\n${preset.text}` : preset.text;
-                  setGlobalData({ ...globalData, content: next });
-                }}
-                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-medium transition-colors cursor-pointer"
-              >
-                <Plus className="size-3" />
-                <span>{preset.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {globalFileInfo && (
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-primary/25 bg-primary/5 text-xs">
-            <div className="flex items-center gap-2 min-w-0">
-              <FileText className="size-3.5 text-primary shrink-0" />
-              <span className="font-mono truncate text-text-main">{globalFileInfo.name}</span>
-              <span className="text-text-muted shrink-0">({(globalFileInfo.size / 1024).toFixed(1)} KB)</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setGlobalFileInfo(null)}
-              className="text-text-muted hover:text-text-main cursor-pointer"
-            >
-              <X className="size-3.5" />
-            </button>
-          </div>
-        )}
-
-        <div
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            const file = e.dataTransfer.files?.[0];
-            if (file) handleGlobalFileLoad(file);
-          }}
-        >
-          <textarea
-            rows={6}
-            value={globalData.content}
-            onChange={(e) => setGlobalData({ ...globalData, content: e.target.value })}
-            placeholder="Enter instructions or drag & drop a .txt / .md file here..."
-            className="w-full text-xs font-mono p-3.5 rounded-xl border border-border/70 bg-surface-2/80 text-text-main focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/50 resize-y"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <TextMetrics text={globalData.content} />
-          <div className="flex items-center gap-2">
-            {globalData.content && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setGlobalData({ ...globalData, content: "", enabled: false });
-                  setGlobalFileInfo(null);
-                }}
-              >
-                Clear
-              </Button>
-            )}
-            <Button
-              variant="primary"
-              size="sm"
-              loading={savingGlobal}
-              onClick={handleSaveGlobal}
-            >
-              Save Global Configuration
-            </Button>
-          </div>
-        </div>
-      </Card>
-
-      <Card className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/60">
-          <div className="flex items-center gap-3">
-            <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <Sparkles className="size-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Custom Model Variants</h2>
-              <p className="text-xs text-text-muted mt-0.5">
-                Expose virtual model slugs with dedicated prompts and optional sampling overrides.
-              </p>
-            </div>
-          </div>
-          <Button variant="primary" size="sm" onClick={handleOpenAddModal}>
-            <Plus className="size-3.5" />
-            <span>Add Variant</span>
-          </Button>
-        </div>
-
-        {variants.length === 0 ? (
-          <div className="py-10 text-center text-xs text-text-muted rounded-xl border border-dashed border-border/70 bg-bg/40">
-            No model variants configured. Click &ldquo;Add Variant&rdquo; to create one.
-          </div>
-        ) : (
-          <div className="rounded-xl border border-border/70 bg-bg/50 overflow-hidden">
-            <div className="overflow-x-auto custom-scrollbar">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-surface-2/60 text-text-muted uppercase text-[10px] font-semibold tracking-wider border-b border-border/70">
-                  <tr>
-                    <th className="py-3 px-4">Variant Slug</th>
-                    <th className="py-3 px-4">Target Model / Combo</th>
-                    <th className="py-3 px-4">Position</th>
-                    <th className="py-3 px-4">Prompt Preview</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/40">
-                  {variants.map((v) => {
-                    const previewText = v.content || v.prompt || "";
-                    const pos = v.position || "prepend";
-                    return (
-                      <tr key={v.name} className="hover:bg-surface-2/40 transition-colors">
-                        <td className="py-3 px-4 font-mono font-semibold text-text-main">
-                          <div className="flex items-center gap-1.5">
-                            <span>{v.name}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopySlug(v.name)}
-                              className="p-1 text-text-muted hover:text-primary rounded-lg hover:bg-surface-2 cursor-pointer"
-                              title="Copy variant slug"
-                            >
-                              {copiedSlug === v.name ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-                            </button>
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 font-mono text-text-muted">{v.model}</td>
-                        <td className="py-3 px-4">
-                          <Badge variant="neutral" size="xs">
-                            {POSITION_LABELS[pos] || pos}
-                          </Badge>
-                        </td>
-                        <td className="py-3 px-4 max-w-[260px]">
-                          <p className="truncate text-text-muted font-mono">{previewText}</p>
-                          <span className="text-[10px] text-text-subtle">{previewText.length.toLocaleString()} chars</span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <button type="button" onClick={() => handleToggleVariant(v)} className="cursor-pointer">
-                            <Badge variant={v.enabled !== false ? "success" : "neutral"} size="xs">
-                              {v.enabled !== false ? "Active" : "Disabled"}
-                            </Badge>
-                          </button>
-                        </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditModal(v)}
-                              className="inline-flex items-center gap-1.5 px-3 h-8 rounded-xl border border-border/70 bg-surface/80 hover:bg-surface-2 text-xs text-text-main cursor-pointer"
-                            >
-                              <Pencil className="size-3.5" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteVariant(v.name)}
-                              className="inline-flex items-center justify-center size-8 rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
-                              title="Delete variant"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </Card>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <Card className="space-y-4">
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-border/60">
-            <div className="flex items-center gap-2.5">
-              <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                <Layers className="size-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Per-Model Rules</h2>
-                <p className="text-xs text-text-muted">Inject automatically whenever a specific model ID is called.</p>
-              </div>
-            </div>
-            <Button size="sm" variant="secondary" onClick={() => handleOpenRuleModal("model")}>
-              <Plus className="size-3.5" />
-              <span>Add</span>
-            </Button>
-          </div>
-          {modelRules.length === 0 ? (
-            <p className="text-xs text-text-muted text-center py-6 rounded-2xl border border-dashed border-border/70 bg-bg/40">
-              No per-model rules configured.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {modelRules.map((rule) => (
-                <div key={rule.target} className="glass-subcard flex items-center justify-between gap-3 p-4 rounded-2xl">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <code className="text-xs font-mono font-semibold text-text-main truncate">{rule.target}</code>
-                      <Badge variant="neutral" size="xs">{POSITION_LABELS[rule.position] || "Prepend"}</Badge>
-                      <Badge variant={rule.enabled !== false ? "success" : "neutral"} size="xs">
-                        {rule.enabled !== false ? "Active" : "Disabled"}
-                      </Badge>
-                    </div>
-                    <p className="text-[11px] font-mono text-text-muted truncate mt-1.5">{rule.content || rule.prompt}</p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenRuleModal("model", rule)}
-                      className="size-8 inline-flex items-center justify-center rounded-xl border border-border/70 bg-surface/80 text-text-muted hover:text-text-main cursor-pointer"
-                    >
-                      <Pencil className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteRule("model", rule.target)}
-                      className="size-8 inline-flex items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-
-        <Card className="space-y-4">
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-border/60">
-            <div className="flex items-center gap-2.5">
-              <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                <KeyRound className="size-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Per-API Key Rules</h2>
-                <p className="text-xs text-text-muted">Scope dedicated instructions to a specific client API key.</p>
-              </div>
-            </div>
-            <Button size="sm" variant="secondary" onClick={() => handleOpenRuleModal("key")}>
-              <Plus className="size-3.5" />
-              <span>Add</span>
-            </Button>
-          </div>
-          {keyRules.length === 0 ? (
-            <p className="text-xs text-text-muted text-center py-6 rounded-2xl border border-dashed border-border/70 bg-bg/40">
-              No per-API key rules configured.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {keyRules.map((rule) => {
-                const matchedKey = apiKeys.find((k) => k.id === rule.target);
-                return (
-                  <div key={rule.target} className="glass-subcard flex items-center justify-between gap-3 p-4 rounded-2xl">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-semibold text-text-main truncate">
-                          {matchedKey ? matchedKey.name : rule.target}
-                        </span>
-                        <Badge variant="neutral" size="xs">{POSITION_LABELS[rule.position] || "Prepend"}</Badge>
-                        <Badge variant={rule.enabled !== false ? "success" : "neutral"} size="xs">
-                          {rule.enabled !== false ? "Active" : "Disabled"}
-                        </Badge>
-                      </div>
-                      <p className="text-[11px] font-mono text-text-muted truncate mt-1.5">{rule.content || rule.prompt}</p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenRuleModal("key", rule)}
-                        className="size-8 inline-flex items-center justify-center rounded-xl border border-border/70 bg-surface/80 text-text-muted hover:text-text-main cursor-pointer"
-                      >
-                        <Pencil className="size-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteRule("key", rule.target)}
-                        className="size-8 inline-flex items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </Card>
-      </div>
-
-      <Card className="space-y-3">
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-border/60">
-          <div className="flex items-center gap-2.5">
-            <div className="size-8 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center shrink-0">
-              <Tag className="size-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Per-Prefix Rules</h2>
-              <p className="text-xs text-text-muted">Inject dedicated instructions for all models under a specific prefix (e.g. hms, deepai, poll).</p>
-            </div>
-          </div>
-          <Button size="sm" variant="secondary" onClick={() => handleOpenRuleModal("prefix")}>
-            <Plus className="size-3.5" />
-            <span>Add</span>
-          </Button>
-        </div>
-        {prefixRules.length === 0 ? (
-          <p className="text-xs text-text-muted text-center py-6 rounded-xl border border-dashed border-border/70 bg-bg/40">
-            No per-prefix rules configured.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {prefixRules.map((rule) => (
-              <div key={rule.target} className="glass-subcard flex items-center justify-between gap-3 p-4 rounded-2xl">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <code className="text-xs font-mono font-semibold text-primary" data-i18n-skip="true">{rule.target}/*</code>
-                    <Badge variant="neutral" size="xs">{POSITION_LABELS[rule.position] || "Prepend"}</Badge>
-                    <Badge variant={rule.enabled !== false ? "success" : "neutral"} size="xs">
-                      {rule.enabled !== false ? "Active" : "Disabled"}
-                    </Badge>
-                  </div>
-                  <p className="text-[11px] font-mono text-text-muted truncate mt-1.5" data-i18n-skip="true">{rule.content || rule.prompt}</p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenRuleModal("prefix", rule)}
-                    className="size-8 inline-flex items-center justify-center rounded-xl border border-border/70 bg-surface/80 text-text-muted hover:text-text-main cursor-pointer"
-                  >
-                    <Pencil className="size-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteRule("prefix", rule.target)}
-                    className="size-7 inline-flex items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-500 hover:bg-red-500/20 cursor-pointer"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
-
-      <Card className="space-y-4">
-        <div className="flex items-center gap-2.5 pb-3 border-b border-border/60">
-          <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-            <Eye className="size-4" />
-          </div>
-          <div>
-            <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Live Injection Preview</h2>
-            <p className="text-xs text-text-muted">Inspect the resolved injection stack for any model, variant, or API key.</p>
-          </div>
-        </div>
-        <form onSubmit={handlePreview} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_200px_140px] gap-2 items-center">
-          <Input
-            type="text"
-            list="prompt-inject-models"
-            placeholder="Model or variant slug (e.g. deepai-vision or deepai/claude-haiku-5-5)"
-            value={previewModel}
-            onChange={(e) => setPreviewModel(e.target.value)}
-            inputClassName="h-9 py-1.5 text-xs font-mono"
-          />
-          <select
-            value={previewKeyId}
-            onChange={(e) => setPreviewKeyId(e.target.value)}
-            className="h-9 rounded-xl border border-border/70 bg-surface-2/80 px-3 text-xs text-text-main focus:outline-none"
-          >
-            <option value="">Any API Key</option>
-            {apiKeys.map((k) => (
-              <option key={k.id} value={k.id}>{k.name}</option>
-            ))}
-          </select>
-          <Button type="submit" variant="secondary" size="md" fullWidth loading={previewLoading}>
-            Test Stack
-          </Button>
-        </form>
-        {Array.isArray(previewStack) && (
-          <div className="rounded-xl border border-border/70 bg-bg/60 p-3.5 space-y-2.5 text-xs">
-            {previewStack.length === 0 ? (
-              <p className="text-text-muted">No active prompt injections match this request target.</p>
-            ) : (
-              previewStack.map((item, idx) => (
-                <div key={`${item.name}-${idx}`} className="border-b last:border-b-0 border-border/40 pb-2.5 last:pb-0">
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <div className="flex items-center gap-2">
-                      <Badge variant="primary" size="xs">{item.name}</Badge>
-                      <Badge variant="neutral" size="xs">{item.position}</Badge>
-                    </div>
-                    <TextMetrics text={item.text} />
-                  </div>
-                  <pre className="whitespace-pre-wrap font-mono text-[11px] text-text-muted bg-surface-2/70 p-2.5 rounded-lg border border-border/50 max-h-48 overflow-y-auto">
-                    {item.text}
-                  </pre>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-      </Card>
-
-      <datalist id="prompt-inject-models">
-        {availableModels.map((id) => (
-          <option key={id} value={id} />
+      <datalist id="prompt-inject-all-models">
+        {allModelOptionsFlat.map((m) => (
+          <option key={m.value} value={m.value} />
+        ))}
+        {variants.map((v) => (
+          <option key={`v-${v.name}`} value={v.name} />
         ))}
       </datalist>
 
       <Modal
-        isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
+        isOpen={ruleModalOpen}
+        onClose={() => setRuleModalOpen(false)}
+        title={ruleForm.id ? `Edit Rule: ${ruleForm.name}` : "Create Prompt Injection Rule"}
+        size="xl"
+      >
+        <form onSubmit={handleSaveRule} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_120px] gap-3">
+            <Input
+              label="Rule Name"
+              placeholder="e.g. Production Coding Guardrails"
+              value={ruleForm.name}
+              onChange={(e) => setRuleForm({ ...ruleForm, name: e.target.value })}
+              required
+            />
+            <Input
+              label="Priority"
+              type="number"
+              min="0"
+              max="9999"
+              value={ruleForm.priority}
+              onChange={(e) => setRuleForm({ ...ruleForm, priority: e.target.value })}
+            />
+          </div>
+
+          <Input
+            label="Description (optional)"
+            placeholder="Short note explaining what this rule enforces..."
+            value={ruleForm.description}
+            onChange={(e) => setRuleForm({ ...ruleForm, description: e.target.value })}
+          />
+
+          <div className="rounded-2xl glass-subcard p-3.5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-text-main">Target Scope</p>
+                <p className="text-[11px] text-text-muted">Choose Global for all requests or Custom to pick multi-tag targets.</p>
+              </div>
+              <div className="inline-flex items-center rounded-xl glass-pill p-1 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setRuleForm({ ...ruleForm, scope: "global" })}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                    ruleForm.scope === "global" ? "bg-primary text-white shadow-xs" : "text-text-muted hover:text-text-main"
+                  }`}
+                >
+                  Global (All)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRuleForm({ ...ruleForm, scope: "custom" })}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                    ruleForm.scope === "custom" ? "bg-primary text-white shadow-xs" : "text-text-muted hover:text-text-main"
+                  }`}
+                >
+                  Custom Scope
+                </button>
+              </div>
+            </div>
+
+            {ruleForm.scope === "custom" && (
+              <div className="space-y-3.5 pt-2 border-t border-border/50">
+                <TagMultiSelect
+                  label="Providers / Prefixes"
+                  description="Match all models under selected prefixes (e.g. ag, cc, if, custom node prefix)."
+                  mode={ruleForm.prefixMode}
+                  onModeChange={(m) => setRuleForm({ ...ruleForm, prefixMode: m })}
+                  allLabel="Any Prefix"
+                  customLabel="Select Prefixes"
+                  selected={ruleForm.prefixes}
+                  onChange={(vals) => setRuleForm({ ...ruleForm, prefixes: vals })}
+                  options={prefixSelectOptions}
+                  placeholder="Search or type prefixes (e.g. ag, cc)..."
+                />
+
+                <TagMultiSelect
+                  label="Models & Combos"
+                  description="Select multiple models/combos or type wildcard tags like ag/* or claude-*."
+                  mode={ruleForm.modelMode}
+                  onModeChange={(m) => setRuleForm({ ...ruleForm, modelMode: m })}
+                  allLabel="Any Model"
+                  customLabel="Select Models"
+                  selected={ruleForm.models}
+                  onChange={(vals) => setRuleForm({ ...ruleForm, models: vals })}
+                  options={modelSelectOptions}
+                  placeholder="Search models, combos, or type wildcard..."
+                />
+
+                <TagMultiSelect
+                  label="API Keys"
+                  description="Restrict this injection to specific client API keys."
+                  mode={ruleForm.keyMode}
+                  onModeChange={(m) => setRuleForm({ ...ruleForm, keyMode: m })}
+                  allLabel="Any API Key"
+                  customLabel="Select Keys"
+                  selected={ruleForm.keys}
+                  onChange={(vals) => setRuleForm({ ...ruleForm, keys: vals })}
+                  options={keySelectOptions}
+                  placeholder="Search API keys..."
+                  allowManual={false}
+                />
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-border/50">
+              <button
+                type="button"
+                onClick={() => setShowExclusions((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-text-muted hover:text-primary cursor-pointer"
+              >
+                <Ban className="size-3.5" />
+                <span>{showExclusions ? "Hide Exclusions" : "Add Exclusions (skip specific models or API keys)"}</span>
+              </button>
+              {showExclusions && (
+                <div className="mt-3 space-y-3">
+                  <TagMultiSelect
+                    label="Exclude Models"
+                    description="Skip this rule if the request matches any excluded model or wildcard."
+                    mode={excludeModelMode}
+                    onModeChange={(m) => {
+                      setExcludeModelMode(m);
+                      if (m === "all") setRuleForm({ ...ruleForm, excludeModels: [] });
+                    }}
+                    allLabel="None"
+                    customLabel="Exclude"
+                    selected={ruleForm.excludeModels}
+                    onChange={(vals) => setRuleForm({ ...ruleForm, excludeModels: vals })}
+                    options={allModelOptionsFlat}
+                    placeholder="Select models to exclude..."
+                  />
+                  <TagMultiSelect
+                    label="Exclude API Keys"
+                    description="Skip this rule for selected API keys."
+                    mode={excludeKeyMode}
+                    onModeChange={(m) => {
+                      setExcludeKeyMode(m);
+                      if (m === "all") setRuleForm({ ...ruleForm, excludeKeys: [] });
+                    }}
+                    allLabel="None"
+                    customLabel="Exclude"
+                    selected={ruleForm.excludeKeys}
+                    onChange={(vals) => setRuleForm({ ...ruleForm, excludeKeys: vals })}
+                    options={keySelectOptions}
+                    placeholder="Select API keys to exclude..."
+                    allowManual={false}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-text-muted">Position:</span>
+              <div className="inline-flex items-center rounded-xl glass-pill p-0.5 gap-0.5">
+                {POSITION_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setRuleForm({ ...ruleForm, position: opt.value })}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer ${
+                      ruleForm.position === opt.value ? "bg-primary text-white" : "text-text-muted hover:text-text-main"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-text-muted">Type:</span>
+              <div className="inline-flex items-center rounded-xl glass-pill p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setRuleForm({ ...ruleForm, mode: "single" })}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer ${
+                    ruleForm.mode === "single" ? "bg-primary text-white" : "text-text-muted hover:text-text-main"
+                  }`}
+                >
+                  System Prompt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRuleForm({ ...ruleForm, mode: "chat" })}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer ${
+                    ruleForm.mode === "chat" ? "bg-primary text-white" : "text-text-muted hover:text-text-main"
+                  }`}
+                >
+                  <MessageSquare className="size-3" />
+                  <span>Chat Turns</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {ruleForm.mode === "single" ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="font-medium text-text-main">Prompt Instructions</label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    ref={ruleFileRef}
+                    type="file"
+                    accept=".txt,.md,.markdown,.prompt,.json,.yaml,.yml,.csv,.log,text/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleRuleFileLoad(file);
+                      e.target.value = "";
+                    }}
+                  />
+                  <select
+                    value={ruleUploadMode}
+                    onChange={(e) => setRuleUploadMode(e.target.value)}
+                    className="h-7 rounded-lg glass-input px-2 text-[11px] text-text-main focus:outline-none"
+                  >
+                    <option value="replace">File: Replace</option>
+                    <option value="append">File: Append</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => ruleFileRef.current?.click()}
+                    className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg glass-pill text-text-main text-[11px] font-medium cursor-pointer"
+                  >
+                    <Upload className="size-3" />
+                    <span>Upload .txt / .md</span>
+                  </button>
+                  {SECURITY_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        const cur = ruleForm.content || "";
+                        setRuleForm({
+                          ...ruleForm,
+                          content: cur.trim() ? `${cur.trim()}\n\n${preset.text}` : preset.text,
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2 h-7 rounded-lg border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-medium cursor-pointer"
+                    >
+                      <Plus className="size-3" />
+                      <span>{preset.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {ruleFileInfo && (
+                <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-primary/5 border border-primary/20 text-[11px]">
+                  <FileText className="size-3 text-primary shrink-0" />
+                  <span className="font-mono truncate">{ruleFileInfo.name}</span>
+                </div>
+              )}
+              <textarea
+                rows={7}
+                value={ruleForm.content}
+                onChange={(e) => setRuleForm({ ...ruleForm, content: e.target.value })}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) handleRuleFileLoad(file);
+                }}
+                placeholder="Enter system prompt instructions or drag & drop a .txt / .md file..."
+                className="w-full font-mono text-xs p-3 rounded-xl glass-input text-text-main focus:outline-none resize-y"
+              />
+              <TextMetrics text={ruleForm.content} />
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="font-medium text-text-main">Injected Few-Shot / Pre-Chat Turns</label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    setRuleForm({
+                      ...ruleForm,
+                      turns: [
+                        ...ruleForm.turns,
+                        { role: ruleForm.turns.length % 2 === 0 ? "user" : "assistant", content: "" },
+                      ],
+                    })
+                  }
+                >
+                  <Plus className="size-3" />
+                  <span>Add Turn</span>
+                </Button>
+              </div>
+              <div className="space-y-2 max-h-60 overflow-y-auto custom-scrollbar pr-1">
+                {ruleForm.turns.map((turn, tIdx) => (
+                  <div key={tIdx} className="rounded-xl glass-subcard p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <select
+                        value={turn.role}
+                        onChange={(e) => {
+                          const next = [...ruleForm.turns];
+                          next[tIdx] = { ...next[tIdx], role: e.target.value };
+                          setRuleForm({ ...ruleForm, turns: next });
+                        }}
+                        className="h-7 rounded-lg glass-input px-2 text-xs text-text-main"
+                      >
+                        <option value="user">User</option>
+                        <option value="assistant">Assistant</option>
+                      </select>
+                      {ruleForm.turns.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRuleForm({
+                              ...ruleForm,
+                              turns: ruleForm.turns.filter((_, i) => i !== tIdx),
+                            })
+                          }
+                          className="text-red-500 hover:opacity-80 cursor-pointer"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={turn.content}
+                      onChange={(e) => {
+                        const next = [...ruleForm.turns];
+                        next[tIdx] = { ...next[tIdx], content: e.target.value };
+                        setRuleForm({ ...ruleForm, turns: next });
+                      }}
+                      placeholder={`Enter ${turn.role} message...`}
+                      className="w-full font-mono text-xs p-2 rounded-lg glass-input text-text-main focus:outline-none resize-y"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pt-1">
+            <span className="font-medium text-text-main">Enable Rule Immediately</span>
+            <Toggle checked={ruleForm.enabled} onChange={(val) => setRuleForm({ ...ruleForm, enabled: val })} />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-border/60">
+            <Button type="button" variant="secondary" onClick={() => setRuleModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={ruleSaving}>
+              Save Rule
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        isOpen={variantModalOpen}
+        onClose={() => setVariantModalOpen(false)}
         title={editingVariant ? `Edit Variant: ${editingVariant}` : "Add Custom Model Variant"}
         size="lg"
       >
         <form onSubmit={handleSaveVariant} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-medium text-text-main">Variant Route Slug</label>
-              <Input
-                type="text"
-                placeholder="e.g. my-agent-model"
-                value={formVariant.name}
-                onChange={(e) => setFormVariant({ ...formVariant, name: e.target.value })}
-                disabled={Boolean(editingVariant)}
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-medium text-text-main">Target Base Model or Combo</label>
-              <Input
-                type="text"
-                list="prompt-inject-models"
-                placeholder="e.g. deepai-vision"
-                value={formVariant.model}
-                onChange={(e) => setFormVariant({ ...formVariant, model: e.target.value })}
-                required
-              />
-            </div>
+            <Input
+              label="Variant Route Slug"
+              placeholder="e.g. my-agent-model"
+              value={formVariant.name}
+              onChange={(e) => setFormVariant({ ...formVariant, name: e.target.value })}
+              disabled={Boolean(editingVariant)}
+              required
+            />
+            <Input
+              label="Target Base Model or Combo"
+              list="prompt-inject-all-models"
+              placeholder="e.g. ag/claude-opus-4-6"
+              value={formVariant.model}
+              onChange={(e) => setFormVariant({ ...formVariant, model: e.target.value })}
+              required
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -1214,77 +1731,72 @@ export default function PromptInjectionPage() {
               <select
                 value={formVariant.position}
                 onChange={(e) => setFormVariant({ ...formVariant, position: e.target.value })}
-                className="w-full h-9 text-xs px-2.5 rounded-xl border border-border/70 bg-surface-2/80 text-text-main focus:outline-none"
+                className="w-full h-9 text-xs px-2.5 rounded-xl glass-input text-text-main focus:outline-none"
               >
                 <option value="prepend">Prepend</option>
                 <option value="append">Append</option>
                 <option value="replace">Replace</option>
               </select>
             </div>
-            <div className="space-y-1">
-              <label className="font-medium text-text-main">Temperature</label>
-              <Input
-                type="number"
-                step="0.05"
-                min="0"
-                max="2"
-                placeholder="default"
-                value={formVariant.temperature}
-                onChange={(e) => setFormVariant({ ...formVariant, temperature: e.target.value })}
-                inputClassName="h-9 py-1.5 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-medium text-text-main">Top P</label>
-              <Input
-                type="number"
-                step="0.05"
-                min="0.05"
-                max="1"
-                placeholder="default"
-                value={formVariant.top_p}
-                onChange={(e) => setFormVariant({ ...formVariant, top_p: e.target.value })}
-                inputClassName="h-9 py-1.5 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-medium text-text-main">Max Tokens</label>
-              <Input
-                type="number"
-                min="1"
-                max="128000"
-                placeholder="default"
-                value={formVariant.max_tokens}
-                onChange={(e) => setFormVariant({ ...formVariant, max_tokens: e.target.value })}
-                inputClassName="h-9 py-1.5 text-xs"
-              />
-            </div>
+            <Input
+              label="Temperature"
+              type="number"
+              step="0.05"
+              min="0"
+              max="2"
+              placeholder="default"
+              value={formVariant.temperature}
+              onChange={(e) => setFormVariant({ ...formVariant, temperature: e.target.value })}
+            />
+            <Input
+              label="Top P"
+              type="number"
+              step="0.05"
+              min="0.05"
+              max="1"
+              placeholder="default"
+              value={formVariant.top_p}
+              onChange={(e) => setFormVariant({ ...formVariant, top_p: e.target.value })}
+            />
+            <Input
+              label="Max Tokens"
+              type="number"
+              min="1"
+              max="128000"
+              placeholder="default"
+              value={formVariant.max_tokens}
+              onChange={(e) => setFormVariant({ ...formVariant, max_tokens: e.target.value })}
+            />
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label className="font-medium text-text-main">Injected Instructions</label>
-              <div className="flex items-center gap-2">
-                <input
-                  ref={variantFileRef}
-                  type="file"
-                  accept=".txt,.md,.markdown,.prompt,.json,.yaml,.yml,.csv,.log,text/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) handleVariantFileLoad(file);
-                    e.target.value = "";
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => variantFileRef.current?.click()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border/70 bg-surface-2 hover:bg-surface-3 text-text-main text-[11px] font-medium cursor-pointer"
-                >
-                  <Upload className="size-3" />
-                  <span>Upload .txt / .md</span>
-                </button>
-              </div>
+              <input
+                ref={variantFileRef}
+                type="file"
+                accept=".txt,.md,.markdown,.prompt,.json,.yaml,.yml,.csv,.log,text/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    try {
+                      const text = await readTextFile(file);
+                      setFormVariant((prev) => ({ ...prev, content: text }));
+                      setVariantFileInfo({ name: file.name, size: file.size });
+                    } catch {}
+                  }
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => variantFileRef.current?.click()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg glass-pill text-text-main text-[11px] font-medium cursor-pointer"
+              >
+                <Upload className="size-3" />
+                <span>Upload .txt / .md</span>
+              </button>
             </div>
             {variantFileInfo && (
               <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-primary/5 border border-primary/20 text-[11px]">
@@ -1296,8 +1808,8 @@ export default function PromptInjectionPage() {
               rows={6}
               value={formVariant.content}
               onChange={(e) => setFormVariant({ ...formVariant, content: e.target.value })}
-              placeholder="System prompt instructions (or upload a .txt / .md file)..."
-              className="w-full font-mono text-xs p-3 rounded-xl border border-border/70 bg-surface-2/80 text-text-main focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/50 resize-y"
+              placeholder="System prompt instructions..."
+              className="w-full font-mono text-xs p-3 rounded-xl glass-input text-text-main focus:outline-none resize-y"
               required
             />
             <TextMetrics text={formVariant.content} />
@@ -1312,137 +1824,11 @@ export default function PromptInjectionPage() {
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-border/60">
-            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>
+            <Button type="button" variant="secondary" onClick={() => setVariantModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" loading={modalSaving}>
+            <Button type="submit" variant="primary" loading={variantSaving}>
               Save Variant
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      <datalist id="prompt-inject-prefixes">
-        {availablePrefixes.map((p) => (
-          <option key={p.value} value={p.value} />
-        ))}
-      </datalist>
-
-      <Modal
-        isOpen={ruleModalOpen}
-        onClose={() => setRuleModalOpen(false)}
-        title={
-          ruleType === "key"
-            ? "Per-API Key Prompt Rule"
-            : ruleType === "prefix"
-              ? "Per-Prefix Prompt Rule"
-              : "Per-Model Prompt Rule"
-        }
-        size="lg"
-      >
-        <form onSubmit={handleSaveRule} className="space-y-4 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-medium text-text-main">
-                {ruleType === "key" ? "API Key" : ruleType === "prefix" ? "Target Prefix" : "Target Model ID"}
-              </label>
-              {ruleType === "key" ? (
-                <select
-                  value={ruleTarget}
-                  onChange={(e) => setRuleTarget(e.target.value)}
-                  required
-                  className="w-full h-9 rounded-xl border border-border/70 bg-surface-2/80 px-3 text-xs text-text-main focus:outline-none"
-                >
-                  <option value="">Select API Key...</option>
-                  {apiKeys.map((k) => (
-                    <option key={k.id} value={k.id}>{k.name}</option>
-                  ))}
-                </select>
-              ) : ruleType === "prefix" ? (
-                <Input
-                  type="text"
-                  list="prompt-inject-prefixes"
-                  placeholder="e.g. hms, deepai, poll"
-                  value={ruleTarget}
-                  onChange={(e) => setRuleTarget(e.target.value)}
-                  required
-                />
-              ) : (
-                <Input
-                  type="text"
-                  list="prompt-inject-models"
-                  placeholder="e.g. hms/deepseek-v4.1-flash-free"
-                  value={ruleTarget}
-                  onChange={(e) => setRuleTarget(e.target.value)}
-                  required
-                />
-              )}
-            </div>
-            <div className="space-y-1">
-              <label className="font-medium text-text-main">Position</label>
-              <select
-                value={rulePosition}
-                onChange={(e) => setRulePosition(e.target.value)}
-                className="w-full h-9 rounded-xl border border-border/70 bg-surface-2/80 px-3 text-xs text-text-main focus:outline-none"
-              >
-                <option value="prepend">Prepend</option>
-                <option value="append">Append</option>
-                <option value="replace">Replace</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label className="font-medium text-text-main">Prompt Instructions</label>
-              <input
-                ref={ruleFileRef}
-                type="file"
-                accept=".txt,.md,.markdown,.prompt,.json,.yaml,.yml,.csv,.log,text/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleRuleFileLoad(file);
-                  e.target.value = "";
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => ruleFileRef.current?.click()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border/70 bg-surface-2 hover:bg-surface-3 text-text-main text-[11px] font-medium cursor-pointer"
-              >
-                <Upload className="size-3" />
-                <span>Upload .txt / .md</span>
-              </button>
-            </div>
-            {ruleFileInfo && (
-              <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-primary/5 border border-primary/20 text-[11px]">
-                <FileText className="size-3 text-primary shrink-0" />
-                <span className="font-mono truncate">{ruleFileInfo.name}</span>
-              </div>
-            )}
-            <textarea
-              rows={6}
-              value={ruleContent}
-              onChange={(e) => setRuleContent(e.target.value)}
-              placeholder="Enter prompt instructions or upload a text file..."
-              className="w-full font-mono text-xs p-3 rounded-xl border border-border/70 bg-surface-2/80 text-text-main focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/50 resize-y"
-              required
-            />
-            <TextMetrics text={ruleContent} />
-          </div>
-
-          <div className="flex items-center justify-between pt-1">
-            <span className="font-medium text-text-main">Enable Rule</span>
-            <Toggle checked={ruleEnabled} onChange={setRuleEnabled} />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-3 border-t border-border/60">
-            <Button type="button" variant="secondary" onClick={() => setRuleModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" loading={ruleSaving}>
-              Save Rule
             </Button>
           </div>
         </form>

@@ -1,9 +1,14 @@
 import { makeKv } from "../helpers/kvStore.js";
-import { getCombos } from "./combosRepo.js";
-import { getModelAliases } from "./aliasRepo.js";
 import { invalidateModelsListCache } from "../../../sse/services/modelsListCache.js";
 import { getProviderNodes } from "./nodesRepo.js";
-import { normalizePromptMap, normalizeKeyModelMap, buildProviderResolver } from "../normalizeInjections.js";
+import { PROVIDER_ID_TO_ALIAS } from "@/shared/constants/models";
+
+const ALIAS_TO_PROVIDER_ID = Object.fromEntries(
+  Object.entries(PROVIDER_ID_TO_ALIAS || {}).map(([id, alias]) => [
+    String(alias).toLowerCase(),
+    String(id).toLowerCase(),
+  ])
+);
 
 const kv = makeKv("promptInjections");
 const templatesKv = makeKv("promptPresets");
@@ -13,6 +18,7 @@ const MODELS_KEY = "prompts";
 const BYKEYMODEL_KEY = "byKeyModel";
 const BYPREFIX_KEY = "byPrefix";
 const VARIANTS_KEY = "variants";
+const RULES_KEY = "rules";
 const TEMPLATES_KEY = "list";
 const MAX_TURNS = 50;
 
@@ -47,6 +53,63 @@ function cleanEntry(raw) {
   const content = typeof raw.content === "string" ? raw.content : typeof raw.text === "string" ? raw.text : typeof raw.prompt === "string" ? raw.prompt : "";
   if (!content.trim()) return null;
   return { ...base, mode: "single", content };
+}
+
+function cleanStringList(raw, { lower = false, stripTrailingSlash = false } = {}) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    let v = String(item ?? "").trim();
+    if (stripTrailingSlash) v = v.replace(/\/+$/, "");
+    if (!v) continue;
+    const key = v.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(lower ? key : v);
+  }
+  return out;
+}
+
+function cleanRule(raw, fallbackIndex = 0) {
+  if (!raw || typeof raw !== "object") return null;
+  const entry = cleanEntry(raw);
+  if (!entry) return null;
+  const id = typeof raw.id === "string" && raw.id.trim()
+    ? raw.id.trim().slice(0, 80)
+    : `rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const name = typeof raw.name === "string" && raw.name.trim()
+    ? raw.name.trim().slice(0, 120)
+    : `Rule ${fallbackIndex + 1}`;
+  const description = typeof raw.description === "string" ? raw.description.trim().slice(0, 240) : "";
+  const priorityNum = Number(raw.priority);
+  const priority = Number.isFinite(priorityNum) ? Math.max(0, Math.min(9999, Math.round(priorityNum))) : (fallbackIndex + 1) * 10;
+  const scope = raw.scope === "custom" ? "custom" : "global";
+  const prefixes = cleanStringList(raw.prefixes, { lower: true, stripTrailingSlash: true });
+  const models = cleanStringList(raw.models);
+  const keys = cleanStringList(raw.keys);
+  const excludeModels = cleanStringList(raw.excludeModels);
+  const excludeKeys = cleanStringList(raw.excludeKeys);
+  const prefixMode = scope === "custom" && (raw.prefixMode === "custom" || (raw.prefixMode === undefined && prefixes.length > 0)) ? "custom" : "all";
+  const modelMode = scope === "custom" && (raw.modelMode === "custom" || (raw.modelMode === undefined && models.length > 0)) ? "custom" : "all";
+  const keyMode = scope === "custom" && (raw.keyMode === "custom" || (raw.keyMode === undefined && keys.length > 0)) ? "custom" : "all";
+
+  return {
+    ...entry,
+    id,
+    name,
+    description,
+    priority,
+    scope,
+    prefixMode,
+    prefixes: prefixMode === "custom" ? prefixes : [],
+    modelMode,
+    models: modelMode === "custom" ? models : [],
+    keyMode,
+    keys: keyMode === "custom" ? keys : [],
+    excludeModels,
+    excludeKeys,
+  };
 }
 
 function cleanMap(map) {
@@ -103,6 +166,164 @@ function cleanVariantMap(map) {
     if (clean) out[k] = clean;
   }
   return out;
+}
+
+function wildcardToRegex(pattern) {
+  const escaped = String(pattern || "")
+    .trim()
+    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*");
+  return new RegExp(`^${escaped}$`, "i");
+}
+
+function matchesPattern(pattern, candidates) {
+  const clean = String(pattern || "").trim();
+  if (!clean) return false;
+  const lower = clean.toLowerCase();
+  if (!lower.includes("*")) {
+    for (const c of candidates) {
+      if (String(c || "").trim().toLowerCase() === lower) return true;
+    }
+    return false;
+  }
+  const re = wildcardToRegex(clean);
+  for (const c of candidates) {
+    if (re.test(String(c || "").trim())) return true;
+  }
+  return false;
+}
+
+function buildPrefixAndModelCandidates(ctx = {}, aliasMaps = {}) {
+  const { nodeIdToPrefix = {}, prefixToNodeId = {} } = aliasMaps || {};
+  const prefixSet = new Set();
+  const modelSet = new Set();
+
+  const addPrefix = (raw) => {
+    const p = String(raw || "").trim().replace(/\/+$/, "").toLowerCase();
+    if (!p) return;
+    prefixSet.add(p);
+    if (nodeIdToPrefix[p]) prefixSet.add(nodeIdToPrefix[p]);
+    if (prefixToNodeId[p]) prefixSet.add(prefixToNodeId[p]);
+    if (PROVIDER_ID_TO_ALIAS[p]) prefixSet.add(String(PROVIDER_ID_TO_ALIAS[p]).toLowerCase());
+    if (ALIAS_TO_PROVIDER_ID[p]) prefixSet.add(String(ALIAS_TO_PROVIDER_ID[p]).toLowerCase());
+  };
+
+  const addModel = (raw) => {
+    const m = String(raw || "").trim();
+    if (!m) return;
+    modelSet.add(m);
+    modelSet.add(m.toLowerCase());
+    const slash = m.indexOf("/");
+    if (slash > 0) {
+      const p = m.slice(0, slash).trim();
+      const rest = m.slice(slash + 1).trim();
+      addPrefix(p);
+      if (rest) {
+        modelSet.add(rest);
+        modelSet.add(rest.toLowerCase());
+      }
+    }
+  };
+
+  if (ctx.prefix) addPrefix(ctx.prefix);
+  if (ctx.provider) addPrefix(ctx.provider);
+  if (ctx.requestedModel) addModel(ctx.requestedModel);
+  if (ctx.resolvedModel) addModel(ctx.resolvedModel);
+  if (ctx.bareModel) addModel(ctx.bareModel);
+  if (ctx.comboName) {
+    addModel(ctx.comboName);
+    prefixSet.add("combo");
+  }
+  if (ctx.variantName) {
+    addModel(ctx.variantName);
+    prefixSet.add("variant");
+  }
+
+  const bareModels = new Set();
+  for (const m of [ctx.bareModel, ctx.requestedModel, ctx.resolvedModel]) {
+    if (typeof m !== "string" || !m.trim()) continue;
+    const s = m.trim();
+    const idx = s.indexOf("/");
+    bareModels.add(idx > 0 ? s.slice(idx + 1) : s);
+  }
+  for (const p of prefixSet) {
+    for (const bare of bareModels) {
+      if (!bare) continue;
+      modelSet.add(`${p}/${bare}`);
+      modelSet.add(`${p}/${bare}`.toLowerCase());
+    }
+  }
+
+  return {
+    prefixes: Array.from(prefixSet),
+    models: Array.from(modelSet),
+  };
+}
+
+export async function getInjectRules() {
+  const raw = await kv.get(RULES_KEY, []);
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((r, i) => cleanRule(r, i))
+    .filter(Boolean)
+    .sort((a, b) => a.priority - b.priority);
+}
+
+export async function upsertInjectRule(input = {}) {
+  invalidateInjectSnapshot();
+  const list = await getInjectRules();
+  const existingIdx = input.id ? list.findIndex((r) => r.id === input.id) : -1;
+  const fallbackIdx = existingIdx >= 0 ? existingIdx : list.length;
+  const nextRule = cleanRule(
+    {
+      ...input,
+      id: existingIdx >= 0 ? list[existingIdx].id : input.id,
+      updatedAt: new Date().toISOString(),
+    },
+    fallbackIdx
+  );
+  if (!nextRule) return null;
+  if (existingIdx >= 0) list[existingIdx] = nextRule;
+  else list.push(nextRule);
+  list.sort((a, b) => a.priority - b.priority);
+  await kv.set(RULES_KEY, list);
+  return nextRule;
+}
+
+export async function toggleInjectRule(id, enabled) {
+  invalidateInjectSnapshot();
+  const list = await getInjectRules();
+  const idx = list.findIndex((r) => r.id === id);
+  if (idx < 0) return null;
+  list[idx] = { ...list[idx], enabled: Boolean(enabled), updatedAt: new Date().toISOString() };
+  await kv.set(RULES_KEY, list);
+  return list[idx];
+}
+
+export async function reorderInjectRules(ids = []) {
+  invalidateInjectSnapshot();
+  const list = await getInjectRules();
+  const byId = new Map(list.map((r) => [r.id, r]));
+  const ordered = [];
+  for (const id of Array.isArray(ids) ? ids : []) {
+    if (byId.has(id)) {
+      ordered.push(byId.get(id));
+      byId.delete(id);
+    }
+  }
+  for (const rest of byId.values()) ordered.push(rest);
+  const next = ordered.map((r, i) => ({ ...r, priority: (i + 1) * 10, updatedAt: new Date().toISOString() }));
+  await kv.set(RULES_KEY, next);
+  return next;
+}
+
+export async function deleteInjectRule(id) {
+  invalidateInjectSnapshot();
+  const list = await getInjectRules();
+  const next = list.filter((r) => r.id !== id);
+  if (next.length === list.length) return false;
+  await kv.set(RULES_KEY, next);
+  return true;
 }
 
 export async function getInjectGlobal() {
@@ -279,20 +500,7 @@ export async function deleteInjectVariant(name) {
 }
 
 export async function migrateModelPromptsToVariants() {
-  const models = await getInjectModelPrompts();
-  const keys = Object.keys(models);
-  if (!keys.length) return { migrated: 0 };
-  let count = 0;
-  for (const model of keys) {
-    const entry = models[model];
-    if (entry) {
-      const name = entry.name || model.replace(/\//g, "-");
-      await setInjectVariant({ ...entry, name, model });
-      await deleteInjectModelPrompt(model);
-      count++;
-    }
-  }
-  return { migrated: count };
+  return { migrated: 0 };
 }
 
 function cleanTemplate(raw) {
@@ -335,56 +543,121 @@ export async function deletePromptTemplate(id) {
   return true;
 }
 
-export function selectPromptInjections({ global, byKey, byPrefix, byModel, byKeyModel, byVariant } = {}, ctx = {}) {
-  const out = [];
-  const push = (name, e) => {
-    if (!e || !e.enabled) return;
-    if (e.mode === "chat") out.push({ name, mode: "chat", turns: e.turns, position: e.position });
-    else out.push({ name, mode: "single", text: e.content, position: e.position });
-  };
-  push("global", cleanEntry(global));
-  const prefixCandidates = new Set();
-  if (typeof ctx.prefix === "string" && ctx.prefix.trim()) {
-    prefixCandidates.add(ctx.prefix.trim().toLowerCase());
+function matchesRule(rule, ctx, candidates) {
+  if (!rule || !rule.enabled) return false;
+  const apiKeyId = ctx.apiKeyId ? String(ctx.apiKeyId) : "";
+
+  if (Array.isArray(rule.excludeKeys) && rule.excludeKeys.length > 0 && apiKeyId) {
+    if (rule.excludeKeys.some((k) => String(k) === apiKeyId)) return false;
   }
-  for (const candidate of [ctx.requestedModel, ctx.resolvedModel]) {
-    if (typeof candidate === "string" && candidate.includes("/")) {
-      prefixCandidates.add(candidate.slice(0, candidate.indexOf("/")).trim().toLowerCase());
+  if (Array.isArray(rule.excludeModels) && rule.excludeModels.length > 0) {
+    if (rule.excludeModels.some((pat) => matchesPattern(pat, candidates.models))) return false;
+  }
+
+  if (rule.scope === "global") return true;
+
+  const hasPrefixFilter = rule.prefixMode === "custom" && Array.isArray(rule.prefixes) && rule.prefixes.length > 0;
+  const hasModelFilter = rule.modelMode === "custom" && Array.isArray(rule.models) && rule.models.length > 0;
+  const hasKeyFilter = rule.keyMode === "custom" && Array.isArray(rule.keys) && rule.keys.length > 0;
+
+  if (!hasPrefixFilter && !hasModelFilter && !hasKeyFilter) return false;
+
+  if (hasPrefixFilter) {
+    const matchedPrefix = rule.prefixes.some((p) => matchesPattern(p, candidates.prefixes));
+    if (!matchedPrefix) return false;
+  }
+  if (hasModelFilter) {
+    const matchedModel = rule.models.some((m) => matchesPattern(m, candidates.models));
+    if (!matchedModel) return false;
+  }
+  if (hasKeyFilter) {
+    if (!apiKeyId) return false;
+    const matchedKey = rule.keys.some((k) => String(k) === apiKeyId);
+    if (!matchedKey) return false;
+  }
+
+  return true;
+}
+
+export function selectPromptInjections({ global, rules, byKey, byPrefix, byModel, byKeyModel, byVariant, aliasMaps } = {}, ctx = {}) {
+  const out = [];
+  const push = (name, e, meta = {}) => {
+    if (!e || !e.enabled) return;
+    if (e.mode === "chat") {
+      out.push({ name, mode: "chat", turns: e.turns, position: e.position, ...meta });
+    } else {
+      out.push({ name, mode: "single", text: e.content, position: e.position, ...meta });
+    }
+  };
+
+  const candidates = buildPrefixAndModelCandidates(ctx, aliasMaps);
+
+  push("global", cleanEntry(global), { source: "global" });
+
+  const orderedRules = (Array.isArray(rules) ? rules : [])
+    .map((r, i) => cleanRule(r, i))
+    .filter(Boolean)
+    .sort((a, b) => a.priority - b.priority);
+
+  for (const rule of orderedRules) {
+    if (matchesRule(rule, ctx, candidates)) {
+      push(rule.name || rule.id, rule, {
+        source: rule.scope === "global" ? "rule:global" : "rule:custom",
+        ruleId: rule.id,
+        priority: rule.priority,
+      });
     }
   }
+
   const prefixMap = cleanMap(byPrefix);
-  for (const p of prefixCandidates) {
-    if (prefixMap[p]?.enabled) {
-      push(`prefix:${p}`, prefixMap[p]);
+  const matchedLegacyPrefixes = new Set();
+  for (const p of candidates.prefixes) {
+    if (prefixMap[p]?.enabled && !matchedLegacyPrefixes.has(p)) {
+      matchedLegacyPrefixes.add(p);
+      push(`prefix:${p}`, prefixMap[p], { source: "prefix" });
+    }
+  }
+
+  if (ctx.apiKeyId) {
+    push("key", cleanMap(byKey)[ctx.apiKeyId], { source: "key" });
+  }
+
+  const variantMap = cleanVariantMap(byVariant);
+  const variantLookupNames = [ctx.variantName, ctx.requestedModel].filter((x) => typeof x === "string" && x.trim());
+  let variantHit = null;
+  for (const vName of variantLookupNames) {
+    const entry = variantMap[vName];
+    if (entry && entry.enabled) {
+      variantHit = { name: vName, entry };
       break;
     }
   }
-  if (ctx.apiKeyId) push("user", cleanMap(byKey)[ctx.apiKeyId]);
-  let variantHit = null;
-  if (typeof ctx.requestedModel === "string" && ctx.requestedModel && !ctx.requestedModel.includes("/")) {
-    const entry = cleanVariantMap(byVariant)[ctx.requestedModel];
-    if (entry && entry.enabled) variantHit = { name: ctx.requestedModel, entry };
+  if (variantHit) {
+    push(`variant:${variantHit.name}`, variantHit.entry, { source: "variant" });
   }
-  if (variantHit) push(variantHit.name, variantHit.entry);
-  if (!variantHit) {
-    const names = [...new Set([ctx.requestedModel, ctx.resolvedModel, ctx.bareModel].filter((x) => typeof x === "string" && x))];
-    const firstHit = (map) => {
-      for (const name of names) {
-        const entry = map[name];
-        if (entry && entry.enabled) return { name, entry };
-      }
-      return null;
-    };
-    const modelHit = firstHit(cleanMap(byModel));
-    if (modelHit) push(modelHit.name, modelHit.entry);
-    if (ctx.apiKeyId) {
-      const scoped = cleanKeyModelMap(byKeyModel)[ctx.apiKeyId];
-      if (scoped) {
-        const hit = firstHit(scoped);
-        if (hit) push(hit.name, hit.entry);
+
+  const modelMap = cleanMap(byModel);
+  const matchedModelKeys = new Set();
+  for (const [pattern, entry] of Object.entries(modelMap)) {
+    if (!entry || !entry.enabled || matchedModelKeys.has(pattern)) continue;
+    if (matchesPattern(pattern, candidates.models)) {
+      matchedModelKeys.add(pattern);
+      push(`model:${pattern}`, entry, { source: "model" });
+    }
+  }
+
+  if (ctx.apiKeyId) {
+    const scoped = cleanKeyModelMap(byKeyModel)[ctx.apiKeyId];
+    if (scoped) {
+      for (const [pattern, entry] of Object.entries(scoped)) {
+        if (!entry || !entry.enabled) continue;
+        if (matchesPattern(pattern, candidates.models)) {
+          push(`key-model:${pattern}`, entry, { source: "key-model" });
+        }
       }
     }
   }
+
   return out;
 }
 
@@ -396,20 +669,39 @@ function invalidateInjectSnapshot() {
   snapshot = null;
 }
 
+async function buildAliasMaps() {
+  const nodeIdToPrefix = {};
+  const prefixToNodeId = {};
+  try {
+    const nodes = await getProviderNodes();
+    for (const n of Array.isArray(nodes) ? nodes : []) {
+      if (!n?.id) continue;
+      const prefix = String(n.prefix || n.data?.prefix || "").trim().replace(/\/+$/, "").toLowerCase();
+      const idLower = String(n.id).trim().toLowerCase();
+      if (prefix) {
+        nodeIdToPrefix[idLower] = prefix;
+        prefixToNodeId[prefix] = idLower;
+      }
+    }
+  } catch {}
+  return { nodeIdToPrefix, prefixToNodeId };
+}
+
 async function getInjectSnapshot() {
   if (snapshot && Date.now() - snapshot.at < SNAPSHOT_TTL_MS) return snapshot;
   if (!snapshotInflight) {
     snapshotInflight = (async () => {
-      await migrateModelPromptsToVariants().catch(() => {});
-      const [global, byKey, byPrefix, byModel, byKeyModel, byVariant] = await Promise.all([
+      const [global, rules, byKey, byPrefix, byModel, byKeyModel, byVariant, aliasMaps] = await Promise.all([
         getInjectGlobal(),
+        getInjectRules(),
         getInjectUserPrompts(),
         getInjectPrefixPrompts(),
         getInjectModelPrompts(),
         getInjectKeyModelPrompts(),
         getInjectVariants(),
+        buildAliasMaps(),
       ]);
-      snapshot = { at: Date.now(), global, byKey, byPrefix, byModel, byKeyModel, byVariant };
+      snapshot = { at: Date.now(), global, rules, byKey, byPrefix, byModel, byKeyModel, byVariant, aliasMaps };
       return snapshot;
     })().finally(() => { snapshotInflight = null; });
   }

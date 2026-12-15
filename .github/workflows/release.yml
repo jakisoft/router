@@ -1,0 +1,105 @@
+name: Release & Publish @jakisoft/router
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        type: string
+      publish_npm:
+        description: "Publish CLI package to npm (@jakisoft/router)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: "--max-old-space-size=6144"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Resolve release tag & version
+        id: meta
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Sync version across package manifests
+        run: |
+          node -e '
+            const fs = require("fs");
+            const ver = process.env.REL_VER;
+            for (const p of ["package.json", "cli/package.json"]) {
+              const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+              pkg.version = ver;
+              fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
+            }
+          '
+        env:
+          REL_VER: ${{ steps.meta.outputs.version }}
+
+      - name: Install root & CLI dependencies
+        run: |
+          npm ci || npm install
+          npm --prefix cli ci || npm --prefix cli install
+
+      - name: Build CLI bundle & tarball
+        run: |
+          npm run cli:pack
+
+      - name: Publish @jakisoft/router to npm
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_npm }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN secret is not configured. Skipping npm publish."
+            exit 0
+          fi
+          npm --prefix cli publish --access public
+
+      - name: Extract changelog notes
+        id: notes
+        run: |
+          node -e '
+            const fs = require("fs");
+            const ver = process.env.REL_VER;
+            const md = fs.existsSync("CHANGELOG.md") ? fs.readFileSync("CHANGELOG.md", "utf8") : "";
+            const re = new RegExp(`## \\[${ver.replace(/\./g, "\\.")}\\][^\\n]*\\n([\\s\\S]*?)(?=\\n## \\[|$)`);
+            const m = md.match(re);
+            const body = m ? m[1].trim() : `Release v${ver} of JakyRouter (@jakisoft/router).`;
+            fs.writeFileSync("RELEASE_NOTES.md", body + "\n");
+          '
+        env:
+          REL_VER: ${{ steps.meta.outputs.version }}
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "JakyRouter ${{ steps.meta.outputs.tag }}"
+          body_path: RELEASE_NOTES.md
+          files: |
+            jakisoft-router-*.tgz
+          generate_release_notes: true

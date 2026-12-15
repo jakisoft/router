@@ -7,32 +7,40 @@ import { UPDATER_CONFIG } from "@/shared/constants/config";
 const KILL_TIMEOUT_MS = 5000;
 const PROCESS_WAIT_MS = 1500;
 
+function resolveDataDir() {
+  if (process.env.DATA_DIR) return process.env.DATA_DIR;
+  if (fs.existsSync("/var/lib/9router")) return "/var/lib/9router";
+  const baseDir = process.platform === "win32"
+    ? path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "jakyrouter")
+    : path.join(os.homedir(), ".jakyrouter");
+  if (fs.existsSync(baseDir)) return baseDir;
+  const legacyDir = process.platform === "win32"
+    ? path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "9router")
+    : path.join(os.homedir(), ".9router");
+  if (fs.existsSync(legacyDir)) return legacyDir;
+  return baseDir;
+}
+
 function killMitmByPidFile() {
   try {
-    const mitmPidFile = path.join(
-      process.platform === "win32"
-        ? path.join(process.env.APPDATA || "", "9router")
-        : path.join(os.homedir(), ".9router"),
-      "mitm",
-      ".mitm.pid"
-    );
+    const mitmPidFile = path.join(resolveDataDir(), "mitm", ".mitm.pid");
     if (!fs.existsSync(mitmPidFile)) return;
     const pid = parseInt(fs.readFileSync(mitmPidFile, "utf8").trim(), 10);
     if (!pid) return;
 
     if (process.platform === "win32") {
       try { execSync(`taskkill /F /T /PID ${pid}`, { stdio: "ignore", windowsHide: true, timeout: 3000 }); } catch {
-        try { execSync(`powershell -NonInteractive -WindowStyle Hidden -Command "Stop-Process -Id ${pid} -Force"`, { stdio: "ignore", windowsHide: true, timeout: 3000 }); } catch {  }
+        try { execSync(`powershell -NonInteractive -WindowStyle Hidden -Command "Stop-Process -Id ${pid} -Force"`, { stdio: "ignore", windowsHide: true, timeout: 3000 }); } catch {}
       }
     } else {
       try {
         execSync(`sudo -n kill -9 ${pid} 2>/dev/null`, { stdio: "ignore", timeout: 3000 });
       } catch {
-        try { process.kill(pid, "SIGKILL"); } catch {  }
+        try { process.kill(pid, "SIGKILL"); } catch {}
       }
     }
-    try { fs.unlinkSync(mitmPidFile); } catch {  }
-  } catch {  }
+    try { fs.unlinkSync(mitmPidFile); } catch {}
+  } catch {}
 }
 
 function collectAppPids() {
@@ -43,10 +51,13 @@ function collectAppPids() {
     try {
       const psCmd = `powershell -NonInteractive -WindowStyle Hidden -Command "Get-WmiObject Win32_Process -Filter 'Name=\\"node.exe\\"' | Select-Object ProcessId,CommandLine | ConvertTo-Csv -NoTypeInformation"`;
       const output = execSync(psCmd, { encoding: "utf8", windowsHide: true, timeout: KILL_TIMEOUT_MS });
-      const lines = output.split("\n").slice(1).filter(l => l.trim());
-      lines.forEach(line => {
+      const lines = output.split("\n").slice(1).filter((l) => l.trim());
+      lines.forEach((line) => {
         const lower = line.toLowerCase();
-        const isAppProcess = lower.includes("9router") ||
+        const isAppProcess =
+          lower.includes("@jakisoft/router") ||
+          lower.includes("jakyrouter") ||
+          lower.includes("9router") ||
           lower.includes("next-server") ||
           lower.includes("\\bin\\app\\") ||
           lower.includes("/bin/app/") ||
@@ -56,23 +67,26 @@ function collectAppPids() {
           if (match && match[1] && match[1] !== process.pid.toString()) pids.push(match[1]);
         }
       });
-    } catch {  }
+    } catch {}
 
     for (const procName of ["cloudflared", "tray_windows_release"]) {
       try {
         const cmd = `powershell -NonInteractive -WindowStyle Hidden -Command "Get-Process ${procName} -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id"`;
         const out = execSync(cmd, { encoding: "utf8", windowsHide: true, timeout: KILL_TIMEOUT_MS });
-        out.split("\n").forEach(l => {
+        out.split("\n").forEach((l) => {
           const pid = l.trim();
           if (pid && !isNaN(pid)) pids.push(pid);
         });
-      } catch {  }
+      } catch {}
     }
   } else {
     try {
       const output = execSync("ps aux 2>/dev/null", { encoding: "utf8", timeout: KILL_TIMEOUT_MS });
-      output.split("\n").forEach(line => {
-        const isAppProcess = line.includes("9router") ||
+      output.split("\n").forEach((line) => {
+        const isAppProcess =
+          line.includes("@jakisoft/router") ||
+          line.includes("jakyrouter") ||
+          line.includes("9router") ||
           line.includes("next-server") ||
           line.includes("cloudflared") ||
           line.includes("/bin/app/") ||
@@ -84,18 +98,10 @@ function collectAppPids() {
           if (pid && !isNaN(pid) && pid !== process.pid.toString()) pids.push(pid);
         }
       });
-    } catch {  }
+    } catch {}
   }
 
   return pids;
-}
-
-function getDataDir() {
-  if (process.env.DATA_DIR) return process.env.DATA_DIR;
-  if (process.platform === "win32") {
-    return path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "9router");
-  }
-  return path.join(os.homedir(), ".9router");
 }
 
 function resolveBundledUpdaterPath() {
@@ -112,12 +118,12 @@ function resolveBundledUpdaterPath() {
 function ensureRuntimeUpdater(bundledPath) {
   try {
     if (!bundledPath || !fs.existsSync(bundledPath)) return bundledPath;
-    const runtimeDir = path.join(getDataDir(), "runtime", "updater");
+    const runtimeDir = path.join(resolveDataDir(), "runtime", "updater");
     const runtimePath = path.join(runtimeDir, "updater.js");
     if (fs.existsSync(runtimePath)) {
       try {
         if (fs.statSync(bundledPath).size === fs.statSync(runtimePath).size) return runtimePath;
-      } catch {  }
+      } catch {}
     }
     fs.mkdirSync(runtimeDir, { recursive: true });
     fs.copyFileSync(bundledPath, runtimePath);
@@ -132,18 +138,18 @@ export async function killAppProcesses() {
   const pids = collectAppPids();
   const platform = process.platform;
 
-  pids.forEach(pid => {
+  pids.forEach((pid) => {
     try {
       if (platform === "win32") {
         execSync(`taskkill /F /PID ${pid} 2>nul`, { stdio: "ignore", shell: true, windowsHide: true, timeout: 3000 });
       } else {
         execSync(`kill -9 ${pid} 2>/dev/null`, { stdio: "ignore", timeout: 3000 });
       }
-    } catch {  }
+    } catch {}
   });
 
   if (pids.length > 0) {
-    await new Promise(r => setTimeout(r, PROCESS_WAIT_MS));
+    await new Promise((r) => setTimeout(r, PROCESS_WAIT_MS));
   }
 }
 
@@ -176,7 +182,7 @@ export function spawnUpdaterAndExit(packageName = UPDATER_CONFIG.npmPackageName)
       UPDATER_WAIT_MIN_MS: String(UPDATER_CONFIG.waitForExitMinMs),
       UPDATER_WAIT_MAX_MS: String(UPDATER_CONFIG.waitForExitMaxMs),
       UPDATER_WAIT_CHECK_MS: String(UPDATER_CONFIG.waitForExitCheckMs),
-      UPDATER_APP_PORT: String(UPDATER_CONFIG.appPort),
+      UPDATER_APP_PORT: String(process.env.PORT || UPDATER_CONFIG.appPort),
       UPDATER_RELAUNCH: "1",
       UPDATER_RELAUNCH_CMD: relaunch.cmd,
       UPDATER_RELAUNCH_ARGS: JSON.stringify(relaunchArgs),

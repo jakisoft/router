@@ -486,6 +486,7 @@ input, textarea {
   position: relative;
   overflow: hidden;
   background-color: var(--shimmer-base);
+  will-change: transform;
 }
 
 .shimmer-skeleton::after {
@@ -494,7 +495,7 @@ input, textarea {
   inset: 0;
   transform: translateX(-100%);
   background: linear-gradient(90deg, transparent 0%, var(--shimmer-highlight) 50%, transparent 100%);
-  animation: shimmerSlide 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: shimmerSlide 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .custom-scrollbar::-webkit-scrollbar {
