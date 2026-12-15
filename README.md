@@ -3,7 +3,7 @@
 
   # JakyRouter — Unified AI Gateway, Agent Playground & Token Saver
 
-  **Never stop coding. Save 20–40% tokens with RTK + auto-fallback across 40+ AI Providers & 100+ Models, paired with a Claude-class Agent Workspace & Security WAF.**
+  **Never stop coding. Save 20–40% tokens with RTK + auto-fallback across 40+ AI Providers & 100+ Models, paired with an Autonomous Agent Workspace & Security WAF.**
 
   **Connect All AI Code Tools (Claude Code, Codex, Cursor, Antigravity, Copilot, Gemini, OpenCode, Cline, RooCode, Hermes...) through one self-hosted endpoint.**
 
@@ -34,7 +34,7 @@
 - ✅ **RTK / Headroom / Ponytail / Caveman Token Saver** — Compress verbose tool outputs and context to save 20–40% tokens
 - ✅ **Smart Combos & 3-Tier Auto Fallback** — Subscription → Cheap → Free with zero downtime and multi-account rotation
 - ✅ **Unlimited Multi-Rule Prompt Injection Engine** — Stack global and multi-tag custom rules (by Prefix, Model/Combo, API Key, with Exclusions & Live Stack Tester)
-- ✅ **Claude-Class Dashboard Chat & Agent Playground** — Live editable plans, parallel read-only tools, inline media & document Artifacts, and isolated live web/API preview
+- ✅ **Autonomous Dashboard Chat & Agent Workspace** — Live editable plans, parallel read-only tools, inline media & document Artifacts, and isolated live web/API preview
 - ✅ **IP Security WAF & Prompt Anti-Leak Shield** — Auto-ban vulnerability scanners, enforce per-key limits/tags, and scrub leaked prompts
 
 ---
@@ -53,7 +53,7 @@
 │  • Token Saver (RTK / Headroom / Ponytail / Caveman)      │
 │  • Protocol Translation (OpenAI ↔ Claude ↔ Gemini)        │
 │  • Real-Time Quota, Usage Analytics & IP WAF              │
-│  • Built-in Claude-Style Agent Workspace & Live Preview   │
+│  • Built-in Autonomous Agent Workspace & Live Preview   │
 └─────────────┬─────────────────────────────────────────────┘
               │
               ├─→ [Tier 1: SUBSCRIPTION] Claude, Codex, Antigravity, Copilot, Cursor
@@ -169,7 +169,7 @@ OpenAI, Anthropic, Google Gemini, Vertex AI, AWS Bedrock, Azure OpenAI, OpenRout
 
 ### 🤖 Dashboard Chat & Agent Playground
 - **Chat Mode + Autonomous Agent Mode**: Seamlessly switch between fast Chat (live web search, favicon citation clusters, file analysis, interactive Artifacts, 1-click *Switch to Agent*) and full Agent Mode.
-- **Claude-Class Task & Plan Engine**:
+- **Autonomous Task & Plan Engine**:
   - Editable **Plan Mode** approval cards (edit, add, remove, or reorder steps before execution).
   - Live **Plan State Anchor** & **Completion Gate** so the agent stays disciplined across multi-step builds and never stops prematurely with unfinished steps.
   - **Parallel Read-Only Tool Execution** for rapid exploration (`read_file`, `list_files`, `grep_search`, `web_search`, `git_tool`).

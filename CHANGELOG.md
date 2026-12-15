@@ -7,7 +7,7 @@
 
 ### Added
 - **Multi-Rule Prompt Injection Engine**: Unlimited ordered Global & Custom prompt injection rules with Endpoint-style `TagMultiSelect` dropdowns for Providers/Prefixes, Models/Combos (wildcards supported), API Keys, Exclusions, Single & Multi-Turn Chat modes, and upgraded Live Stack Tester with merged output preview.
-- **Claude-Class Agent Task & Plan Engine**: Live Plan State Anchor injected per turn, Anti-Premature-Stop Completion Gate, parallel read-only tool execution, directly editable Plan Mode approval cards (edit/add/remove/reorder steps), inline unified diff view for `patch_file`, and chronological inline Media & Document Artifact cards.
+- **Autonomous Agent Task & Plan Engine**: Live Plan State Anchor injected per turn, Anti-Premature-Stop Completion Gate, parallel read-only tool execution, directly editable Plan Mode approval cards (edit/add/remove/reorder steps), inline unified diff view for `patch_file`, and chronological inline Media & Document Artifact cards.
 - **Official `@jakisoft/router` npm Package & Release Workflow**: Full migration of version checker, CLI, updater, landing page, and `.github/workflows/release.yml` for automated npm publishing and GitHub Releases.
 - **Unified Brand Logo & Layout-Matched Shimmer Skeletons**: Applied the JakyRouter logo (`/favicon.svg`) across Sidebar, Login, Landing, PageLoading, and Topology, plus precision layout-matched shimmer skeletons and `loading.js` across dashboard routes.
 
