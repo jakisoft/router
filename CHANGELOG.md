@@ -7,7 +7,7 @@
 - **Unified Brand Logo & Layout-Matched Shimmer Skeletons**: Applied the JakyRouter logo (`/favicon.svg`) across Sidebar, Login, Landing, PageLoading, and Topology, plus precision layout-matched shimmer skeletons and `loading.js` across dashboard routes.
 
 ### Changed
-- **Redesigned Usage Analytics Dashboard**: Full-precision responsive numbers on wide cards (no forced `M`/`B` abbreviation), 4 streamlined KPI cards (Total Tokens with stacked Input/Cached/Output bar, Total Requests, Estimated Cost, Cached Tokens), collapsible Live Topology toggle, above-the-fold Trend + Recent Requests, and clean ranked progress breakdowns for By Provider and Top Models.
+- **Usage Analytics Polish**: Full-precision token/request numbers (removing forced `B`/`M` abbreviations on wide cards and tooltips) and cleaner KPI cards without cluttered percentage progress bars while preserving the classic Usage layout and Recharts visualizations.
 - **Documentation**: Rebuilt `README.md` and `cli/README.md` following the classic 9Router layout tailored completely to JakyRouter (`@jakisoft/router`).
 
 ### Fixed

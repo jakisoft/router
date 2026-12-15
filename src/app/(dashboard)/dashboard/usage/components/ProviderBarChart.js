@@ -2,102 +2,112 @@
 
 import { useState, useMemo } from "react";
 import PropTypes from "prop-types";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Cell,
+} from "recharts";
 import Card from "@/shared/components/Card";
 
-const COLORS = [
-  "bg-indigo-500",
-  "bg-teal-500",
-  "bg-amber-500",
-  "bg-rose-500",
-  "bg-violet-500",
-  "bg-sky-500",
-  "bg-emerald-500",
-  "bg-orange-500",
-];
+const COLORS = ["#6366f1", "#14b8a6", "#f59e0b", "#f43f5e", "#8b5cf6", "#06b6d4", "#10b981", "#f97316"];
 
 const fmtFull = (n) => new Intl.NumberFormat("en-US").format(Math.round(Number(n || 0)));
-const fmtCost = (n) => `$${Number(n || 0).toFixed(2)}`;
+
+const fmtTokens = (n) => {
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(n || 0);
+};
 
 export default function ProviderBarChart({ byProvider }) {
   const [viewMode, setViewMode] = useState("tokens");
 
-  const { rows, total } = useMemo(() => {
-    if (!byProvider) return { rows: [], total: 0 };
-    const list = Object.entries(byProvider)
+  const chartData = useMemo(() => {
+    if (!byProvider) return [];
+    return Object.entries(byProvider)
       .map(([id, data]) => ({
         name: id,
         tokens: (data.promptTokens || 0) + (data.completionTokens || 0),
         requests: data.requests || 0,
-        cost: Number(data.cost || 0),
       }))
       .filter((d) => d[viewMode] > 0)
-      .sort((a, b) => b[viewMode] - a[viewMode])
-      .slice(0, 8);
-    const sum = list.reduce((acc, item) => acc + item[viewMode], 0);
-    return { rows: list, total: sum };
+      .sort((a, b) => b[viewMode] - a[viewMode]);
   }, [byProvider, viewMode]);
 
-  const formatValue = viewMode === "cost" ? fmtCost : fmtFull;
+  const fmt = viewMode === "tokens" ? fmtTokens : String;
+  const label = viewMode === "tokens" ? "Tokens" : "Requests";
+  const chartKey = chartData.map((d) => `${d.name}:${d[viewMode]}`).join("|");
 
   return (
     <Card className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold text-text-main uppercase tracking-wider">By Provider</span>
-          <span className="px-2 py-0.5 rounded-full glass-pill text-[10px] font-mono text-text-muted tabular-nums">{rows.length}</span>
+          <span className="px-2 py-0.5 rounded-full glass-pill text-[10px] font-mono text-text-muted">{chartData.length}</span>
         </div>
-        <div className="inline-flex items-center gap-1 rounded-2xl glass-pill p-1">
-          {[
-            { value: "tokens", label: "Tokens" },
-            { value: "requests", label: "Requests" },
-            { value: "cost", label: "Cost" },
-          ].map((m) => (
-            <button
-              key={m.value}
-              type="button"
-              onClick={() => setViewMode(m.value)}
-              className={`px-2.5 py-1 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                viewMode === m.value
-                  ? "bg-white/90 dark:bg-white/15 text-text-main font-semibold shadow-2xs"
-                  : "text-text-muted hover:text-text-main"
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
+        <div className="grid grid-cols-2 items-center gap-1 rounded-2xl glass-pill p-1">
+          <button
+            type="button"
+            onClick={() => setViewMode("tokens")}
+            className={`px-2.5 py-1 rounded-xl text-xs font-medium transition-all cursor-pointer ${viewMode === "tokens" ? "bg-white/90 dark:bg-white/15 text-text-main font-semibold shadow-2xs" : "text-text-muted hover:text-text-main"}`}
+          >
+            Tokens
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("requests")}
+            className={`px-2.5 py-1 rounded-xl text-xs font-medium transition-all cursor-pointer ${viewMode === "requests" ? "bg-white/90 dark:bg-white/15 text-text-main font-semibold shadow-2xs" : "text-text-muted hover:text-text-main"}`}
+          >
+            Requests
+          </button>
         </div>
       </div>
 
-      {rows.length === 0 ? (
-        <div className="h-44 flex items-center justify-center text-text-muted text-sm rounded-2xl glass-subcard">No provider usage yet</div>
+      {!chartData.length ? (
+        <div className="h-48 flex items-center justify-center text-text-muted text-sm rounded-2xl glass-subcard">No provider usage yet</div>
       ) : (
-        <div className="flex flex-col gap-3">
-          {rows.map((item, i) => {
-            const pct = total > 0 ? Math.max(2, Math.round((item[viewMode] / total) * 100)) : 0;
-            return (
-              <div key={item.name} className="space-y-1.5 min-w-0">
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className={`size-2 rounded-full shrink-0 ${COLORS[i % COLORS.length]}`} />
-                    <span className="font-mono font-medium text-text-main truncate" data-i18n-skip="true" title={item.name}>
-                      {item.name}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
-                    <span className="font-semibold text-text-main">{formatValue(item[viewMode])}</span>
-                    <span className="text-[10.5px] text-text-muted w-9 text-right">{pct}%</span>
-                  </div>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-black/8 dark:bg-white/10 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${COLORS[i % COLORS.length]}`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <ResponsiveContainer width="100%" height={205}>
+          <BarChart key={chartKey} data={chartData} margin={{ top: 6, right: 12, left: 0, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.12} vertical={false} />
+            <XAxis
+              dataKey="name"
+              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.6 }}
+              tickLine={false}
+              axisLine={false}
+              interval={0}
+              tickFormatter={(v) => v.length > 10 ? v.slice(0, 10) + "…" : v}
+            />
+            <YAxis
+              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.55 }}
+              tickLine={false}
+              axisLine={false}
+              tickFormatter={fmt}
+              width={46}
+            />
+            <Tooltip
+              contentStyle={{
+                backgroundColor: "var(--glass-bg-strong)",
+                backdropFilter: "blur(18px)",
+                border: "1px solid var(--glass-hairline)",
+                borderRadius: "14px",
+                fontSize: "12px",
+                boxShadow: "0 12px 32px rgba(0,0,0,0.22)",
+              }}
+              formatter={(value) => [fmtFull(value), label]}
+            />
+            <Bar dataKey={viewMode} radius={[8, 8, 2, 2]} isAnimationActive animationDuration={450}>
+              {chartData.map((_, i) => (
+                <Cell key={i} fill={COLORS[i % COLORS.length]} fillOpacity={0.88} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
       )}
     </Card>
   );

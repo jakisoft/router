@@ -113,60 +113,72 @@ export function UsagePageSkeleton() {
         <div className="flex items-center gap-2">
           <Skeleton className="h-7 w-28 rounded-full" />
           <Skeleton className="h-7 w-20 rounded-full" />
-          <Skeleton className="h-7 w-28 rounded-full" />
         </div>
         <Skeleton className="h-8 w-64 rounded-2xl" />
       </div>
-      <KpiRowSkeleton count={4} />
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)] gap-3.5">
-        <div className="glass-card rounded-2xl p-5 h-[340px] flex flex-col gap-4">
-          <div className="flex items-center justify-between pb-3 border-b border-border/50">
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-4 w-36" />
-              <Skeleton className="h-5 w-12 rounded-full" />
-              <Skeleton className="h-5 w-28 rounded-full" />
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="glass-card rounded-2xl p-4 flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between">
+                <Skeleton className="h-3 w-20" />
+                <Skeleton className="size-7 rounded-xl" />
+              </div>
+              <div className="space-y-2">
+                <Skeleton className="h-6 w-28" />
+                <Skeleton className="h-3 w-24" />
+              </div>
             </div>
-            <Skeleton className="h-8 w-44 rounded-2xl" />
-          </div>
-          <Skeleton className="flex-1 w-full rounded-2xl" />
+          ))}
         </div>
-        <div className="glass-card rounded-2xl h-[340px] flex flex-col overflow-hidden">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="glass-subcard rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5">
+              <Skeleton className="size-7 rounded-xl shrink-0" />
+              <div className="space-y-1.5 flex-1">
+                <Skeleton className="h-2.5 w-16" />
+                <Skeleton className="h-3.5 w-24" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] gap-3">
+        <div className="glass-card rounded-2xl p-5 h-[420px] flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-6 w-24 rounded-full" />
+          </div>
+          <Skeleton className="flex-1 w-full rounded-xl" />
+        </div>
+        <div className="glass-card rounded-2xl h-[420px] flex flex-col overflow-hidden">
           <div className="px-4 py-3 border-b border-border/50 flex items-center justify-between">
             <Skeleton className="h-3.5 w-28" />
             <Skeleton className="h-5 w-16 rounded-full" />
           </div>
           <div className="p-3 space-y-2.5 flex-1">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="flex items-center justify-between gap-3 py-1">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <Skeleton className="size-2 rounded-full shrink-0" />
-                  <Skeleton className="h-3.5 w-32" />
-                </div>
-                <Skeleton className="h-3.5 w-16" />
-                <Skeleton className="h-3 w-10" />
-              </div>
+            {Array.from({ length: 8 }).map((_, i) => (
+              <Skeleton key={i} className="h-8 w-full rounded-xl" />
             ))}
           </div>
         </div>
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        {Array.from({ length: 2 }).map((_, idx) => (
-          <div key={idx} className="glass-card rounded-2xl p-5 flex flex-col gap-3.5">
-            <div className="flex items-center justify-between pb-3 border-b border-border/50">
-              <Skeleton className="h-4 w-28" />
-              <Skeleton className="h-8 w-44 rounded-2xl" />
-            </div>
-            {Array.from({ length: 5 }).map((__, i) => (
-              <div key={i} className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Skeleton className="h-3.5 w-36" />
-                  <Skeleton className="h-3.5 w-20" />
-                </div>
-                <Skeleton className="h-1.5 w-full rounded-full" />
-              </div>
-            ))}
-          </div>
-        ))}
+      <div className="glass-card rounded-2xl p-5 h-[280px] flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-4 w-44" />
+          <Skeleton className="h-8 w-44 rounded-2xl" />
+        </div>
+        <Skeleton className="flex-1 w-full rounded-2xl" />
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="glass-card rounded-2xl p-5 h-[260px] flex flex-col gap-3">
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="flex-1 w-full rounded-xl" />
+        </div>
+        <div className="glass-card rounded-2xl p-5 h-[260px] flex flex-col gap-3">
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="flex-1 w-full rounded-xl" />
+        </div>
       </div>
     </div>
   );

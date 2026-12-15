@@ -17,14 +17,15 @@ import { Skeleton } from "@/shared/components/Loading";
 
 const fmtFull = (n) => new Intl.NumberFormat("en-US").format(Math.round(Number(n || 0)));
 
-const fmtAxisTokens = (n) => {
+const fmtTokens = (n) => {
   if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B`;
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}K`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return String(n || 0);
 };
 
-const fmtCost = (n) => `$${Number(n || 0).toFixed(4)}`;
+const fmtCost = (n) => `$${(n || 0).toFixed(4)}`;
+const fmtRequests = (n) => String(n || 0);
 
 const VIEW_MODES = [
   { value: "tokens", label: "Tokens" },
@@ -33,9 +34,9 @@ const VIEW_MODES = [
 ];
 
 const VIEW_CONFIG = {
-  tokens: { dataKey: "tokens", color: "#6366f1", gradId: "gradTokens", axisFormatter: fmtAxisTokens, fullFormatter: fmtFull, label: "Tokens" },
-  requests: { dataKey: "requests", color: "#14b8a6", gradId: "gradRequests", axisFormatter: fmtAxisTokens, fullFormatter: fmtFull, label: "Requests" },
-  cost: { dataKey: "cost", color: "#f59e0b", gradId: "gradCost", axisFormatter: fmtCost, fullFormatter: fmtCost, label: "Cost" },
+  tokens: { dataKey: "tokens", color: "#6366f1", gradId: "gradTokens", formatter: fmtTokens, fullFormatter: fmtFull, label: "Tokens" },
+  requests: { dataKey: "requests", color: "#14b8a6", gradId: "gradRequests", formatter: fmtRequests, fullFormatter: fmtFull, label: "Requests" },
+  cost: { dataKey: "cost", color: "#f59e0b", gradId: "gradCost", formatter: fmtCost, fullFormatter: fmtCost, label: "Cost" },
 };
 
 export default function UsageChart({ period = "7d", refreshKey = 0 }) {
@@ -92,22 +93,22 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
   }, [data, cfg.dataKey]);
 
   return (
-    <Card className="flex min-w-0 flex-col justify-between gap-4 p-4 sm:p-5 h-full">
+    <Card className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-border/60">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <span className="text-xs font-semibold text-text-main uppercase tracking-wider">
             Traffic &amp; Usage Trend
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-500/25 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium">
             <Radio className="size-2.5 animate-pulse" />
-            Live
+            Realtime
           </span>
           {!loading && (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-text-muted tabular-nums">
-              <span className="px-2 py-0.5 rounded-full glass-pill">
+            <div className="flex items-center gap-1.5 text-[11px] font-mono text-text-muted">
+              <span className="px-2 py-0.5 rounded-full glass-pill tabular-nums">
                 Total: <strong className="text-text-main">{cfg.fullFormatter(periodTotal)}</strong>
               </span>
-              <span className="hidden md:inline-flex px-2 py-0.5 rounded-full glass-pill">
+              <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full glass-pill tabular-nums">
                 Peak: <strong className="text-text-main">{cfg.fullFormatter(peakVal)}</strong>
               </span>
             </div>
@@ -115,7 +116,7 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
         </div>
 
         <div
-          className="grid w-full items-center gap-1 rounded-2xl glass-pill p-1 sm:w-auto shrink-0"
+          className="grid w-full items-center gap-1 rounded-2xl glass-pill p-1 sm:w-auto"
           style={{ gridTemplateColumns: `repeat(${VIEW_MODES.length}, minmax(0, 1fr))` }}
         >
           {VIEW_MODES.map((m) => (
@@ -136,11 +137,11 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
       </div>
 
       {loading ? (
-        <Skeleton className="h-[260px] w-full rounded-2xl" />
+        <Skeleton className="h-60 w-full rounded-2xl" />
       ) : !hasData ? (
-        <div className="h-[260px] flex items-center justify-center text-text-muted text-sm rounded-2xl glass-subcard">No data for this period</div>
+        <div className="h-60 flex items-center justify-center text-text-muted text-sm rounded-2xl glass-subcard">No data for this period</div>
       ) : (
-        <ResponsiveContainer width="100%" height={260}>
+        <ResponsiveContainer width="100%" height={240}>
           <AreaChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="gradTokens" x1="0" y1="0" x2="0" y2="1">
@@ -169,7 +170,7 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
               tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.55 }}
               tickLine={false}
               axisLine={false}
-              tickFormatter={cfg.axisFormatter}
+              tickFormatter={cfg.formatter}
               width={52}
             />
             <Tooltip
