@@ -1,7 +1,7 @@
 {
   "name": "jakyrouter",
   "version": "1.0.0",
-  "description": "JakyRouter AI Gateway by JakiSoft",
+  "description": "Self-hosted multi-provider AI Gateway, Claude-style Agent Playground, Token Saver & IP Security WAF — unify OpenAI, Anthropic, Gemini, Codex & 40+ AI providers behind one endpoint.",
   "author": "JakiSoft",
   "repository": {
     "type": "git",

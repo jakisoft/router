@@ -1,224 +1,220 @@
 "use client";
 
+import { useMemo } from "react";
 import PropTypes from "prop-types";
 import {
-  Activity,
-  DollarSign,
-  ArrowUpRight,
-  Database,
-  ArrowDownLeft,
-  Sparkles,
-  Server,
-  Cpu,
+  Gauge,
   Layers,
+  Database,
+  BarChart3,
+  CircleDollarSign,
 } from "lucide-react";
 
 const fmt = (n) => new Intl.NumberFormat("en-US").format(Math.round(Number(n || 0)));
-const fmtCost = (n) => `$${(n || 0).toFixed(2)}`;
 
-export default function OverviewCards({ stats }) {
+const fmtAdaptive = (n) => {
+  const v = Math.round(Number(n || 0));
+  if (v >= 1_000_000_000_000) return `${(v / 1_000_000_000_000).toFixed(2)}T`;
+  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
+  return fmt(v);
+};
+
+const fmtCost = (n) => {
+  const v = Number(n || 0);
+  if (v >= 1000) return `$${new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)}`;
+  if (v >= 100) return `$${v.toFixed(2)}`;
+  return `$${v.toFixed(4)}`;
+};
+
+function buildSmoothSparklinePaths(values, width = 260, height = 42, padY = 5) {
+  const raw = Array.isArray(values) ? values.map((v) => Math.max(0, Number(v || 0))) : [];
+  const data = raw.length >= 2 ? raw : [0, 0, 0, 0, 0, 0, 0, 0];
+  const maxVal = Math.max(...data, 0);
+  const usableH = height - padY * 2;
+  const baselineY = height - padY;
+
+  const pts = data.map((v, i) => {
+    const x = (i / (data.length - 1)) * width;
+    const norm = maxVal > 0 ? v / maxVal : 0;
+    const y = baselineY - norm * usableH;
+    return { x, y };
+  });
+
+  let line = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = Math.max(padY, Math.min(baselineY, p1.y + (p2.y - p0.y) / 6));
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = Math.max(padY, Math.min(baselineY, p2.y - (p3.y - p1.y) / 6));
+
+    line += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+  }
+
+  const area = `${line} L ${width} ${height} L 0 ${height} Z`;
+  return { line, area };
+}
+
+function SparklineWave({ values, stroke, gradId, stopOpacity = 0.28 }) {
+  const { line, area } = useMemo(() => buildSmoothSparklinePaths(values), [values]);
+  return (
+    <svg
+      viewBox="0 0 260 42"
+      preserveAspectRatio="none"
+      className="w-full h-10 sm:h-11 block overflow-visible"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={stroke} stopOpacity={stopOpacity} />
+          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${gradId})`} />
+      <path
+        d={line}
+        fill="none"
+        stroke={stroke}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
+
+export default function OverviewCards({ stats, chartData = [] }) {
   const totalRequests = Number(stats.totalRequests || 0);
   const totalPrompt = Number(stats.totalPromptTokens || 0);
   const totalCached = Number(stats.totalCachedTokens || 0);
   const totalOutput = Number(stats.totalCompletionTokens || 0);
-  const totalTokens = totalPrompt + totalOutput;
   const totalCost = Number(stats.totalCost || 0);
   const activeCount = Array.isArray(stats.activeRequests) ? stats.activeRequests.length : 0;
 
-  const cacheHitRate = totalPrompt > 0 ? Math.min(100, Math.round((totalCached / totalPrompt) * 100)) : 0;
-  const inputShare = totalTokens > 0 ? Math.round((totalPrompt / totalTokens) * 100) : 0;
-  const outputShare = totalTokens > 0 ? Math.max(0, 100 - inputShare) : 0;
-  const avgTokensPerReq = totalRequests > 0 ? Math.round(totalTokens / totalRequests) : 0;
-  const avgCostPerReq = totalRequests > 0 ? totalCost / totalRequests : 0;
-
-  const recent = Array.isArray(stats.recentRequests) ? stats.recentRequests : [];
-  const okRecent = recent.filter((r) => !r.status || r.status === "ok" || r.status === "success").length;
-  const successRate = recent.length > 0 ? Math.round((okRecent / recent.length) * 100) : 100;
-
-  const topProvider = (() => {
-    const entries = Object.entries(stats.byProvider || {});
-    if (!entries.length) return null;
-    entries.sort((a, b) => (b[1]?.requests || 0) - (a[1]?.requests || 0));
-    return { name: entries[0][0], requests: entries[0][1]?.requests || 0 };
-  })();
-
-  const topModel = (() => {
-    const entries = Object.values(stats.byModel || {});
-    if (!entries.length) return null;
-    entries.sort((a, b) => ((b.promptTokens || 0) + (b.completionTokens || 0)) - ((a.promptTokens || 0) + (a.completionTokens || 0)));
-    return { name: entries[0]?.rawModel || "—", requests: entries[0]?.requests || 0 };
-  })();
-
-  const providerCount = Object.keys(stats.byProvider || {}).length;
-  const modelCount = Object.keys(stats.byModel || {}).length;
+  const series = useMemo(() => {
+    const arr = Array.isArray(chartData) ? chartData : [];
+    return {
+      requests: arr.map((b) => b.requests || 0),
+      prompt: arr.map((b) => b.promptTokens ?? b.tokens ?? 0),
+      cached: arr.map((b) => b.cachedTokens || 0),
+      output: arr.map((b) => b.completionTokens || 0),
+      cost: arr.map((b) => b.cost || 0),
+    };
+  }, [chartData]);
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="grid min-w-0 grid-cols-2 md:grid-cols-6 lg:grid-cols-12 gap-3">
-        <div className="min-w-0 col-span-1 md:col-span-3 lg:col-span-3 rounded-2xl glass-card border-primary/25 bg-gradient-to-br from-primary/[0.11] via-transparent to-transparent p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] sm:text-[11px] font-semibold text-text-muted uppercase tracking-wider truncate">
-              Total Requests
-            </span>
-            <div className="size-7 sm:size-8 rounded-xl bg-primary/14 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
-              <Activity className="size-3.5 sm:size-4" />
-            </div>
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-baseline gap-1.5 flex-wrap">
-              <span className="text-lg sm:text-2xl xl:text-3xl font-bold tracking-tight text-text-main font-mono tabular-nums" title={fmt(totalRequests)}>
-                {fmt(totalRequests)}
-              </span>
-              {activeCount > 0 && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/14 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">
-                  <span className="size-1.5 rounded-full bg-emerald-500 animate-ping" />
-                  {activeCount} live
+    <div className="flex flex-col gap-2.5">
+      <div className="grid min-w-0 grid-cols-2 lg:grid-cols-6 gap-3">
+        <div className="relative overflow-hidden min-w-0 col-span-2 sm:col-span-1 lg:col-span-2 rounded-2xl border border-primary/40 bg-gradient-to-br from-primary/90 via-primary/75 to-indigo-600/85 p-4 sm:p-5 flex flex-col justify-between gap-2 text-white shadow-[0_12px_32px_-12px_rgba(229,106,74,0.5)]">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-medium text-white/85 tracking-wide">
+                  Total Requests
                 </span>
-              )}
+                {activeCount > 0 && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-semibold">
+                    <span className="size-1.5 rounded-full bg-emerald-300 animate-ping" />
+                    {activeCount} live
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight font-mono tabular-nums truncate" title={fmt(totalRequests)}>
+                {fmtAdaptive(totalRequests)}
+              </p>
             </div>
-            <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">
-                {successRate}% OK
+            <Gauge className="size-8 sm:size-9 text-white/25 shrink-0 stroke-[1.5]" />
+          </div>
+          <div className="-mx-1 -mb-1.5 pt-1">
+            <SparklineWave values={series.requests} stroke="#ffffff" gradId="sparkReq" stopOpacity={0.32} />
+          </div>
+        </div>
+
+        <div className="relative overflow-hidden min-w-0 col-span-1 lg:col-span-2 rounded-2xl glass-card p-4 sm:p-5 flex flex-col justify-between gap-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[11px] font-medium text-text-muted tracking-wide block truncate">
+                Total Input Tokens
               </span>
-              <span className="px-2 py-0.5 rounded-full glass-pill text-text-muted font-mono tabular-nums">
-                {fmt(avgTokensPerReq)} tok/req
+              <p className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums truncate" title={fmt(totalPrompt)}>
+                {fmtAdaptive(totalPrompt)}
+              </p>
+            </div>
+            <Layers className="size-7 sm:size-8 text-text-muted/25 shrink-0 stroke-[1.5]" />
+          </div>
+          <div className="-mx-1 -mb-1.5 pt-1">
+            <SparklineWave values={series.prompt} stroke="#818cf8" gradId="sparkInput" stopOpacity={0.28} />
+          </div>
+        </div>
+
+        <div className="relative overflow-hidden min-w-0 col-span-1 lg:col-span-2 rounded-2xl glass-card p-4 sm:p-5 flex flex-col justify-between gap-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[11px] font-medium text-text-muted tracking-wide block truncate">
+                Cached Tokens
+              </span>
+              <p className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums truncate" title={fmt(totalCached)}>
+                {fmtAdaptive(totalCached)}
+              </p>
+            </div>
+            <Database className="size-7 sm:size-8 text-text-muted/25 shrink-0 stroke-[1.5]" />
+          </div>
+          <div className="-mx-1 -mb-1.5 pt-1">
+            <SparklineWave values={series.cached} stroke="#38bdf8" gradId="sparkCached" stopOpacity={0.28} />
+          </div>
+        </div>
+
+        <div className="relative overflow-hidden min-w-0 col-span-1 lg:col-span-3 rounded-2xl glass-card p-4 sm:p-5 flex flex-col justify-between gap-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[11px] font-medium text-text-muted tracking-wide block truncate">
+                Output Tokens
+              </span>
+              <p className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums truncate" title={fmt(totalOutput)}>
+                {fmtAdaptive(totalOutput)}
+              </p>
+            </div>
+            <BarChart3 className="size-7 sm:size-8 text-text-muted/25 shrink-0 stroke-[1.5]" />
+          </div>
+          <div className="-mx-1 -mb-1.5 pt-1">
+            <SparklineWave values={series.output} stroke="#10b981" gradId="sparkOutput" stopOpacity={0.28} />
+          </div>
+        </div>
+
+        <div className="relative overflow-hidden min-w-0 col-span-1 lg:col-span-3 rounded-2xl glass-card p-4 sm:p-5 flex flex-col justify-between gap-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[11px] font-medium text-text-muted tracking-wide block truncate">
+                Est. Cost
+              </span>
+              <p className="mt-1 text-lg sm:text-2xl xl:text-[26px] font-bold tracking-tight text-text-main font-mono tabular-nums truncate" title={`~$${totalCost.toFixed(6)}`}>
+                ~{fmtCost(totalCost)}
+              </p>
+              <span className="text-[10px] text-text-muted/75 block mt-0.5 truncate">
+                Estimated, not actual billing
               </span>
             </div>
+            <CircleDollarSign className="size-7 sm:size-8 text-text-muted/25 shrink-0 stroke-[1.5]" />
           </div>
-        </div>
-
-        <div className="min-w-0 col-span-1 md:col-span-3 lg:col-span-3 rounded-2xl glass-card border-amber-500/25 bg-gradient-to-br from-amber-500/[0.10] via-transparent to-transparent p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] sm:text-[11px] font-semibold text-text-muted uppercase tracking-wider truncate">
-              Estimated Cost
-            </span>
-            <div className="size-7 sm:size-8 rounded-xl bg-amber-500/14 text-amber-500 ring-1 ring-amber-500/20 flex items-center justify-center shrink-0">
-              <DollarSign className="size-3.5 sm:size-4" />
-            </div>
-          </div>
-          <div className="min-w-0">
-            <span className="text-lg sm:text-2xl xl:text-3xl font-bold tracking-tight text-amber-500 font-mono tabular-nums block truncate" title={`~$${totalCost.toFixed(6)}`}>
-              ~{fmtCost(totalCost)}
-            </span>
-            <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
-              <span className="px-2 py-0.5 rounded-full glass-pill text-text-muted font-mono tabular-nums">
-                ~${avgCostPerReq.toFixed(4)}/req
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="min-w-0 col-span-1 md:col-span-2 lg:col-span-2 rounded-2xl glass-card p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">
-              Input Tokens
-            </span>
-            <div className="size-6 rounded-lg bg-primary/12 text-primary flex items-center justify-center shrink-0">
-              <ArrowUpRight className="size-3.5" />
-            </div>
-          </div>
-          <div className="min-w-0">
-            <span className="text-[15px] sm:text-base xl:text-lg font-bold text-primary block truncate font-mono tabular-nums" title={fmt(totalPrompt)}>
-              {fmt(totalPrompt)}
-            </span>
-            <p className="mt-1.5 text-[10px] font-mono text-text-muted tabular-nums">
-              {inputShare}% of volume
-            </p>
-          </div>
-        </div>
-
-        <div className="min-w-0 col-span-1 md:col-span-2 lg:col-span-2 rounded-2xl glass-card p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">
-              Cached
-            </span>
-            <div className="size-6 rounded-lg bg-sky-500/12 text-sky-500 flex items-center justify-center shrink-0">
-              <Database className="size-3.5" />
-            </div>
-          </div>
-          <div className="min-w-0">
-            <span className="text-[15px] sm:text-base xl:text-lg font-bold text-sky-500 block truncate font-mono tabular-nums" title={fmt(totalCached)}>
-              {fmt(totalCached)}
-            </span>
-            <p className="mt-1.5 text-[10px] font-mono text-sky-500 font-semibold tabular-nums">
-              {cacheHitRate}% hit
-            </p>
-          </div>
-        </div>
-
-        <div className="min-w-0 col-span-2 md:col-span-2 lg:col-span-2 rounded-2xl glass-card p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">
-              Output Tokens
-            </span>
-            <div className="size-6 rounded-lg bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
-              <ArrowDownLeft className="size-3.5" />
-            </div>
-          </div>
-          <div className="min-w-0">
-            <span className="text-[15px] sm:text-base xl:text-lg font-bold text-emerald-500 block truncate font-mono tabular-nums" title={fmt(totalOutput)}>
-              {fmt(totalOutput)}
-            </span>
-            <p className="mt-1.5 text-[10px] font-mono text-text-muted tabular-nums">
-              {outputShare}% of volume
-            </p>
+          <div className="-mx-1 -mb-1.5 pt-0.5">
+            <SparklineWave values={series.cost} stroke="#f59e0b" gradId="sparkCost" stopOpacity={0.28} />
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <div className="rounded-2xl glass-subcard px-3.5 py-2.5 flex items-center gap-2.5 min-w-0">
-          <div className="size-7 rounded-xl bg-indigo-500/12 text-indigo-500 flex items-center justify-center shrink-0">
-            <Sparkles className="size-3.5" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-wider text-text-muted">Total Volume</p>
-            <p className="text-xs font-semibold font-mono text-text-main truncate tabular-nums" title={fmt(totalTokens)}>
-              {fmt(totalTokens)} tokens
-            </p>
-          </div>
-        </div>
-
-        <div className="rounded-2xl glass-subcard px-3.5 py-2.5 flex items-center gap-2.5 min-w-0">
-          <div className="size-7 rounded-xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
-            <Server className="size-3.5" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-wider text-text-muted">Top Provider</p>
-            <p className="text-xs font-semibold text-text-main truncate tabular-nums">
-              {topProvider ? `${topProvider.name} (${fmt(topProvider.requests)})` : "—"}
-            </p>
-          </div>
-        </div>
-
-        <div className="rounded-2xl glass-subcard px-3.5 py-2.5 flex items-center gap-2.5 min-w-0">
-          <div className="size-7 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
-            <Cpu className="size-3.5" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-wider text-text-muted">Top Model</p>
-            <p className="text-xs font-semibold font-mono text-text-main truncate" title={topModel?.name}>
-              {topModel ? topModel.name : "—"}
-            </p>
-          </div>
-        </div>
-
-        <div className="rounded-2xl glass-subcard px-3.5 py-2.5 flex items-center gap-2.5 min-w-0">
-          <div className="size-7 rounded-xl bg-sky-500/12 text-sky-500 flex items-center justify-center shrink-0">
-            <Layers className="size-3.5" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-wider text-text-muted">Active Diversity</p>
-            <p className="text-xs font-semibold text-text-main truncate">
-              {providerCount} providers · {modelCount} models
-            </p>
-          </div>
-        </div>
-      </div>
+      <p className="text-[11px] text-text-muted/75 px-0.5">
+        Some providers do not report token usage — their requests are counted, but token and cost totals may undercount.
+      </p>
     </div>
   );
 }
 
 OverviewCards.propTypes = {
   stats: PropTypes.object.isRequired,
+  chartData: PropTypes.array,
 };

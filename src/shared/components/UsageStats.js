@@ -41,12 +41,19 @@ function TimeAgo({ timestamp }) {
   return <>{timeAgo(timestamp)}</>;
 }
 
+function fmtLatency(ms) {
+  const n = Number(ms || 0);
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  if (n < 1000) return `${Math.round(n)}ms`;
+  return `${(n / 1000).toFixed(1)}s`;
+}
+
 function RecentRequests({ requests = [] }) {
   return (
     <div className="flex min-w-0 flex-col overflow-hidden h-[320px] sm:h-[480px] rounded-2xl glass-card">
       <div className="px-4 py-3 border-b border-border/60 shrink-0 flex items-center justify-between">
         <span className="text-xs font-semibold text-text-main uppercase tracking-wider">Recent Requests</span>
-        <span className="px-2 py-0.5 rounded-full glass-pill text-[10px] text-text-muted font-mono">{requests.length} logged</span>
+        <span className="px-2 py-0.5 rounded-full glass-pill text-[10px] text-text-muted font-mono tabular-nums">{requests.length} logged</span>
       </div>
 
       {!requests.length ? (
@@ -56,13 +63,13 @@ function RecentRequests({ requests = [] }) {
         </div>
       ) : (
         <div className="flex-1 overflow-auto custom-scrollbar">
-          <table className="w-full min-w-[280px] table-fixed border-collapse text-xs">
+          <table className="w-full min-w-[320px] border-collapse text-xs">
             <thead className="sticky top-0 bg-white/75 dark:bg-[#1a1c23]/85 backdrop-blur-md z-10 border-b border-border/60">
               <tr>
-                <th className="py-2 pl-3 text-left font-semibold text-text-muted w-2"></th>
-                <th className="py-2 text-left font-semibold text-text-muted">Model</th>
-                <th className="py-2 text-right font-semibold text-text-muted whitespace-nowrap">Tokens</th>
-                <th className="py-2 pr-3 text-right font-semibold text-text-muted">When</th>
+                <th className="py-2 pl-3 pr-2 text-left font-semibold text-text-muted">Model</th>
+                <th className="py-2 px-2 text-right font-semibold text-text-muted whitespace-nowrap">In / Out</th>
+                <th className="py-2 px-2 text-right font-semibold text-text-muted whitespace-nowrap">Latency</th>
+                <th className="py-2 pr-3 pl-2 text-right font-semibold text-text-muted whitespace-nowrap">When</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/40">
@@ -70,18 +77,30 @@ function RecentRequests({ requests = [] }) {
                 const ok = !r.status || r.status === "ok" || r.status === "success";
                 return (
                   <tr key={i} className="hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors">
-                    <td className="py-2 pl-3">
-                      <span className={`block size-1.5 rounded-full ${ok ? "bg-emerald-500" : "bg-rose-500"}`} />
+                    <td className="py-2 pl-3 pr-2 max-w-[160px]">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <span className={`mt-1.5 block size-1.5 rounded-full shrink-0 ${ok ? "bg-emerald-500" : "bg-rose-500"}`} />
+                        <div className="min-w-0">
+                          <div className="font-mono truncate text-text-main text-[11px] font-medium" title={r.model} data-i18n-skip="true">
+                            {r.model}
+                          </div>
+                          {r.provider && (
+                            <div className="text-[10px] text-text-muted/75 truncate" data-i18n-skip="true">
+                              {r.provider}
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </td>
-                    <td className="py-2 font-mono truncate max-w-[120px] text-text-main text-[11px]" title={r.model}>
-                      {r.model}
+                    <td className="py-2 px-2 text-right whitespace-nowrap text-[11px] font-mono tabular-nums">
+                      <span className="text-indigo-500 dark:text-indigo-400 font-medium">{fmt(r.promptTokens)}↑</span>
+                      <span className="mx-1" />
+                      <span className="text-emerald-500 font-medium">{fmt(r.completionTokens)}↓</span>
                     </td>
-                    <td className="py-2 text-right whitespace-nowrap text-[11px]">
-                      <span className="text-primary font-medium">{fmt(r.promptTokens)}</span>
-                      <span className="text-text-muted mx-0.5">/</span>
-                      <span className="text-emerald-500 font-medium">{fmt(r.completionTokens)}</span>
+                    <td className="py-2 px-2 text-right whitespace-nowrap text-[11px] font-mono text-text-muted tabular-nums">
+                      {fmtLatency(r.latencyMs)}
                     </td>
-                    <td className="py-2 pr-3 text-right text-text-muted whitespace-nowrap text-[10px]">
+                    <td className="py-2 pr-3 pl-2 text-right text-text-muted whitespace-nowrap text-[10px] tabular-nums">
                       <TimeAgo timestamp={r.timestamp} />
                     </td>
                   </tr>
@@ -222,6 +241,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   const [providers, setProviders] = useState([]);
   const [periodLocal, setPeriodLocal] = useState("today");
   const [liveTick, setLiveTick] = useState(0);
+  const [chartSeries, setChartSeries] = useState([]);
   const isInitialLoad = useRef(true);
   const hasLoadedStats = useRef(false);
   const period = periodProp ?? periodLocal;
@@ -266,14 +286,19 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       }
     }
 
-    fetch(`/api/usage/stats?period=${period}`, { cache: "no-store" })
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => {
+    Promise.all([
+      fetch(`/api/usage/stats?period=${period}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      fetch(`/api/usage/chart?period=${period}&_t=${Date.now()}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+    ])
+      .then(([data, chartJson]) => {
         if (data) {
           hasLoadedStats.current = true;
           isInitialLoad.current = false;
           setStats((prev) => ({ ...prev, ...data }));
           setLiveTick((t) => t + 1);
+        }
+        if (Array.isArray(chartJson)) {
+          setChartSeries(chartJson);
         }
       })
       .catch(() => {})
@@ -496,7 +521,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         )}
       </div>
 
-      <OverviewCards stats={stats} />
+      <OverviewCards stats={stats} chartData={chartSeries} />
 
       <div className="grid min-w-0 grid-cols-1 items-stretch gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <ProviderTopology

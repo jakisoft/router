@@ -1,6 +1,15 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
+
+const fmtNum = (n) => new Intl.NumberFormat("en-US").format(Math.round(Number(n || 0)));
+
+const fmtAdaptive = (n) => {
+  const v = Math.round(Number(n || 0));
+  if (v >= 1_000_000_000_000) return `${(v / 1_000_000_000_000).toFixed(2)}T`;
+  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
+  return fmtNum(v);
+};
 import {
   ShieldBan,
   ShieldCheck,
@@ -516,7 +525,7 @@ export default function IpSecurityPageClient() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Unique IPs</p>
-              <p className="text-2xl font-bold text-text-main mt-1 font-mono" data-i18n-skip="true">{stats.uniqueIps || 0}</p>
+              <p className="text-2xl font-bold text-text-main mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.uniqueIps)} data-i18n-skip="true">{fmtAdaptive(stats.uniqueIps)}</p>
             </div>
             <div className="size-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
               <Globe className="size-4.5" />
@@ -528,8 +537,8 @@ export default function IpSecurityPageClient() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Web Frontend</p>
-              <p className="text-2xl font-bold text-sky-500 mt-1 font-mono" data-i18n-skip="true">{stats.totalWebRequests || 0}</p>
-              <p className="text-[10px] text-text-muted truncate" data-i18n-skip="true">{stats.uniqueWebIps || 0} visitors</p>
+              <p className="text-2xl font-bold text-sky-500 mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.totalWebRequests)} data-i18n-skip="true">{fmtAdaptive(stats.totalWebRequests)}</p>
+              <p className="text-[10px] text-text-muted truncate tabular-nums" data-i18n-skip="true">{fmtNum(stats.uniqueWebIps)} visitors</p>
             </div>
             <div className="size-9 rounded-xl bg-sky-500/12 text-sky-500 flex items-center justify-center shrink-0">
               <Monitor className="size-4.5" />
@@ -541,8 +550,8 @@ export default function IpSecurityPageClient() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">API Requests</p>
-              <p className="text-2xl font-bold text-emerald-500 mt-1 font-mono" data-i18n-skip="true">{stats.totalApiRequests || 0}</p>
-              <p className="text-[10px] text-text-muted truncate" data-i18n-skip="true">{stats.uniqueApiIps || 0} clients</p>
+              <p className="text-2xl font-bold text-emerald-500 mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.totalApiRequests)} data-i18n-skip="true">{fmtAdaptive(stats.totalApiRequests)}</p>
+              <p className="text-[10px] text-text-muted truncate tabular-nums" data-i18n-skip="true">{fmtNum(stats.uniqueApiIps)} clients</p>
             </div>
             <div className="size-9 rounded-xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
               <Activity className="size-4.5" />
@@ -554,7 +563,7 @@ export default function IpSecurityPageClient() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Failed Logins</p>
-              <p className="text-2xl font-bold text-amber-500 mt-1 font-mono" data-i18n-skip="true">{stats.failedLoginAttempts || 0}</p>
+              <p className="text-2xl font-bold text-amber-500 mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.failedLoginAttempts)} data-i18n-skip="true">{fmtAdaptive(stats.failedLoginAttempts)}</p>
             </div>
             <div className="size-9 rounded-xl bg-amber-500/12 text-amber-500 flex items-center justify-center shrink-0">
               <LogIn className="size-4.5" />
@@ -566,7 +575,7 @@ export default function IpSecurityPageClient() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Threats Caught</p>
-              <p className="text-2xl font-bold text-orange-500 mt-1 font-mono" data-i18n-skip="true">{stats.totalThreats || 0}</p>
+              <p className="text-2xl font-bold text-orange-500 mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.totalThreats)} data-i18n-skip="true">{fmtAdaptive(stats.totalThreats)}</p>
             </div>
             <div className="size-9 rounded-xl bg-orange-500/12 text-orange-500 flex items-center justify-center shrink-0">
               <Flame className="size-4.5" />
@@ -578,7 +587,7 @@ export default function IpSecurityPageClient() {
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Blocked IPs</p>
-              <p className="text-2xl font-bold text-rose-500 mt-1 font-mono" data-i18n-skip="true">{stats.activeBlockedIps || 0}</p>
+              <p className="text-2xl font-bold text-rose-500 mt-1 font-mono tabular-nums truncate" title={fmtNum(stats.activeBlockedIps)} data-i18n-skip="true">{fmtAdaptive(stats.activeBlockedIps)}</p>
             </div>
             <div className="size-9 rounded-xl bg-rose-500/12 text-rose-500 flex items-center justify-center shrink-0">
               <ShieldBan className="size-4.5" />
@@ -849,9 +858,9 @@ export default function IpSecurityPageClient() {
                         </td>
 
                         <td className="py-3 px-3.5 align-middle text-center whitespace-nowrap">
-                          <span className="text-sm font-bold font-mono text-sky-500" data-i18n-skip="true">{item.totalRequests}</span>
-                          <div className="text-[10px] text-text-muted mt-0.5" data-i18n-skip="true">
-                            {item.uniquePaths || 1} paths{item.blockedRequests > 0 ? ` · ${item.blockedRequests} blk` : ""}
+                          <span className="text-sm font-bold font-mono text-sky-500 tabular-nums" data-i18n-skip="true">{fmtNum(item.totalRequests)}</span>
+                          <div className="text-[10px] text-text-muted mt-0.5 tabular-nums" data-i18n-skip="true">
+                            {fmtNum(item.uniquePaths || 1)} paths{item.blockedRequests > 0 ? ` · ${fmtNum(item.blockedRequests)} blk` : ""}
                           </div>
                         </td>
 
@@ -1009,10 +1018,10 @@ export default function IpSecurityPageClient() {
                       </td>
 
                       <td className="py-3 px-3.5 align-middle text-center whitespace-nowrap">
-                        <span className="font-semibold text-text-main" data-i18n-skip="true">{item.totalRequests}</span>
+                        <span className="font-semibold font-mono text-text-main tabular-nums" data-i18n-skip="true">{fmtNum(item.totalRequests)}</span>
                         {item.blockedRequests > 0 && (
-                          <p className="text-[10px] text-red-500 font-medium leading-tight mt-0.5" data-i18n-skip="true">
-                            {item.blockedRequests} blocked
+                          <p className="text-[10px] text-red-500 font-medium leading-tight mt-0.5 tabular-nums" data-i18n-skip="true">
+                            {fmtNum(item.blockedRequests)} blocked
                           </p>
                         )}
                       </td>
@@ -1924,15 +1933,15 @@ export default function IpSecurityPageClient() {
                   <span>Traffic Summary</span>
                 </div>
                 <div className="flex items-baseline gap-2">
-                  <span className="text-lg font-bold font-mono text-text-main" data-i18n-skip="true">{detailData.stats?.totalRequests || 0}</span>
+                  <span className="text-lg font-bold font-mono text-text-main tabular-nums" data-i18n-skip="true">{fmtNum(detailData.stats?.totalRequests)}</span>
                   <span className="text-[11px] text-text-muted">total</span>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-[10px] mt-1 font-mono">
-                  <span className="text-sky-500" data-i18n-skip="true">{detailData.stats?.webRequests || 0} web</span>
+                <div className="flex flex-wrap items-center gap-2 text-[10px] mt-1 font-mono tabular-nums">
+                  <span className="text-sky-500" data-i18n-skip="true">{fmtNum(detailData.stats?.webRequests)} web</span>
                   <span className="text-text-muted">•</span>
-                  <span className="text-emerald-500" data-i18n-skip="true">{detailData.stats?.apiRequests || 0} api</span>
+                  <span className="text-emerald-500" data-i18n-skip="true">{fmtNum(detailData.stats?.apiRequests)} api</span>
                   <span className="text-text-muted">•</span>
-                  <span className="text-rose-500" data-i18n-skip="true">{detailData.stats?.blockedRequests || 0} blk</span>
+                  <span className="text-rose-500" data-i18n-skip="true">{fmtNum(detailData.stats?.blockedRequests)} blk</span>
                 </div>
               </div>
 

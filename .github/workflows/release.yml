@@ -65,11 +65,14 @@ jobs:
           npm --prefix cli ci || npm --prefix cli install
 
       - name: Build CLI bundle & tarball
+        working-directory: cli
         run: |
-          npm run cli:pack
+          npm run build
+          npm pack --pack-destination ..
 
       - name: Publish @jakisoft/router to npm
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_npm }}
+        working-directory: cli
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
@@ -77,7 +80,7 @@ jobs:
             echo "NPM_TOKEN secret is not configured. Skipping npm publish."
             exit 0
           fi
-          npm --prefix cli publish --access public
+          npm publish --access public --ignore-scripts
 
       - name: Extract changelog notes
         id: notes

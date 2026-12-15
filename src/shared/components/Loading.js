@@ -116,38 +116,25 @@ export function UsagePageSkeleton() {
         </div>
         <Skeleton className="h-8 w-64 rounded-2xl" />
       </div>
-      <div className="flex flex-col gap-3">
-        <div className="grid grid-cols-2 md:grid-cols-6 lg:grid-cols-12 gap-3">
-          {[
-            "col-span-1 md:col-span-3 lg:col-span-3",
-            "col-span-1 md:col-span-3 lg:col-span-3",
-            "col-span-1 md:col-span-2 lg:col-span-2",
-            "col-span-1 md:col-span-2 lg:col-span-2",
-            "col-span-2 md:col-span-2 lg:col-span-2",
-          ].map((span, i) => (
-            <div key={i} className={`${span} glass-card rounded-2xl p-4 flex flex-col justify-between gap-3`}>
-              <div className="flex items-center justify-between">
-                <Skeleton className="h-3 w-20" />
-                <Skeleton className="size-7 rounded-xl" />
-              </div>
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+        {[
+          "col-span-2 sm:col-span-1 lg:col-span-2",
+          "col-span-1 lg:col-span-2",
+          "col-span-1 lg:col-span-2",
+          "col-span-1 lg:col-span-3",
+          "col-span-1 lg:col-span-3",
+        ].map((span, i) => (
+          <div key={i} className={`${span} glass-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3`}>
+            <div className="flex items-start justify-between">
               <div className="space-y-2">
-                <Skeleton className="h-6 w-28" />
-                <Skeleton className="h-3 w-20" />
+                <Skeleton className="h-3 w-24" />
+                <Skeleton className="h-7 w-32" />
               </div>
+              <Skeleton className="size-8 rounded-xl" />
             </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="glass-subcard rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5">
-              <Skeleton className="size-7 rounded-xl shrink-0" />
-              <div className="space-y-1.5 flex-1">
-                <Skeleton className="h-2.5 w-16" />
-                <Skeleton className="h-3.5 w-24" />
-              </div>
-            </div>
-          ))}
-        </div>
+            <Skeleton className="h-9 w-full rounded-xl" />
+          </div>
+        ))}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] gap-3">
         <div className="glass-card rounded-2xl p-5 h-[420px] flex flex-col gap-4">

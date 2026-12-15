@@ -118,16 +118,47 @@ async function getConnectionMapCached() {
   return connCache.map;
 }
 
+function buildLatencyFallbackMap(db) {
+  const map = new Map();
+  try {
+    const rows = db.all(`SELECT timestamp, provider, model, data FROM requestDetails ORDER BY timestamp DESC LIMIT 120`);
+    for (const r of rows) {
+      const detail = parseJson(r.data, null);
+      const total = Number(detail?.latency?.total || 0);
+      if (!total) continue;
+      const minute = r.timestamp ? String(r.timestamp).slice(0, 16) : "";
+      const key = `${r.model || ""}|${r.provider || ""}|${minute}`;
+      if (!map.has(key)) map.set(key, total);
+      const bareKey = `${r.model || ""}|${minute}`;
+      if (!map.has(bareKey)) map.set(bareKey, total);
+    }
+  } catch {}
+  return map;
+}
+
+function resolveLatencyMs(rawMeta, row, fallbackMap) {
+  const meta = typeof rawMeta === "string" ? parseJson(rawMeta, {}) : (rawMeta || {});
+  const direct = Number(meta?.latencyMs || row?.latencyMs || 0);
+  if (direct > 0) return direct;
+  if (!fallbackMap || !row?.timestamp) return null;
+  const minute = String(row.timestamp).slice(0, 16);
+  return fallbackMap.get(`${row.model || ""}|${row.provider || ""}|${minute}`)
+    || fallbackMap.get(`${row.model || ""}|${minute}`)
+    || null;
+}
+
 async function ensureRingInitialized() {
   if (recentRing.initialized) return;
   recentRing.initialized = true;
   try {
     const db = await getAdapter();
-    const rows = db.all(`SELECT timestamp, provider, model, connectionId, apiKey, endpoint, cost, status, tokens FROM usageHistory ORDER BY id DESC LIMIT ?`, [RING_CAP]);
+    const latencyMap = buildLatencyFallbackMap(db);
+    const rows = db.all(`SELECT timestamp, provider, model, connectionId, apiKey, endpoint, cost, status, tokens, meta FROM usageHistory ORDER BY id DESC LIMIT ?`, [RING_CAP]);
     recentRing.items = rows.reverse().map((r) => ({
       timestamp: r.timestamp, provider: r.provider, model: r.model, connectionId: r.connectionId,
       apiKey: r.apiKey, endpoint: r.endpoint, cost: r.cost, status: r.status,
       tokens: parseJson(r.tokens, {}),
+      latencyMs: resolveLatencyMs(r.meta, r, latencyMap),
     }));
   } catch {}
 }
@@ -208,6 +239,13 @@ export async function getActiveRequests() {
     }
   }
 
+  const nodeNameMap = {};
+  try {
+    const { getProviderNodes } = await import("./nodesRepo.js");
+    const nodes = await getProviderNodes();
+    for (const n of nodes) if (n.id && n.name) nodeNameMap[n.id] = n.name;
+  } catch {}
+
   await ensureRingInitialized();
   const seen = new Set();
   const recentRequests = [...recentRing.items]
@@ -215,9 +253,10 @@ export async function getActiveRequests() {
     .map((e) => {
       const t = e.tokens || {};
       return {
-        timestamp: e.timestamp, model: e.model, provider: e.provider || "",
+        timestamp: e.timestamp, model: e.model, provider: nodeNameMap[e.provider] || e.provider || "",
         promptTokens: t.prompt_tokens || t.input_tokens || 0,
         completionTokens: t.completion_tokens || t.output_tokens || 0,
+        latencyMs: e.latencyMs || null,
         status: e.status || "ok",
       };
     })
@@ -273,13 +312,16 @@ export async function saveRequestUsage(entry) {
         return;
       }
 
+      const metaPayload = Number.isFinite(Number(entry.latencyMs)) && Number(entry.latencyMs) > 0
+        ? { latencyMs: Math.round(Number(entry.latencyMs)) }
+        : {};
       db.run(
         `INSERT INTO usageHistory(timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, status, tokens, meta) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           entry.timestamp, entry.provider || null, entry.model || null,
           entry.connectionId || null, entry.apiKey || null, entry.endpoint || null,
           promptTokens, completionTokens, entry.cost || 0, entry.status || "ok",
-          stringifyJson(tokens), stringifyJson({}),
+          stringifyJson(tokens), stringifyJson(metaPayload),
         ]
       );
 
@@ -375,16 +417,18 @@ export async function getUsageStats(period = "all") {
     if (k.key) apiKeyMap[k.key.trim()] = { name: k.name, id: k.id, createdAt: k.createdAt };
   }
 
-  const recentRows = db.all(`SELECT timestamp, provider, model, tokens, status FROM usageHistory ORDER BY id DESC LIMIT 100`);
+  const latencyFallbackMap = buildLatencyFallbackMap(db);
+  const recentRows = db.all(`SELECT timestamp, provider, model, tokens, status, meta FROM usageHistory ORDER BY id DESC LIMIT 100`);
   const seen = new Set();
   const recentRequests = recentRows
     .map((r) => {
       const t = parseJson(r.tokens, {}) || {};
       return {
-        timestamp: r.timestamp, model: r.model, provider: r.provider || "",
+        timestamp: r.timestamp, model: r.model, provider: providerNodeNameMap[r.provider] || r.provider || "",
         promptTokens: t.prompt_tokens || t.input_tokens || 0,
         completionTokens: t.completion_tokens || t.output_tokens || 0,
         cachedTokens: t.cached_tokens || t.cache_read_input_tokens || 0,
+        latencyMs: resolveLatencyMs(r.meta, r, latencyFallbackMap),
         status: r.status || "ok",
       };
     })
@@ -680,12 +724,15 @@ export async function getChartData(period = "7d") {
     const buckets = Array.from({ length: bucketCount }, (_, i) => ({
       label: labelFn(startTime + (i + 1) * bucketMs),
       tokens: 0,
+      promptTokens: 0,
+      cachedTokens: 0,
+      completionTokens: 0,
       cost: 0,
       requests: 0,
     }));
 
     const rows = db.all(
-      `SELECT timestamp, promptTokens, completionTokens, cost FROM usageHistory WHERE timestamp >= ?`,
+      `SELECT timestamp, promptTokens, completionTokens, tokens, cost FROM usageHistory WHERE timestamp >= ?`,
       [new Date(startTime).toISOString()]
     );
     for (const r of rows) {
@@ -693,6 +740,11 @@ export async function getChartData(period = "7d") {
       if (t < startTime || t > endTime) continue;
       const idx = Math.min(Math.floor((t - startTime) / bucketMs), bucketCount - 1);
       if (idx >= 0) {
+        const tk = parseJson(r.tokens, {}) || {};
+        const cached = tk.cached_tokens || tk.cache_read_input_tokens || 0;
+        buckets[idx].promptTokens += r.promptTokens || 0;
+        buckets[idx].cachedTokens += cached;
+        buckets[idx].completionTokens += r.completionTokens || 0;
         buckets[idx].tokens += (r.promptTokens || 0) + (r.completionTokens || 0);
         buckets[idx].cost += r.cost || 0;
         buckets[idx].requests += 1;
@@ -716,10 +768,18 @@ export async function getChartData(period = "7d") {
     const bucketCount = Math.max(12, Math.ceil(elapsedMs / bucketMs));
     const endTime = startTime + bucketCount * bucketMs;
     const labelFn = (ts) => new Date(ts).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
-    const buckets = Array.from({ length: bucketCount }, (_, i) => ({ label: labelFn(startTime + i * bucketMs), tokens: 0, cost: 0, requests: 0 }));
+    const buckets = Array.from({ length: bucketCount }, (_, i) => ({
+      label: labelFn(startTime + i * bucketMs),
+      tokens: 0,
+      promptTokens: 0,
+      cachedTokens: 0,
+      completionTokens: 0,
+      cost: 0,
+      requests: 0,
+    }));
 
     const rows = db.all(
-      `SELECT timestamp, promptTokens, completionTokens, cost FROM usageHistory WHERE timestamp >= ?`,
+      `SELECT timestamp, promptTokens, completionTokens, tokens, cost FROM usageHistory WHERE timestamp >= ?`,
       [new Date(startTime).toISOString()]
     );
     for (const r of rows) {
@@ -727,6 +787,11 @@ export async function getChartData(period = "7d") {
       if (t < startTime || t > endTime) continue;
       const idx = Math.min(Math.floor((t - startTime) / bucketMs), bucketCount - 1);
       if (idx >= 0 && idx < bucketCount) {
+        const tk = parseJson(r.tokens, {}) || {};
+        const cached = tk.cached_tokens || tk.cache_read_input_tokens || 0;
+        buckets[idx].promptTokens += r.promptTokens || 0;
+        buckets[idx].cachedTokens += cached;
+        buckets[idx].completionTokens += r.completionTokens || 0;
         buckets[idx].tokens += (r.promptTokens || 0) + (r.completionTokens || 0);
         buckets[idx].cost += r.cost || 0;
         buckets[idx].requests += 1;
@@ -740,16 +805,29 @@ export async function getChartData(period = "7d") {
     const bucketMs = 3600000;
     const labelFn = (ts) => new Date(ts).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
     const startTime = now - bucketCount * bucketMs;
-    const buckets = Array.from({ length: bucketCount }, (_, i) => ({ label: labelFn(startTime + i * bucketMs), tokens: 0, cost: 0, requests: 0 }));
+    const buckets = Array.from({ length: bucketCount }, (_, i) => ({
+      label: labelFn(startTime + i * bucketMs),
+      tokens: 0,
+      promptTokens: 0,
+      cachedTokens: 0,
+      completionTokens: 0,
+      cost: 0,
+      requests: 0,
+    }));
 
     const rows = db.all(
-      `SELECT timestamp, promptTokens, completionTokens, cost FROM usageHistory WHERE timestamp >= ?`,
+      `SELECT timestamp, promptTokens, completionTokens, tokens, cost FROM usageHistory WHERE timestamp >= ?`,
       [new Date(startTime).toISOString()]
     );
     for (const r of rows) {
       const t = new Date(r.timestamp).getTime();
       if (t < startTime || t > now) continue;
       const idx = Math.min(Math.floor((t - startTime) / bucketMs), bucketCount - 1);
+      const tk = parseJson(r.tokens, {}) || {};
+      const cached = tk.cached_tokens || tk.cache_read_input_tokens || 0;
+      buckets[idx].promptTokens += r.promptTokens || 0;
+      buckets[idx].cachedTokens += cached;
+      buckets[idx].completionTokens += r.completionTokens || 0;
       buckets[idx].tokens += (r.promptTokens || 0) + (r.completionTokens || 0);
       buckets[idx].cost += r.cost || 0;
       buckets[idx].requests += 1;
@@ -778,6 +856,9 @@ export async function getChartData(period = "7d") {
       return {
         label: labelFn(d),
         tokens: dayData ? (dayData.promptTokens || 0) + (dayData.completionTokens || 0) : 0,
+        promptTokens: dayData ? (dayData.promptTokens || 0) : 0,
+        cachedTokens: dayData ? (dayData.cachedTokens || 0) : 0,
+        completionTokens: dayData ? (dayData.completionTokens || 0) : 0,
         cost: dayData ? (dayData.cost || 0) : 0,
         requests: dayData ? (dayData.requests || 0) : 0,
       };
@@ -799,6 +880,9 @@ export async function getChartData(period = "7d") {
     return {
       label: labelFn(d),
       tokens: dayData ? (dayData.promptTokens || 0) + (dayData.completionTokens || 0) : 0,
+      promptTokens: dayData ? (dayData.promptTokens || 0) : 0,
+      cachedTokens: dayData ? (dayData.cachedTokens || 0) : 0,
+      completionTokens: dayData ? (dayData.completionTokens || 0) : 0,
       cost: dayData ? (dayData.cost || 0) : 0,
       requests: dayData ? (dayData.requests || 0) : 0,
     };

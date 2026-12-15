@@ -60,6 +60,8 @@ function readTextFile(file) {
   });
 }
 
+const fmtNum = (n) => new Intl.NumberFormat("en-US").format(Math.round(Number(n || 0)));
+
 function TextMetrics({ text }) {
   const value = String(text || "");
   const chars = value.length;
@@ -722,7 +724,7 @@ export default function PromptInjectionPage() {
             </div>
           </div>
           <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tabular-nums text-text-main">{activeGlobalCount}</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-text-main" data-i18n-skip="true">{fmtNum(activeGlobalCount)}</span>
             <span className="text-[11px] text-emerald-500 font-medium">active</span>
           </div>
         </div>
@@ -735,7 +737,7 @@ export default function PromptInjectionPage() {
             </div>
           </div>
           <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tabular-nums text-text-main">{activeCustomCount}</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-text-main" data-i18n-skip="true">{fmtNum(activeCustomCount)}</span>
             <span className="text-[11px] text-text-muted">targeted</span>
           </div>
         </div>
@@ -748,7 +750,7 @@ export default function PromptInjectionPage() {
             </div>
           </div>
           <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tabular-nums text-text-main">{rules.length}</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-text-main" data-i18n-skip="true">{fmtNum(rules.length)}</span>
             <span className="text-[11px] text-text-muted">unlimited stack</span>
           </div>
         </div>
@@ -761,7 +763,7 @@ export default function PromptInjectionPage() {
             </div>
           </div>
           <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tabular-nums text-text-main">{variants.length}</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-text-main" data-i18n-skip="true">{fmtNum(variants.length)}</span>
             <span className="text-[11px] text-text-muted">virtual slugs</span>
           </div>
         </div>
@@ -814,10 +816,10 @@ export default function PromptInjectionPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center rounded-xl glass-pill p-1 gap-0.5">
             {[
-              { id: "all", label: `All (${rules.length})` },
-              { id: "global", label: `Global (${rules.filter((r) => r.scope === "global").length})` },
-              { id: "custom", label: `Custom (${rules.filter((r) => r.scope === "custom").length})` },
-              { id: "active", label: `Active (${rules.filter((r) => r.enabled).length})` },
+              { id: "all", label: `All (${fmtNum(rules.length)})` },
+              { id: "global", label: `Global (${fmtNum(rules.filter((r) => r.scope === "global").length)})` },
+              { id: "custom", label: `Custom (${fmtNum(rules.filter((r) => r.scope === "custom").length)})` },
+              { id: "active", label: `Active (${fmtNum(rules.filter((r) => r.enabled).length)})` },
             ].map((tab) => (
               <button
                 key={tab.id}
