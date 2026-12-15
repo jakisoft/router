@@ -27,6 +27,22 @@ const APPROVAL_REQUIRED_TOOLS = new Set([
 
 const ALWAYS_PROMPT_UNLESS_EXPLICIT = new Set(["run_terminal", "install_package"]);
 
+const PLAN_MODE_MUTATING_TOOLS = new Set([
+  "write_file",
+  "patch_file",
+  "create_folder",
+  "move_file",
+  "delete_file",
+  "archive_files",
+  "unarchive_file",
+  "run_terminal",
+  "run_code",
+  "run_tests",
+  "install_package",
+  "install_skill",
+  "patch_skill",
+]);
+
 async function ensureTranslators() {
   if (!translatorsReady) {
     await initTranslators();
@@ -320,22 +336,36 @@ function compactWorkingMessages(messages) {
 
 function normalizeQuestionsPayload(args) {
   const title = String(args?.title || "Quick question").trim();
-  const rawList = Array.isArray(args?.questions) ? args.questions : [];
+  let rawList = Array.isArray(args?.questions) ? args.questions : [];
+  if (rawList.length === 0 && args?.question) {
+    rawList = [
+      {
+        id: args.id || "q_0",
+        question: args.question,
+        multiSelect: args.multiSelect ?? args.multi_select ?? args.multiple,
+        allowOther: args.allowOther ?? args.allow_other,
+        options: args.options || args.choices || [],
+      },
+    ];
+  }
   const questions = rawList.slice(0, 6).map((q, idx) => {
-    const rawOpts = Array.isArray(q?.options) ? q.options : [];
+    const rawOpts = Array.isArray(q?.options) ? q.options : (Array.isArray(q?.choices) ? q.choices : []);
     const options = rawOpts.slice(0, 8).map((opt) => {
-      if (typeof opt === "string") return { label: opt.trim(), description: "", recommended: false };
+      if (typeof opt === "string") {
+        const isRec = /\(recommended\)/i.test(opt);
+        return { label: opt.replace(/\s*\(recommended\)\s*/gi, "").trim(), description: "", recommended: isRec };
+      }
       return {
-        label: String(opt?.label || "").trim(),
-        description: String(opt?.description || "").trim(),
-        recommended: Boolean(opt?.recommended),
+        label: String(opt?.label || opt?.title || opt?.text || opt?.name || "").trim(),
+        description: String(opt?.description || opt?.desc || opt?.detail || "").trim(),
+        recommended: Boolean(opt?.recommended || opt?.isRecommended),
       };
     }).filter((o) => o.label);
     return {
       id: String(q?.id || `q_${idx}`).trim(),
-      question: String(q?.question || "").trim(),
-      multiSelect: Boolean(q?.multiSelect),
-      allowOther: q?.allowOther !== false,
+      question: String(q?.question || q?.prompt || q?.text || "").trim(),
+      multiSelect: Boolean(q?.multiSelect || q?.multi_select || q?.multiple),
+      allowOther: q?.allowOther !== false && q?.allow_other !== false,
       options,
     };
   }).filter((q) => q.question && q.options.length > 0);
@@ -789,7 +819,10 @@ export function startChatRun({
   const effectiveMode = mode === "agent" ? "agent" : "chat";
 
   const existing = getChatSession(safeSessionId);
-  const carriedPlan = Array.isArray(existing?.plan) ? existing.plan : [];
+  const rawExistingPlan = Array.isArray(existing?.plan) ? existing.plan : [];
+  const carriedPlan = rawExistingPlan.some((s) => s.status === "pending" || s.status === "in_progress")
+    ? rawExistingPlan
+    : [];
 
   const assistantMsg = {
     id: assistantMessageId,
@@ -833,6 +866,7 @@ export function startChatRun({
     statusNote: "",
     mode: effectiveMode,
     planMode: Boolean(planMode),
+    planApproved: false,
     turnCount: 0,
     startedAt: Date.now(),
     userAborted: false,
@@ -1052,7 +1086,7 @@ export function startChatRun({
         ? `\n\n<active_session_plan>\n${carriedPlan.map((p, i) => `${i + 1}. [${p.status}] ${p.title}${p.note ? ` (${p.note})` : ""}`).join("\n")}\n</active_session_plan>`
         : "";
       const planModePrompt = isAgent && run.planMode
-        ? `\n\n<plan_mode_active>\nPlan Mode is ON. Before making file modifications or running mutating/terminal actions, first inspect what you need with read-only tools, then call propose_plan(title, summary, steps) to present a clear execution plan and wait for the user's approval. Only execute after approval.\n</plan_mode_active>`
+        ? `\n\n<plan_mode_active>\nPlan Mode is ON and strictly enforced. Mutating tools (write_file, patch_file, delete_file, run_terminal, install_package, etc.) are blocked until the user approves your plan.\n1. First inspect what you need with read-only tools and call ask_user if key requirements or design choices are ambiguous.\n2. Then call propose_plan(title, summary, steps) to present a concrete, ordered execution plan.\n3. Once approved, execute the plan step-by-step right away and update live progress with update_plan (pending -> in_progress -> done) as you complete each step.\n</plan_mode_active>`
         : "";
       const thinkingHint = thinkingEffort === "off"
         ? "\nRespond directly and concisely without verbose internal reasoning."
@@ -1072,7 +1106,7 @@ export function startChatRun({
         ? [
             {
               role: "system",
-              content: `You are a Hermes/Claude-class autonomous AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd and background=true for >60s jobs), inline code execution (run_code), background job monitoring (process_status, stop_process), git inspection (git_tool), VPS services & health (check_services, vps_info), interactive clarifying questions (ask_user), plan proposals (propose_plan), live task checklist (update_plan), persistent memory (save_memory, search_memory), workspace file tools (list_files, grep_search, read_file, write_file, create_folder, patch_file, move_file, archive_files, unarchive_file, delete_file, send_file), live web preview (preview_web with either static HTML path OR live running localhost port), visual tools (generate_svg, generate_image), HTTP REST client (http_request), live web_search & web_fetch, self-improving skills manager (list_skills, read_skill, install_skill, patch_skill), router_status, calculator, and clock.${workspaceContext}${skillsCatalog}${learnedSkillsBlock}${memSummary}${activePlanSummary}${recentToolHistory}${planModePrompt}${explicitSkillContext}${thinkingHint}${customSys}\n\nOperating rules:\n1. Never stop mid-task: work autonomously end-to-end across as many tool steps as needed until the task is genuinely complete.\n2. Whenever you need clarification, preferences, or a choice from the user (instead of writing plain A/B text options), call ask_user with clear structured options.\n3. For multi-step projects, publish and keep update_plan updated as steps move from pending -> in_progress -> done.\n4. For long-running commands (>60s like builds, installs, or dev servers), set background=true on run_terminal and monitor via process_status instead of blocking.\n5. When running a live frontend/backend web app (Next.js, Vite, Express, Fastify, FastAPI, Python http.server), pick a free port (avoid 20127/20128), launch with background=true, verify alive=true and a real listening port in detectedPorts (if alive=false or exitCode!=0, read outputTail, fix the bug, and relaunch — NEVER claim a server is running when it crashed or was not restarted!), then call preview_web({ port: <actual_port>, title: "..." }) so the live app is verified reachable and opens automatically in the user's Preview Canvas. For static workspace projects, save files with write_file and call preview_web({ path: "index.html" }).\n6. Whenever you discover a reusable codebase pattern, fix, or user correction, upgrade or create a skill via patch_skill.\n7. Use crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Never emit internal XML context tags in replies.`,
+              content: `You are a Hermes/Claude-class autonomous AI Agent inside JakyRouter Playground with full VPS terminal access (run_terminal with optional cwd and background=true for >60s jobs), inline code execution (run_code), background job monitoring (process_status, stop_process), git inspection (git_tool), VPS services & health (check_services, vps_info), interactive clarifying questions (ask_user), plan proposals (propose_plan), live task checklist (update_plan), persistent memory (save_memory, search_memory), workspace file tools (list_files, grep_search, read_file, write_file, create_folder, patch_file, move_file, archive_files, unarchive_file, delete_file, send_file), live web preview (preview_web with either static HTML path OR live running localhost port), visual tools (generate_svg, generate_image), HTTP REST client (http_request), live web_search & web_fetch, self-improving skills manager (list_skills, read_skill, install_skill, patch_skill), router_status, calculator, and clock.${workspaceContext}${skillsCatalog}${learnedSkillsBlock}${memSummary}${activePlanSummary}${recentToolHistory}${planModePrompt}${explicitSkillContext}${thinkingHint}${customSys}\n\nOperating rules:\n1. Never stop mid-task: work autonomously end-to-end across as many tool steps as needed until the task is genuinely complete.\n2. Interactive Q&A (Claude-style): Whenever a request has meaningful open choices, ambiguity, or user preferences (tech stack, layout/design direction, scope, features, or architecture trade-offs), ALWAYS call ask_user with 1-4 concise structured questions, clear option labels + short descriptions, and recommended: true on the strongest default option. NEVER write plain-text A/B/C menus or ask choices in plain markdown when ask_user is available.\n3. Live Real-Time Plan Execution: For any multi-step build, refactor, or task (3+ steps), ALWAYS publish a concrete checklist via update_plan at the start (with step 1 marked in_progress) and call update_plan after completing each step to mark it done and advance the next step to in_progress, finishing with all steps done.\n4. For long-running commands (>60s like builds, installs, or dev servers), set background=true on run_terminal and monitor via process_status instead of blocking.\n5. When running a live frontend/backend web app (Next.js, Vite, Express, Fastify, FastAPI, Python http.server), pick a free port (avoid 20127/20128), launch with background=true, verify alive=true and a real listening port in detectedPorts (if alive=false or exitCode!=0, read outputTail, fix the bug, and relaunch — NEVER claim a server is running when it crashed or was not restarted!), then call preview_web({ port: <actual_port>, title: "..." }) so the live app is verified reachable and opens automatically in the user's Preview Canvas. For static workspace projects, save files with write_file and call preview_web({ path: "index.html" }).\n6. Whenever you discover a reusable codebase pattern, fix, or user correction, upgrade or create a skill via patch_skill.\n7. Use crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Never emit internal XML context tags in replies.`,
             },
             ...convMsgs,
           ]
@@ -1080,7 +1114,7 @@ export function startChatRun({
           ? [
               {
                 role: "system",
-                content: `You are a Claude-class conversational AI assistant inside JakyRouter Playground with live web search & page reading (web_search, web_fetch), interactive clarifying questions (ask_user), smart mode escalation (suggest_agent_mode), interactive Artifacts (preview_web, generate_svg, write_file, send_file), workspace file & folder tools (list_files, read_file, create_folder, patch_file, move_file, delete_file, archive_files, unarchive_file), skills (list_skills, read_skill), persistent memory (search_memory, save_memory), calculator, and current_time.${workspaceContext}${skillsCatalog}${learnedSkillsBlock}${memSummary}${recentToolHistory}${explicitSkillContext}${thinkingHint}${customSys}\n\nGuidelines:\n1. Use web_search (and web_fetch when deeper verification helps) for recent events, docs, prices, benchmarks, or anything requiring up-to-date facts; sources automatically display as rich citation cards after your reply.\n2. When the user asks for something that requires Agent-only capabilities (running shell/VPS commands, starting a live frontend/backend dev server, installing npm/pip packages, running code/tests, checking git/PM2/VPS services, or router_status), call suggest_agent_mode(reason, capabilities, suggestedPrompt) so the user gets a 1-click prompt to switch to Agent mode and run it immediately.\n3. When requirements are genuinely ambiguous and need user choices, call ask_user instead of plain A/B text.\n4. For interactive web apps, slide decks, or diagrams, use preview_web or generate_svg. Ordinary workspace file writes do not need deliver=true.\n5. Format replies in crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Never emit internal XML context tags in replies.`,
+                content: `You are a Claude-class conversational AI assistant inside JakyRouter Playground with live web search & page reading (web_search, web_fetch), interactive clarifying questions (ask_user), smart mode escalation (suggest_agent_mode), interactive Artifacts (preview_web, generate_svg, write_file, send_file), workspace file & folder tools (list_files, read_file, create_folder, patch_file, move_file, delete_file, archive_files, unarchive_file), skills (list_skills, read_skill), persistent memory (search_memory, save_memory), calculator, and current_time.${workspaceContext}${skillsCatalog}${learnedSkillsBlock}${memSummary}${recentToolHistory}${explicitSkillContext}${thinkingHint}${customSys}\n\nGuidelines:\n1. Use web_search (and web_fetch when deeper verification helps) for recent events, docs, prices, benchmarks, or anything requiring up-to-date facts; sources automatically display as rich citation cards after your reply.\n2. When the user asks for something that requires Agent-only capabilities (running shell/VPS commands, starting a live frontend/backend dev server, installing npm/pip packages, running code/tests, checking git/PM2/VPS services, or router_status), call suggest_agent_mode(reason, capabilities, suggestedPrompt) so the user gets a 1-click prompt to switch to Agent mode and run it immediately.\n3. Interactive Q&A (Claude-style): Whenever requirements, preferences, style, scope, or choices are ambiguous or offer multiple directions, ALWAYS call ask_user with structured clickable options (clear labels, short descriptions, and recommended: true on the best option) instead of writing plain-text A/B lists.\n4. For interactive web apps, slide decks, or diagrams, use preview_web or generate_svg. Ordinary workspace file writes do not need deliver=true.\n5. Format replies in crisp Markdown (LaTeX math $...$ / $$...$$, Mermaid diagrams, tables, callouts, fenced code blocks). Never emit internal XML context tags in replies.`,
               },
               ...convMsgs,
             ]
@@ -1307,8 +1341,30 @@ export function startChatRun({
             run.blocks = [...run.blocks];
             const pStart = Date.now();
             const reply = await requestPlanApproval(planPayload);
+            let toolReplyPayload = reply;
+            if (reply.decision === "approve") {
+              run.planApproved = true;
+              run.planMode = false;
+              if (run.plan.length > 0 && !run.plan.some((s) => s.status === "in_progress")) {
+                run.plan = run.plan.map((s, idx) => (idx === 0 && s.status === "pending" ? { ...s, status: "in_progress" } : s));
+              }
+              toolReplyPayload = {
+                decision: "approve",
+                approved: true,
+                activeStep: run.plan.find((s) => s.status === "in_progress")?.title || run.plan[0]?.title || "",
+                instruction: "Plan approved by user. Step 1 is now in_progress. Execute the approved plan immediately step-by-step, calling update_plan as each step completes (done) and the next starts (in_progress) until every step is done.",
+              };
+            } else if (reply.decision === "revise") {
+              run.planApproved = false;
+              toolReplyPayload = {
+                decision: "revise",
+                approved: false,
+                feedback: reply.feedback || "",
+                instruction: "User requested changes to the plan. Update the plan according to feedback and call propose_plan again before making mutating changes.",
+              };
+            }
             pStep.status = reply.decision === "approve" ? "done" : "rejected";
-            pStep.output = reply;
+            pStep.output = toolReplyPayload;
             pStep.durationMs = Date.now() - pStart;
             activeToolBlock.steps = [...activeToolBlock.steps];
             run.steps = [...run.steps];
@@ -1318,7 +1374,32 @@ export function startChatRun({
               role: "tool",
               tool_call_id: tc.id || pStep.id,
               name: toolName,
-              content: JSON.stringify(reply),
+              content: JSON.stringify(toolReplyPayload),
+            });
+            continue;
+          }
+
+          if (isAgent && run.planMode && !run.planApproved && PLAN_MODE_MUTATING_TOOLS.has(toolName)) {
+            const blockedStep = {
+              id: tc.id || createUuidV4(),
+              name: toolName,
+              arguments: parsedArgs,
+              status: "rejected",
+              output: {
+                blockedByPlanMode: true,
+                error: "Plan Mode is active. Call propose_plan(title, summary, steps) and wait for user approval before running mutating tools.",
+              },
+              durationMs: 0,
+            };
+            activeToolBlock.steps = [...activeToolBlock.steps, blockedStep];
+            run.steps = [...run.steps, blockedStep];
+            run.blocks = [...run.blocks];
+            emitUpdate(true);
+            workingMessages.push({
+              role: "tool",
+              tool_call_id: tc.id || blockedStep.id,
+              name: toolName,
+              content: JSON.stringify(blockedStep.output),
             });
             continue;
           }
@@ -1466,6 +1547,14 @@ export function startChatRun({
           run.selfImprovement = review.selfImprovement;
           if (review.skillsDirty) run.skillsDirty = true;
           if (review.memoryDirty) run.memoryDirty = true;
+        }
+      }
+
+      if (!run.userAborted && Array.isArray(run.plan) && run.plan.length > 0) {
+        const hasPending = run.plan.some((s) => s.status === "pending");
+        const hasInProgress = run.plan.some((s) => s.status === "in_progress");
+        if (hasInProgress && !hasPending) {
+          run.plan = run.plan.map((s) => (s.status === "in_progress" ? { ...s, status: "done" } : s));
         }
       }
 

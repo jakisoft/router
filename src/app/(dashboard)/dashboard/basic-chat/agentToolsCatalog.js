@@ -85,7 +85,7 @@ export const AGENT_TOOLS_CATALOG = [
       type: "function",
       function: {
         name: "ask_user",
-        description: "Pause and present one or more structured interactive multiple-choice questions to the user (clickable options, optional descriptions, recommended badge, single or multi-select, plus Other custom input). Prefer this over plain-text A/B lists.",
+        description: "Pause and present 1-4 structured interactive multiple-choice questions to the user (clickable options with short descriptions, recommended: true badge on the best default, single or multi-select, plus inline custom editing & Other free-text input). Always prefer this over plain-text A/B lists whenever clarifying user choices.",
         parameters: {
           type: "object",
           properties: {

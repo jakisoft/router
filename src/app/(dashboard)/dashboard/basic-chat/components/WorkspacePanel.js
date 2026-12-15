@@ -209,7 +209,9 @@ export default function WorkspacePanel({
   const [studioMenuOpen, setStudioMenuOpen] = useState(false);
   const [consoleSub, setConsoleSub] = useState("shell");
   const [detectedPorts, setDetectedPorts] = useState([]);
-  const [liveServer, setLiveServer] = useState(null);
+  const [previewTabs, setPreviewTabs] = useState([]);
+  const [activePreviewTabId, setActivePreviewTabId] = useState("");
+  const [closedPreviewIds, setClosedPreviewIds] = useState({});
   const [addressDraft, setAddressDraft] = useState("");
 
   const [selectedItem, setSelectedItem] = useState(null);
@@ -336,7 +338,9 @@ export default function WorkspacePanel({
     setSelectedItem(null);
     setFileContents({});
     setDraftContents({});
-    setLiveServer(null);
+    setPreviewTabs([]);
+    setActivePreviewTabId("");
+    setClosedPreviewIds({});
     setCollapsedDirs({});
     setSelectedPaths({});
     setRenamingPath("");
@@ -387,6 +391,10 @@ export default function WorkspacePanel({
   const previewCandidate = useMemo(() => {
     if (isLiveOrInline(selectedItem) && isPreviewableItem(selectedItem)) return selectedItem;
     if (isLiveOrInline(artifact) && isPreviewableItem(artifact)) return artifact;
+    const builtIndex = files.find((f) => /(^|\/)(dist|build|out)\/index\.html?$/i.test(f.path || f.name || ""));
+    if (builtIndex) return builtIndex;
+    const rootIndex = files.find((f) => /^index\.html?$/i.test(f.path || f.name || ""));
+    if (rootIndex) return rootIndex;
     const indexHtml = files.find((f) => /(^|\/)index\.html?$/i.test(f.path || f.name || ""));
     if (indexHtml) return indexHtml;
     const anyHtml = files.find((f) => ["html", "htm"].includes(String(f.ext || "").toLowerCase()));
@@ -396,6 +404,84 @@ export default function WorkspacePanel({
     const anyFile = files.find((f) => isPreviewableItem(f));
     return anyFile || null;
   }, [selectedItem, artifact, files, allArtifacts, isLiveOrInline]);
+
+  const formatFileTabLabel = useCallback((item) => {
+    const raw = String(item?.path || item?.name || "Preview");
+    const parts = raw.split("/").filter(Boolean);
+    if (parts.length <= 2) return parts.join("/") || raw;
+    return `${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
+  }, []);
+
+  const openPortPreviewTab = useCallback((port, urlPath = "/", focus = true) => {
+    const cleanPort = Number.parseInt(String(port || ""), 10);
+    if (!Number.isInteger(cleanPort) || cleanPort < 1024 || cleanPort > 65535) return;
+    const cleanPath = String(urlPath || "/").startsWith("/") ? String(urlPath || "/") : `/${urlPath}`;
+    const tabId = `port:${cleanPort}`;
+    setClosedPreviewIds((prev) => {
+      if (!prev[tabId]) return prev;
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+    setPreviewTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === tabId);
+      if (idx >= 0) {
+        const cur = prev[idx];
+        if (cur.path === cleanPath) return prev;
+        const copy = [...prev];
+        copy[idx] = { ...cur, path: cleanPath, nonce: (cur.nonce || 0) + 1 };
+        return copy;
+      }
+      return [...prev, { id: tabId, kind: "port", port: cleanPort, path: cleanPath, label: `:${cleanPort}`, nonce: 0 }];
+    });
+    if (focus) setActivePreviewTabId(tabId);
+  }, []);
+
+  const openFilePreviewTab = useCallback((item, focus = true) => {
+    if (!item) return;
+    const key = getItemKey(item);
+    if (!key) return;
+    const tabId = `file:${key}`;
+    setClosedPreviewIds((prev) => {
+      if (!prev[tabId]) return prev;
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+    setPreviewTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === tabId);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = { ...copy[idx], item, label: formatFileTabLabel(item) };
+        return copy;
+      }
+      return [...prev, { id: tabId, kind: "file", key, item, label: formatFileTabLabel(item), nonce: 0 }];
+    });
+    if (focus) setActivePreviewTabId(tabId);
+  }, [formatFileTabLabel]);
+
+  const closePreviewTab = useCallback((tabId) => {
+    setClosedPreviewIds((prev) => ({ ...prev, [tabId]: true }));
+    setPreviewTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === tabId);
+      if (idx === -1) return prev;
+      const next = prev.filter((t) => t.id !== tabId);
+      setActivePreviewTabId((curActive) => {
+        if (curActive !== tabId) return curActive;
+        if (next.length === 0) return "";
+        const fallback = next[Math.min(idx, next.length - 1)];
+        return fallback?.id || "";
+      });
+      return next;
+    });
+  }, []);
+
+  const reloadActivePreviewTab = useCallback(() => {
+    setPreviewNonce((n) => n + 1);
+    setPreviewTabs((prev) =>
+      prev.map((tab) => (tab.id === activePreviewTabId ? { ...tab, nonce: (tab.nonce || 0) + 1 } : tab))
+    );
+  }, [activePreviewTabId]);
 
   const codeCandidate = useMemo(() => {
     if (isLiveOrInline(selectedItem)) return selectedItem;
@@ -429,9 +515,8 @@ export default function WorkspacePanel({
   useEffect(() => {
     if (!artifact) return;
     if (artifact.livePort) {
-      setLiveServer({ port: artifact.livePort, path: artifact.urlPath || "/" });
+      openPortPreviewTab(artifact.livePort, artifact.urlPath || "/", true);
       setCanvasMode("preview");
-      setPreviewNonce((n) => n + 1);
       return;
     }
     if (!isLiveOrInline(artifact)) return;
@@ -439,19 +524,67 @@ export default function WorkspacePanel({
     if (artifact._openMode === "code") {
       setCanvasMode("code");
     } else if (artifact._openMode === "preview") {
-      setLiveServer(null);
+      openFilePreviewTab(artifact, true);
       setCanvasMode("preview");
     }
     loadItemContent(artifact, false);
-  }, [artifact, isLiveOrInline, loadItemContent]);
+  }, [artifact, isLiveOrInline, loadItemContent, openPortPreviewTab, openFilePreviewTab]);
 
   useEffect(() => {
-    if (canvasMode === "preview" && previewCandidate) {
-      loadItemContent(previewCandidate, false);
+    setPreviewTabs((prev) => {
+      let changed = false;
+      const next = [];
+      for (const tab of prev) {
+        if (tab.kind !== "file" || !tab.item?.path) {
+          next.push(tab);
+          continue;
+        }
+        const live = liveFileMap.get(tab.item.path);
+        if (!live) {
+          changed = true;
+          continue;
+        }
+        if (live.updatedAt !== tab.item.updatedAt || live.size !== tab.item.size) {
+          changed = true;
+          next.push({ ...tab, item: { ...tab.item, ...live }, nonce: (tab.nonce || 0) + 1 });
+        } else {
+          next.push(tab);
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [liveFileMap]);
+
+  useEffect(() => {
+    if (canvasMode !== "preview") return;
+    if (previewTabs.length > 0) return;
+    if (detectedPorts.length > 0) {
+      const avail = detectedPorts.find((dp) => !closedPreviewIds[`port:${dp.port}`]);
+      if (avail) {
+        openPortPreviewTab(avail.port, "/", true);
+        return;
+      }
+    }
+    if (previewCandidate) {
+      const key = getItemKey(previewCandidate);
+      if (key && !closedPreviewIds[`file:${key}`]) {
+        openFilePreviewTab(previewCandidate, true);
+      }
+    }
+  }, [canvasMode, previewTabs.length, detectedPorts, previewCandidate, closedPreviewIds, openPortPreviewTab, openFilePreviewTab]);
+
+  const activePreviewTab = useMemo(
+    () => previewTabs.find((tab) => tab.id === activePreviewTabId) || previewTabs[0] || null,
+    [previewTabs, activePreviewTabId]
+  );
+
+  useEffect(() => {
+    if (canvasMode === "preview" && activePreviewTab?.kind === "file" && activePreviewTab.item) {
+      loadItemContent(activePreviewTab.item, false);
     } else if (canvasMode === "code" && codeCandidate) {
       loadItemContent(codeCandidate, false);
     }
-  }, [canvasMode, previewCandidate, codeCandidate, loadItemContent]);
+  }, [canvasMode, activePreviewTab, codeCandidate, loadItemContent]);
 
   useEffect(() => {
     if (!resizing) return;
@@ -478,23 +611,33 @@ export default function WorkspacePanel({
         if (Array.isArray(data.processes)) setBgProcesses(data.processes);
         if (Array.isArray(data.detectedPorts)) {
           setDetectedPorts(data.detectedPorts);
-          setLiveServer((cur) => {
-            if (data.detectedPorts.length === 0) return cur;
-            const preferred = data.detectedPorts.find((p) => p.liveSocket) || data.detectedPorts[0];
-            if (!cur) return { port: preferred.port, path: "/" };
-            const curStillAlive = data.detectedPorts.some((p) => p.port === cur.port);
-            if (!curStillAlive && preferred) return { port: preferred.port, path: "/" };
-            return cur;
+          const livePortSet = new Set(data.detectedPorts.map((p) => p.port));
+          setPreviewTabs((prev) => {
+            let next = prev.filter((tab) => tab.kind !== "port" || livePortSet.has(tab.port));
+            const existingIds = new Set(next.map((t) => t.id));
+            for (const dp of data.detectedPorts) {
+              const id = `port:${dp.port}`;
+              if (!existingIds.has(id) && !closedPreviewIds[id]) {
+                next = [...next, { id, kind: "port", port: dp.port, path: "/", label: `:${dp.port}`, nonce: 0 }];
+              }
+            }
+            if (next.length === prev.length && next.every((t, i) => t.id === prev[i]?.id)) return prev;
+            return next;
+          });
+          setActivePreviewTabId((cur) => {
+            if (cur && (!cur.startsWith("port:") || livePortSet.has(Number(cur.slice(5))))) return cur;
+            const preferred = data.detectedPorts.find((p) => !closedPreviewIds[`port:${p.port}`]);
+            return preferred ? `port:${preferred.port}` : cur;
           });
         }
       }
     } catch {}
-  }, [sessionId]);
+  }, [sessionId, closedPreviewIds]);
 
   useEffect(() => {
     if (!isOpen || (canvasMode !== "console" && canvasMode !== "preview")) return;
     fetchBgProcesses();
-    const timer = setInterval(fetchBgProcesses, 4500);
+    const timer = setInterval(fetchBgProcesses, 8000);
     return () => clearInterval(timer);
   }, [isOpen, canvasMode, fetchBgProcesses]);
 
@@ -507,12 +650,12 @@ export default function WorkspacePanel({
       if (!item) return;
       setSelectedItem(item);
       onSelectArtifact?.(item);
-      if (targetMode === "preview") setLiveServer(null);
+      if (targetMode === "preview") openFilePreviewTab(item, true);
       setCanvasMode(targetMode);
       setMobileFilesDrawer(false);
       loadItemContent(item, false);
     },
-    [loadItemContent, onSelectArtifact]
+    [loadItemContent, onSelectArtifact, openFilePreviewTab]
   );
 
   const handleSubmitPreviewAddress = (rawValue) => {
@@ -523,8 +666,7 @@ export default function WorkspacePanel({
       const port = Number.parseInt(portMatch[1], 10);
       if (port >= 1024 && port <= 65535) {
         const sub = portMatch[2] || "/";
-        setLiveServer({ port, path: sub.startsWith("/") ? sub : `/${sub}` });
-        setPreviewNonce((n) => n + 1);
+        openPortPreviewTab(port, sub.startsWith("/") ? sub : `/${sub}`, true);
         setCanvasMode("preview");
         return;
       }
@@ -532,10 +674,10 @@ export default function WorkspacePanel({
     const cleanRel = val.replace(/^\/+/, "");
     const matched = files.find((f) => f.path === cleanRel || f.name === cleanRel);
     if (matched) {
-      setLiveServer(null);
       setSelectedItem(matched);
       onSelectArtifact?.(matched);
-      setPreviewNonce((n) => n + 1);
+      openFilePreviewTab(matched, true);
+      setCanvasMode("preview");
     }
   };
 
@@ -552,19 +694,14 @@ export default function WorkspacePanel({
   const activeCodeOrig = fileContents[activeCodeKey] ?? activeCodeItem?.previewText ?? "";
   const activeCodeDirty = Boolean(canEditCode && activeCodeKey && activeCodeText !== activeCodeOrig);
 
-  const activePrevItem = previewCandidate;
+  const liveServer = activePreviewTab?.kind === "port"
+    ? { port: activePreviewTab.port, path: activePreviewTab.path || "/" }
+    : null;
+  const activePrevItem = activePreviewTab?.kind === "file" ? activePreviewTab.item : null;
   const activePrevKey = getItemKey(activePrevItem);
   const activePrevExt = String(activePrevItem?.ext || "").toLowerCase();
   const activePrevText = draftContents[activePrevKey] ?? fileContents[activePrevKey] ?? activePrevItem?.previewText ?? "";
-  const activePrevDirty = Boolean(activePrevKey && draftContents[activePrevKey] !== undefined && fileContents[activePrevKey] !== undefined && draftContents[activePrevKey] !== fileContents[activePrevKey]);
-  const prevMediaSrc = activePrevItem?.dataUrl || activePrevItem?.url || "";
-  const prevIsImage = activePrevItem?.kind === "image" || ["png", "jpg", "jpeg", "webp", "gif", "avif"].includes(activePrevExt);
-  const prevIsAudio = activePrevItem?.kind === "audio" || ["mp3", "wav", "ogg", "m4a"].includes(activePrevExt);
-  const prevIsVideo = activePrevItem?.kind === "video" || ["mp4", "webm", "mov"].includes(activePrevExt);
   const prevIsHtml = activePrevExt === "html" || activePrevExt === "htm";
-  const prevIsSvg = activePrevExt === "svg";
-  const prevIsMermaid = activePrevExt === "mermaid" || activePrevExt === "mmd";
-  const prevIsMarkdown = activePrevExt === "md" || activePrevExt === "markdown";
   const liveProxyUrl = liveServer
     ? `/api/dashboard/chat/preview-proxy/${encodeURIComponent(sessionId || "default")}/${liveServer.port}${!liveServer.path || liveServer.path === "/" ? "" : liveServer.path}`
     : "";
@@ -579,9 +716,6 @@ export default function WorkspacePanel({
   useEffect(() => {
     setAddressDraft(activePreviewLabel);
   }, [activePreviewLabel]);
-  const prevIsCsv = activePrevExt === "csv" || activePrevExt === "tsv";
-  const prevIsPdf = activePrevExt === "pdf";
-  const prevCsvRows = useMemo(() => (prevIsCsv && activePrevText ? parseCsvRows(activePrevText) : []), [prevIsCsv, activePrevText]);
 
   const filteredFiles = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1684,28 +1818,169 @@ export default function WorkspacePanel({
     </div>
   );
 
+  const renderSinglePreviewTab = (tab) => {
+    if (tab.kind === "port") {
+      const url = `/api/dashboard/chat/preview-proxy/${encodeURIComponent(sessionId || "default")}/${tab.port}${!tab.path || tab.path === "/" ? "" : tab.path}`;
+      const src = tab.nonce ? `${url}${url.includes("?") ? "&" : "?"}_r=${tab.nonce}` : url;
+      return (
+        <iframe
+          key={`${tab.id}-${tab.path}-${tab.nonce || 0}`}
+          title={`Live preview localhost:${tab.port}`}
+          src={src}
+          className="w-full h-full border-0 bg-[#0c0e14]"
+        />
+      );
+    }
+
+    const item = tab.item;
+    if (!item) return null;
+    const itemKey = getItemKey(item);
+    const ext = String(item.ext || "").toLowerCase();
+    const text = draftContents[itemKey] ?? fileContents[itemKey] ?? item.previewText ?? "";
+    const dirty = Boolean(itemKey && draftContents[itemKey] !== undefined && fileContents[itemKey] !== undefined && draftContents[itemKey] !== fileContents[itemKey]);
+    const mediaSrc = item.dataUrl || item.url || "";
+    const isImg = item.kind === "image" || ["png", "jpg", "jpeg", "webp", "gif", "avif"].includes(ext);
+    const isAudio = item.kind === "audio" || ["mp3", "wav", "ogg", "m4a"].includes(ext);
+    const isVideo = item.kind === "video" || ["mp4", "webm", "mov"].includes(ext);
+    const isHtml = ext === "html" || ext === "htm";
+    const isSvg = ext === "svg";
+    const isMermaid = ext === "mermaid" || ext === "mmd";
+    const isMarkdown = ext === "md" || ext === "markdown";
+    const isCsv = ext === "csv" || ext === "tsv";
+    const isPdf = ext === "pdf";
+    const siteUrl = item.path && sessionId ? `/api/dashboard/chat/workspace/site/${encodeURIComponent(sessionId)}/${item.path.split("/").map(encodeURIComponent).join("/")}` : "";
+
+    if (loadingKeys[itemKey] && !isHtml && !isImg && !isAudio && !isVideo && !isPdf) {
+      return (
+        <div className="h-full flex items-center justify-center gap-2 text-xs opacity-70">
+          <Loader2 className="size-4 animate-spin text-primary" /><span>Loading preview...</span>
+        </div>
+      );
+    }
+    if (isHtml) {
+      const useSiteServer = Boolean(siteUrl && !dirty);
+      return (
+        <iframe
+          key={`${tab.id}-${tab.nonce || 0}`}
+          title={item.title || item.name}
+          sandbox="allow-scripts allow-forms allow-modals allow-same-origin"
+          src={useSiteServer ? `${siteUrl}?_r=${tab.nonce || 0}` : undefined}
+          srcDoc={useSiteServer ? undefined : (text || "")}
+          className="w-full h-full border-0 bg-white"
+        />
+      );
+    }
+    if (isSvg) {
+      return (
+        <div className="h-full w-full flex items-center justify-center p-6 bg-white dark:bg-[#111114] overflow-auto">
+          {text ? (
+            <iframe
+              key={`${tab.id}-${tab.nonce || 0}`}
+              title={item.name}
+              sandbox="allow-scripts"
+              srcDoc={`<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh">${text}</body></html>`}
+              className="w-full h-full border-0"
+            />
+          ) : mediaSrc ? (
+            <img src={mediaSrc} alt={item.name} className="max-h-full max-w-full object-contain" />
+          ) : null}
+        </div>
+      );
+    }
+    if (isMermaid) {
+      return (
+        <iframe
+          key={`${tab.id}-${tab.nonce || 0}`}
+          title={item.name}
+          sandbox="allow-scripts"
+          srcDoc={`<!doctype html><html><head><script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script><style>body{margin:0;padding:24px;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#fff;font-family:system-ui,sans-serif}</style></head><body><div class="mermaid">${String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div><script>mermaid.initialize({startOnLoad:true,theme:'default',securityLevel:'strict'});</script></body></html>`}
+          className="w-full h-full border-0 bg-white"
+        />
+      );
+    }
+    if (isMarkdown) {
+      return (
+        <div className={`h-full overflow-y-auto p-6 sm:p-8 custom-scrollbar ${surface}`} data-i18n-skip="true">
+          <div className="max-w-2xl mx-auto">
+            <MarkdownContent content={text || ""} />
+          </div>
+        </div>
+      );
+    }
+    if (isCsv) {
+      const rows = text ? parseCsvRows(text) : [];
+      if (rows.length > 0) {
+        return (
+          <div className={`h-full overflow-auto p-5 custom-scrollbar ${surface}`}>
+            <div className={`rounded-xl border ${borderCol} overflow-x-auto`}>
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className={`${barBg} border-b ${borderCol}`}>
+                  <tr>{rows[0].map((col, idx) => <th key={idx} className={`px-3.5 py-2.5 font-semibold whitespace-nowrap ${strongTxt}`}>{col}</th>)}</tr>
+                </thead>
+                <tbody className={`divide-y ${borderCol}`}>
+                  {rows.slice(1).map((row, rIdx) => (
+                    <tr key={rIdx} className={hoverItem}>{row.map((val, cIdx) => <td key={cIdx} className="px-3.5 py-2 whitespace-nowrap">{val}</td>)}</tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      }
+    }
+    if (isImg && mediaSrc) {
+      return (
+        <div className="h-full overflow-auto p-6 flex items-center justify-center">
+          <img src={mediaSrc} alt={item.name} className="max-h-full max-w-full rounded-xl object-contain shadow-lg" />
+        </div>
+      );
+    }
+    if (isVideo && mediaSrc) {
+      return (
+        <div className="h-full p-6 flex items-center justify-center bg-black">
+          <video src={mediaSrc} controls playsInline className="max-h-full max-w-full rounded-xl" />
+        </div>
+      );
+    }
+    if (isAudio && mediaSrc) {
+      return (
+        <div className={`h-full p-6 flex flex-col items-center justify-center gap-4 ${surface}`}>
+          <div className="size-16 rounded-2xl bg-primary/14 text-primary flex items-center justify-center"><Music className="size-8" /></div>
+          <p className={`text-sm font-semibold ${strongTxt}`}>{item.name}</p>
+          <audio src={mediaSrc} controls className="w-full max-w-md" />
+        </div>
+      );
+    }
+    if (isPdf && mediaSrc) {
+      return <iframe key={`${tab.id}-${tab.nonce || 0}`} src={mediaSrc} title={item.name} className="w-full h-full border-0 bg-white" />;
+    }
+    return null;
+  };
+
   const renderPreviewCanvas = () => {
-    if (!liveServer && !activePrevItem) {
+    const openTabIdSet = new Set(previewTabs.map((tab) => tab.id));
+    const unopenedPorts = detectedPorts.filter((dp) => !openTabIdSet.has(`port:${dp.port}`));
+    const candidateKey = previewCandidate ? getItemKey(previewCandidate) : "";
+    const candidateTabOpen = candidateKey ? openTabIdSet.has(`file:${candidateKey}`) : false;
+
+    if (previewTabs.length === 0) {
       return (
         <div className={`flex-1 flex flex-col items-center justify-center p-6 sm:p-8 text-center ${stageBg}`}>
           <div className={`max-w-sm w-full space-y-4 p-6 rounded-2xl border ${borderCol} ${surface}`}>
-            <Globe className={`size-8 mx-auto opacity-55 text-primary`} />
+            <Globe className="size-8 mx-auto opacity-55 text-primary" />
             <div className="space-y-1">
               <p className={`text-sm font-semibold ${strongTxt}`}>Live Web Preview</p>
               <p className={`text-xs leading-relaxed ${mutedTxt}`}>
-                Start a web server in this session&apos;s Console (Next.js, Vite, Express, Fastify, Python) or build an HTML/web app in workspace. Only active session ports can be previewed.
+                Start a web server in this session&apos;s Console (Next.js, Vite, Express, Fastify, Python) or open a previewable workspace file.
               </p>
             </div>
-            {detectedPorts.length > 0 ? (
+            {detectedPorts.length > 0 && (
               <div className="flex flex-wrap items-center justify-center gap-1.5">
                 {detectedPorts.map((dp) => (
                   <button
                     key={dp.port}
                     type="button"
-                    onClick={() => {
-                      setLiveServer({ port: dp.port, path: "/" });
-                      setPreviewNonce((n) => n + 1);
-                    }}
+                    onClick={() => openPortPreviewTab(dp.port, "/", true)}
                     className="inline-flex items-center gap-1.5 px-3 h-8 rounded-xl border border-emerald-500/35 bg-emerald-500/12 text-xs font-mono font-semibold text-emerald-500 hover:bg-emerald-500/20 cursor-pointer"
                   >
                     <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -1713,7 +1988,18 @@ export default function WorkspacePanel({
                   </button>
                 ))}
               </div>
-            ) : (
+            )}
+            {previewCandidate && (
+              <button
+                type="button"
+                onClick={() => openFilePreviewTab(previewCandidate, true)}
+                className="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-xl bg-primary text-white text-xs font-semibold cursor-pointer"
+              >
+                <Eye className="size-3.5" />
+                <span className="truncate">{t("Preview")} /{formatFileTabLabel(previewCandidate)}</span>
+              </button>
+            )}
+            {detectedPorts.length === 0 && !previewCandidate && (
               <button
                 type="button"
                 onClick={() => setCanvasMode("console")}
@@ -1743,197 +2029,120 @@ export default function WorkspacePanel({
         ? `w-[768px] max-w-[96%] h-[94%] rounded-2xl border ${borderCol} shadow-2xl overflow-hidden flex flex-col`
         : "w-[390px] max-w-[94%] h-[94%] rounded-[28px] border-[6px] border-zinc-800 dark:border-zinc-700 shadow-2xl overflow-hidden flex flex-col";
 
-    const renderInner = () => {
-      if (liveServer) {
-        return (
-          <iframe
-            key={`live-${liveServer.port}-${liveServer.path}-${previewNonce}`}
-            title={`Live preview localhost:${liveServer.port}`}
-            src={liveProxyUrl}
-            className="w-full h-full border-0 bg-[#0c0e14]"
-          />
-        );
-      }
-      if (loadingKeys[activePrevKey]) {
-        return (
-          <div className="h-full flex items-center justify-center gap-2 text-xs opacity-70">
-            <Loader2 className="size-4 animate-spin text-primary" /><span>Loading preview...</span>
-          </div>
-        );
-      }
-      if (prevIsHtml) {
-        const useSiteServer = Boolean(workspaceSiteUrl && !activePrevDirty);
-        return (
-          <iframe
-            key={`html-${activePrevKey}-${previewNonce}`}
-            title={activePrevItem.title || activePrevItem.name}
-            sandbox="allow-scripts allow-forms allow-modals allow-same-origin"
-            src={useSiteServer ? `${workspaceSiteUrl}?_r=${previewNonce}` : undefined}
-            srcDoc={useSiteServer ? undefined : (activePrevText || "")}
-            className="w-full h-full border-0 bg-white"
-          />
-        );
-      }
-      if (prevIsSvg) {
-        return (
-          <div className="h-full w-full flex items-center justify-center p-6 bg-white dark:bg-[#111114] overflow-auto">
-            {activePrevText ? (
-              <iframe
-                key={previewNonce}
-                title={activePrevItem.name}
-                sandbox="allow-scripts"
-                srcDoc={`<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh">${activePrevText}</body></html>`}
-                className="w-full h-full border-0"
-              />
-            ) : prevMediaSrc ? (
-              <img src={prevMediaSrc} alt={activePrevItem.name} className="max-h-full max-w-full object-contain" />
-            ) : null}
-          </div>
-        );
-      }
-      if (prevIsMermaid) {
-        return (
-          <iframe
-            key={previewNonce}
-            title={activePrevItem.name}
-            sandbox="allow-scripts"
-            srcDoc={`<!doctype html><html><head><script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script><style>body{margin:0;padding:24px;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#fff;font-family:system-ui,sans-serif}</style></head><body><div class="mermaid">${String(activePrevText || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div><script>mermaid.initialize({startOnLoad:true,theme:'default',securityLevel:'strict'});</script></body></html>`}
-            className="w-full h-full border-0 bg-white"
-          />
-        );
-      }
-      if (prevIsMarkdown) {
-        return (
-          <div className={`h-full overflow-y-auto p-6 sm:p-8 custom-scrollbar ${surface}`} data-i18n-skip="true">
-            <div className="max-w-2xl mx-auto">
-              <MarkdownContent content={activePrevText || ""} />
-            </div>
-          </div>
-        );
-      }
-      if (prevIsCsv && prevCsvRows.length > 0) {
-        return (
-          <div className={`h-full overflow-auto p-5 custom-scrollbar ${surface}`}>
-            <div className={`rounded-xl border ${borderCol} overflow-x-auto`}>
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className={`${barBg} border-b ${borderCol}`}>
-                  <tr>{prevCsvRows[0].map((col, idx) => <th key={idx} className={`px-3.5 py-2.5 font-semibold whitespace-nowrap ${strongTxt}`}>{col}</th>)}</tr>
-                </thead>
-                <tbody className={`divide-y ${borderCol}`}>
-                  {prevCsvRows.slice(1).map((row, rIdx) => (
-                    <tr key={rIdx} className={hoverItem}>{row.map((val, cIdx) => <td key={cIdx} className="px-3.5 py-2 whitespace-nowrap">{val}</td>)}</tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        );
-      }
-      if (prevIsImage && prevMediaSrc) {
-        return (
-          <div className="h-full overflow-auto p-6 flex items-center justify-center">
-            <img src={prevMediaSrc} alt={activePrevItem.name} className="max-h-full max-w-full rounded-xl object-contain shadow-lg" />
-          </div>
-        );
-      }
-      if (prevIsVideo && prevMediaSrc) {
-        return (
-          <div className="h-full p-6 flex items-center justify-center bg-black">
-            <video src={prevMediaSrc} controls playsInline className="max-h-full max-w-full rounded-xl" />
-          </div>
-        );
-      }
-      if (prevIsAudio && prevMediaSrc) {
-        return (
-          <div className={`h-full p-6 flex flex-col items-center justify-center gap-4 ${surface}`}>
-            <div className="size-16 rounded-2xl bg-primary/14 text-primary flex items-center justify-center"><Music className="size-8" /></div>
-            <p className={`text-sm font-semibold ${strongTxt}`}>{activePrevItem.name}</p>
-            <audio src={prevMediaSrc} controls className="w-full max-w-md" />
-          </div>
-        );
-      }
-      if (prevIsPdf && prevMediaSrc) {
-        return <iframe key={previewNonce} src={prevMediaSrc} title={activePrevItem.name} className="w-full h-full border-0 bg-white" />;
-      }
-      return null;
-    };
-
     return (
       <div className={`flex-1 flex flex-col min-h-0 overflow-hidden ${stageBg}`}>
-        {(isMobile || detectedPorts.length > 0) && (
-          <div className={`px-3 py-2 border-b ${borderCol} ${barBg} flex items-center gap-2 shrink-0 flex-wrap`}>
-            {detectedPorts.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar">
-                {detectedPorts.map((dp) => {
-                  const active = liveServer?.port === dp.port;
-                  return (
-                    <button
-                      key={dp.port}
-                      type="button"
-                      onClick={() => {
-                        setLiveServer({ port: dp.port, path: "/" });
-                        setPreviewNonce((n) => n + 1);
-                      }}
-                      className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-mono font-semibold cursor-pointer shrink-0 ${
-                        active ? "bg-emerald-500/18 text-emerald-500 border border-emerald-500/35" : `border ${borderCol} ${mutedTxt} ${hoverItem}`
-                      }`}
-                    >
-                      <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      <span>:{dp.port}</span>
-                    </button>
-                  );
-                })}
-                {activePrevItem && (
+        <div className={`px-2.5 py-1.5 border-b ${borderCol} ${barBg} flex items-center gap-2 shrink-0 flex-wrap`}>
+          <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar min-w-0 flex-1">
+            {previewTabs.map((tab) => {
+              const active = activePreviewTab?.id === tab.id;
+              const isPort = tab.kind === "port";
+              return (
+                <div
+                  key={tab.id}
+                  className={`group/tab inline-flex items-center gap-1 h-7 pl-2.5 pr-1 rounded-lg text-[11px] font-mono shrink-0 transition-colors ${
+                    active
+                      ? isPort
+                        ? "bg-emerald-500/18 text-emerald-500 border border-emerald-500/35 font-semibold"
+                        : "bg-primary/15 text-primary border border-primary/35 font-semibold"
+                      : `border ${borderCol} ${mutedTxt} ${hoverItem}`
+                  }`}
+                >
                   <button
                     type="button"
-                    onClick={() => {
-                      setLiveServer(null);
-                      setPreviewNonce((n) => n + 1);
-                    }}
-                    className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-mono cursor-pointer shrink-0 ${
-                      !liveServer ? "bg-primary/15 text-primary border border-primary/35 font-semibold" : `border ${borderCol} ${mutedTxt} ${hoverItem}`
-                    }`}
+                    onClick={() => setActivePreviewTabId(tab.id)}
+                    className="inline-flex items-center gap-1.5 cursor-pointer max-w-[160px]"
+                    title={isPort ? `localhost:${tab.port}${tab.path || ""}` : (tab.item?.path || tab.label)}
                   >
-                    <span>/{activePrevItem.name}</span>
+                    {isPort ? (
+                      <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    ) : (
+                      <Globe className="size-3 shrink-0 opacity-75" />
+                    )}
+                    <span className="truncate">{isPort ? tab.label : `/${tab.label}`}</span>
                   </button>
-                )}
-              </div>
-            )}
-
-            {isMobile && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleSubmitPreviewAddress(addressDraft);
-                }}
-                className="flex items-center gap-1.5 min-w-0 flex-1"
-              >
-                <div className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl border ${borderCol} ${surface} min-w-0 flex-1`}>
-                  {liveServer ? <span className="size-2 rounded-full bg-emerald-500 shrink-0" /> : <Globe className={`size-3.5 shrink-0 ${mutedTxt}`} />}
-                  <input
-                    type="text"
-                    value={addressDraft}
-                    onChange={(e) => setAddressDraft(e.target.value)}
-                    placeholder="localhost:3000 or /index.html"
-                    className={`flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none ${strongTxt}`}
-                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closePreviewTab(tab.id);
+                    }}
+                    className="size-5 rounded-md inline-flex items-center justify-center opacity-70 hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/10 hover:text-rose-500 transition-colors cursor-pointer shrink-0"
+                    title={t("Close tab")}
+                    aria-label={t("Close tab")}
+                  >
+                    <X className="size-3" />
+                  </button>
                 </div>
-                <button type="button" onClick={() => setPreviewNonce((n) => n + 1)} className={`size-8 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer shrink-0`} title="Reload">
-                  <RotateCw className="size-3.5" />
-                </button>
-                {activePreviewExternalUrl && (
-                  <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-8 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} shrink-0`} title={t("Open in new tab")}>
-                    <ExternalLink className="size-3.5" />
-                  </a>
-                )}
-              </form>
+              );
+            })}
+
+            {unopenedPorts.map((dp) => (
+              <button
+                key={`add-port-${dp.port}`}
+                type="button"
+                onClick={() => openPortPreviewTab(dp.port, "/", true)}
+                className={`inline-flex items-center gap-1 h-7 px-2 rounded-lg border border-dashed ${borderCol} text-[11px] font-mono ${mutedTxt} hover:text-emerald-500 hover:border-emerald-500/40 cursor-pointer shrink-0`}
+                title={`Open localhost:${dp.port}`}
+              >
+                <Plus className="size-3" />
+                <span>:{dp.port}</span>
+              </button>
+            ))}
+
+            {previewCandidate && !candidateTabOpen && (
+              <button
+                type="button"
+                onClick={() => openFilePreviewTab(previewCandidate, true)}
+                className={`inline-flex items-center gap-1 h-7 px-2 rounded-lg border border-dashed ${borderCol} text-[11px] font-mono ${mutedTxt} hover:text-primary hover:border-primary/40 cursor-pointer shrink-0`}
+                title={`Open /${previewCandidate.path || previewCandidate.name}`}
+              >
+                <Plus className="size-3" />
+                <span>/{formatFileTabLabel(previewCandidate)}</span>
+              </button>
             )}
           </div>
-        )}
+
+          {isMobile && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSubmitPreviewAddress(addressDraft);
+              }}
+              className="flex items-center gap-1.5 min-w-0 w-full"
+            >
+              <div className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl border ${borderCol} ${surface} min-w-0 flex-1`}>
+                {liveServer ? <span className="size-2 rounded-full bg-emerald-500 shrink-0" /> : <Globe className={`size-3.5 shrink-0 ${mutedTxt}`} />}
+                <input
+                  type="text"
+                  value={addressDraft}
+                  onChange={(e) => setAddressDraft(e.target.value)}
+                  placeholder="localhost:3000 or /index.html"
+                  className={`flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none ${strongTxt}`}
+                />
+              </div>
+              <button type="button" onClick={reloadActivePreviewTab} className={`size-8 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer shrink-0`} title="Reload">
+                <RotateCw className="size-3.5" />
+              </button>
+              {activePreviewExternalUrl && (
+                <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-8 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} shrink-0`} title={t("Open in new tab")}>
+                  <ExternalLink className="size-3.5" />
+                </a>
+              )}
+            </form>
+          )}
+        </div>
+
         <div className={`flex-1 flex flex-col items-center justify-center min-h-0 overflow-hidden relative ${!isMobile && viewport !== "desktop" ? "p-4" : ""}`}>
           {resizing && <div className="absolute inset-0 z-30" />}
           <div className={`transition-all duration-200 ${frameClass}`}>
-            {renderInner()}
+            {previewTabs.map((tab) => {
+              const isActive = activePreviewTab?.id === tab.id;
+              return (
+                <div key={tab.id} className={isActive ? "flex-1 w-full h-full min-h-0 flex flex-col" : "hidden"}>
+                  {renderSinglePreviewTab(tab)}
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -2293,12 +2502,12 @@ export default function WorkspacePanel({
 
           <div className="space-y-2.5">
             {plan.map((step, idx) => (
-              <div key={step.id || idx} className={`rounded-2xl border ${borderCol} ${barBg} p-3.5 flex items-start gap-3`}>
-                {step.status === "done" ? <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" /> : step.status === "in_progress" ? <Loader2 className="size-4 text-primary animate-spin shrink-0 mt-0.5" /> : step.status === "failed" ? <XCircle className="size-4 text-rose-500 shrink-0 mt-0.5" /> : step.status === "skipped" ? <CircleDashed className={`size-4 shrink-0 mt-0.5 ${mutedTxt}`} /> : <span className={`size-4 rounded-full border ${borderCol} shrink-0 mt-0.5`} />}
-                <div className="min-w-0 flex-1">
-                  <p className={`text-xs font-medium leading-snug ${step.status === "done" || step.status === "skipped" ? `${mutedTxt} line-through` : strongTxt}`}>{step.title}</p>
-                  {step.note && <p className={`text-[11px] mt-1 leading-relaxed ${mutedTxt}`}>{step.note}</p>}
+              <div key={step.id || idx} className={`rounded-2xl border ${borderCol} ${barBg} p-3.5 space-y-1.5`}>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {step.status === "done" ? <CheckCircle2 className="size-4 text-emerald-500 shrink-0" /> : step.status === "in_progress" ? <Loader2 className="size-4 text-primary animate-spin shrink-0" /> : step.status === "failed" ? <XCircle className="size-4 text-rose-500 shrink-0" /> : step.status === "skipped" ? <CircleDashed className={`size-4 shrink-0 ${mutedTxt}`} /> : <span className={`size-4 rounded-full border ${borderCol} shrink-0`} />}
+                  <p className={`text-xs font-medium leading-snug min-w-0 flex-1 ${step.status === "done" || step.status === "skipped" ? `${mutedTxt} line-through` : strongTxt}`}>{step.title}</p>
                 </div>
+                {step.note && <p className={`text-[11px] leading-relaxed ${mutedTxt}`}>{step.note}</p>}
               </div>
             ))}
           </div>
@@ -2615,7 +2824,9 @@ export default function WorkspacePanel({
         </header>
 
         <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
-          {canvasMode === "preview" && renderPreviewCanvas()}
+          <div className={canvasMode === "preview" ? "flex-1 flex flex-col min-h-0 overflow-hidden" : "hidden"}>
+            {renderPreviewCanvas()}
+          </div>
           {canvasMode === "code" && renderCodeCanvas()}
           {canvasMode === "console" && renderConsoleCanvas()}
           {canvasMode === "tasks" && renderTasksCanvas()}
@@ -2718,7 +2929,7 @@ export default function WorkspacePanel({
                 placeholder={t("localhost:3000 or /index.html")}
                 className={`flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none ${strongTxt}`}
               />
-              <button type="button" onClick={() => setPreviewNonce((n) => n + 1)} className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`} title={t("Reload")}>
+              <button type="button" onClick={reloadActivePreviewTab} className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`} title={t("Reload")}>
                 <RotateCw className="size-3" />
               </button>
               {activePreviewExternalUrl && (
@@ -2761,7 +2972,9 @@ export default function WorkspacePanel({
       </header>
 
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-        {canvasMode === "preview" && renderPreviewCanvas()}
+        <div className={canvasMode === "preview" ? "flex-1 flex flex-col min-h-0 overflow-hidden" : "hidden"}>
+          {renderPreviewCanvas()}
+        </div>
         {canvasMode === "code" && renderCodeCanvas()}
         {canvasMode === "console" && renderConsoleCanvas()}
         {canvasMode === "tasks" && renderTasksCanvas()}

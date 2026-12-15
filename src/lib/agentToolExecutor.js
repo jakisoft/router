@@ -43,6 +43,60 @@ const TERMINAL_TIMEOUT_MS = 60000;
 const TERMINAL_MAX_TIMEOUT_MS = 180000;
 
 const BG_PROCESSES = globalThis.__jaky_agent_bg_processes || (globalThis.__jaky_agent_bg_processes = new Map());
+const SESSION_PORTS_CACHE = globalThis.__jaky_session_ports_cache || (globalThis.__jaky_session_ports_cache = new Map());
+const LISTEN_SNAPSHOT_CACHE = globalThis.__jaky_listen_snapshot_cache || (globalThis.__jaky_listen_snapshot_cache = { ts: 0, entries: [] });
+const PORTS_CACHE_TTL_MS = 2500;
+
+function invalidateSessionPortsCache(sessionId) {
+  LISTEN_SNAPSHOT_CACHE.ts = 0;
+  if (sessionId) {
+    SESSION_PORTS_CACHE.delete(sanitizeSessionId(sessionId));
+  } else {
+    SESSION_PORTS_CACHE.clear();
+  }
+}
+
+function getListeningSocketsSnapshot() {
+  const now = Date.now();
+  if (now - LISTEN_SNAPSHOT_CACHE.ts < PORTS_CACHE_TTL_MS && Array.isArray(LISTEN_SNAPSHOT_CACHE.entries)) {
+    return LISTEN_SNAPSHOT_CACHE.entries;
+  }
+  const entries = [];
+  try {
+    const ssOut = execFileSync("ss", ["-tlnp"], { encoding: "utf8", timeout: 1200 });
+    for (const line of ssOut.split(/\r?\n/)) {
+      const pm = /(?:\*|0\.0\.0\.0|127\.0\.0\.1|\[::\]|\[::1\]):(\d{4,5})\s/.exec(line);
+      if (!pm) continue;
+      const port = Number.parseInt(pm[1], 10);
+      if (port < 1024 || port > 65535 || SELF_RESERVED_PORTS.has(port)) continue;
+      const pids = [];
+      for (const m of line.matchAll(/pid=(\d+)/g)) {
+        const pid = Number.parseInt(m[1], 10);
+        if (Number.isInteger(pid) && pid > 0) pids.push(pid);
+      }
+      if (pids.length > 0) entries.push({ port, pids });
+    }
+  } catch {}
+  LISTEN_SNAPSHOT_CACHE.ts = now;
+  LISTEN_SNAPSHOT_CACHE.entries = entries;
+  return entries;
+}
+
+function getProcessCwdSafe(pid) {
+  try {
+    return fs.readlinkSync(`/proc/${pid}/cwd`);
+  } catch {
+    return "";
+  }
+}
+
+function getProcessCmdlineSafe(pid) {
+  try {
+    return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0+/g, " ").trim().slice(0, 160);
+  } catch {
+    return "";
+  }
+}
 
 const BLOCKED_CMD_PATTERNS = [
   /\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+\/(\s|$|\*)/i,
@@ -338,18 +392,11 @@ function detectLivePortsForPid(rootPid) {
         }
       }
     }
-    const ssOut = execFileSync("ss", ["-tlnp"], { encoding: "utf8", timeout: 1200 });
+    const sockets = getListeningSocketsSnapshot();
     const ports = new Set();
-    for (const line of ssOut.split(/\r?\n/)) {
-      const pm = /(?:\*|0\.0\.0\.0|127\.0\.0\.1|\[::\]|\[::1\]):(\d{4,5})\s/.exec(line);
-      if (!pm) continue;
-      const port = Number.parseInt(pm[1], 10);
-      if (port < 1024 || port > 65535 || SELF_RESERVED_PORTS.has(port)) continue;
-      for (const m of line.matchAll(/pid=(\d+)/g)) {
-        if (pidSet.has(Number.parseInt(m[1], 10))) {
-          ports.add(port);
-          break;
-        }
+    for (const item of sockets) {
+      if (item.pids.some((pid) => pidSet.has(pid))) {
+        ports.add(item.port);
       }
     }
     return Array.from(ports);
@@ -392,6 +439,7 @@ async function spawnBackgroundProcess(sessionId, command, requestedCwd = "") {
   };
 
   BG_PROCESSES.set(processId, record);
+  invalidateSessionPortsCache(safeId);
 
   let resolveEarlyExit = null;
   const earlyExitPromise = new Promise((resolve) => {
@@ -434,7 +482,7 @@ async function spawnBackgroundProcess(sessionId, command, requestedCwd = "") {
     }
   }
 
-  const detectedPorts = alive ? detectLivePortsForPid(record.pid) : [];
+  const detectedPorts = alive ? (invalidateSessionPortsCache(safeId), detectLivePortsForPid(record.pid)) : [];
   const outputTail = readTailLines(logFullPath, 40, 4000);
 
   return {
@@ -529,6 +577,7 @@ export function stopBackgroundProcess(sessionId, processId) {
   }
   rec.status = "stopped";
   rec.finishedAt = Date.now();
+  invalidateSessionPortsCache(safeId);
   return { stopped: true, processId: rec.processId, pid: rec.pid };
 }
 
@@ -556,6 +605,7 @@ export function stopAllSessionProcesses(sessionId) {
     }
     BG_PROCESSES.delete(id);
   }
+  invalidateSessionPortsCache(safeId);
   return stoppedCount;
 }
 
@@ -875,16 +925,60 @@ function runSuggestAgentMode(args) {
   };
 }
 
-export function getSessionActivePorts(sessionId) {
+export function discoverSessionListeningPorts(sessionId) {
   const safeId = sanitizeSessionId(sessionId);
+  const cached = SESSION_PORTS_CACHE.get(safeId);
+  const now = Date.now();
+  if (cached && now - cached.ts < PORTS_CACHE_TTL_MS) {
+    return cached.items;
+  }
+
+  const found = new Map();
   const procs = listBackgroundProcesses(safeId, false).filter((p) => p.status === "running" && p.alive && p.pid);
-  const ports = new Set();
   for (const proc of procs) {
-    for (const p of detectLivePortsForPid(proc.pid)) {
-      ports.add(p);
+    for (const port of detectLivePortsForPid(proc.pid)) {
+      if (!found.has(port)) {
+        found.set(port, {
+          port,
+          processId: proc.processId,
+          command: proc.command,
+          liveSocket: true,
+          proxyUrl: `/api/dashboard/chat/preview-proxy/${encodeURIComponent(safeId)}/${port}`,
+        });
+      }
     }
   }
-  return Array.from(ports);
+
+  try {
+    const { dir: sessionDir } = getSessionDir(safeId);
+    const resolvedDir = path.resolve(sessionDir);
+    const dirPrefix = `${resolvedDir}${path.sep}`;
+    const sockets = getListeningSocketsSnapshot();
+    for (const item of sockets) {
+      if (found.has(item.port)) continue;
+      for (const pid of item.pids) {
+        const cwd = getProcessCwdSafe(pid);
+        if (cwd && (cwd === resolvedDir || cwd.startsWith(dirPrefix))) {
+          found.set(item.port, {
+            port: item.port,
+            processId: `ws_${pid}`,
+            command: getProcessCmdlineSafe(pid) || `pid ${pid}`,
+            liveSocket: true,
+            proxyUrl: `/api/dashboard/chat/preview-proxy/${encodeURIComponent(safeId)}/${item.port}`,
+          });
+          break;
+        }
+      }
+    }
+  } catch {}
+
+  const items = Array.from(found.values());
+  SESSION_PORTS_CACHE.set(safeId, { ts: now, items });
+  return items;
+}
+
+export function getSessionActivePorts(sessionId) {
+  return discoverSessionListeningPorts(sessionId).map((item) => item.port);
 }
 
 async function runPreviewWeb(sessionId, args) {

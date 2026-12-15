@@ -32,7 +32,22 @@ function escapeHtml(text = "") {
 function buildProxyShimScript(basePath) {
   const prefix = basePath.endsWith("/") ? basePath.slice(0, -1) : basePath;
   const serialized = JSON.stringify(prefix);
-  return `<script data-jaky-proxy="1">(function(){try{var p=${serialized};function rw(u){if(typeof u==="string"&&u.startsWith("/")&&!u.startsWith("//")&&!u.startsWith(p+"/")&&u!==p){return p+u;}return u;}var of=window.fetch;if(typeof of==="function"){window.fetch=function(i,n){if(typeof i==="string"){i=rw(i);}else if(i&&typeof Request!=="undefined"&&i instanceof Request&&i.url){try{var o=new URL(i.url);if(o.origin===location.origin){var nr=rw(o.pathname+o.search);if(nr!==o.pathname+o.search){i=new Request(nr,i);}}}catch(e){}}return of.call(this,i,n);};}var ox=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){if(typeof u==="string"){arguments[1]=rw(u);}return ox.apply(this,arguments);};var op=history.pushState;if(typeof op==="function"){history.pushState=function(s,t,u){if(typeof u==="string"){u=rw(u);}return op.call(this,s,t,u);};}var or=history.replaceState;if(typeof or==="function"){history.replaceState=function(s,t,u){if(typeof u==="string"){u=rw(u);}return or.call(this,s,t,u);};}}catch(e){}})();</script>`;
+  return `<script data-jaky-proxy="1">(function(){try{var p=${serialized};window.__JAKY_PROXY_BASE__=p;function rw(u){if(typeof u==="string"&&u.startsWith("/")&&!u.startsWith("//")&&!u.startsWith(p+"/")&&u!==p){return p+u;}return u;}var of=window.fetch;if(typeof of==="function"){window.fetch=function(i,n){if(typeof i==="string"){i=rw(i);}else if(i&&typeof Request!=="undefined"&&i instanceof Request&&i.url){try{var o=new URL(i.url);if(o.origin===location.origin){var nr=rw(o.pathname+o.search);if(nr!==o.pathname+o.search){i=new Request(nr,i);}}}catch(e){}}return of.call(this,i,n);};}var ox=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){if(typeof u==="string"){arguments[1]=rw(u);}return ox.apply(this,arguments);};var op=history.pushState;if(typeof op==="function"){history.pushState=function(s,t,u){if(typeof u==="string"){u=rw(u);}return op.call(this,s,t,u);};}var or=history.replaceState;if(typeof or==="function"){history.replaceState=function(s,t,u){if(typeof u==="string"){u=rw(u);}return or.call(this,s,t,u);};}if(typeof window.EventSource==="function"){var OE=window.EventSource;window.EventSource=function(u,c){return new OE(typeof u==="string"?rw(u):u,c);};window.EventSource.prototype=OE.prototype;}if(typeof window.WebSocket==="function"){var OW=window.WebSocket;window.WebSocket=function(u,pr){var s=String(u||"");var isHmr=(Array.isArray(pr)?pr.indexOf("vite-hmr")>=0:pr==="vite-hmr")||s.indexOf("vite-hmr")>=0||s.indexOf("/_next/webpack-hmr")>=0||(s.indexOf(location.host)>=0&&s.indexOf("token=")>=0);if(isHmr){var noop=function(){};var fake={url:s,readyState:1,bufferedAmount:0,extensions:"",protocol:Array.isArray(pr)?(pr[0]||""):(pr||""),binaryType:"blob",onopen:null,onmessage:null,onerror:null,onclose:null,send:noop,close:noop,addEventListener:noop,removeEventListener:noop,dispatchEvent:function(){return false;}};return fake;}return pr!==undefined?new OW(u,pr):new OW(u);};window.WebSocket.CONNECTING=OW.CONNECTING;window.WebSocket.OPEN=OW.OPEN;window.WebSocket.CLOSING=OW.CLOSING;window.WebSocket.CLOSED=OW.CLOSED;window.WebSocket.prototype=OW.prototype;}}catch(e){}})();</script>`;
+}
+
+function rewriteSrcset(srcsetValue, safeBase) {
+  return String(srcsetValue || "")
+    .split(",")
+    .map((entry) => {
+      const trimmed = entry.trim();
+      if (!trimmed) return trimmed;
+      const parts = trimmed.split(/\s+/);
+      if (parts[0] && parts[0].startsWith("/") && !parts[0].startsWith("//") && !parts[0].startsWith(safeBase)) {
+        parts[0] = `${safeBase}${parts[0].slice(1)}`;
+      }
+      return parts.join(" ");
+    })
+    .join(", ");
 }
 
 function rewriteHtmlForProxy(html, basePath) {
@@ -40,17 +55,25 @@ function rewriteHtmlForProxy(html, basePath) {
   const shim = buildProxyShimScript(basePath);
   let out = String(html || "");
   out = out.replace(
-    /(\s(?:src|href|action|poster)\s*=\s*["'])\/(?!\/|api\/dashboard\/chat\/preview-proxy\/)/gi,
+    /(\s(?:src|href|action|poster|data-src)\s*=\s*["'])\/(?!\/|api\/dashboard\/chat\/preview-proxy\/)/gi,
     `$1${safeBase}`
   );
   out = out.replace(
-    /((?:\\?["']))\/_next\//g,
-    `$1${safeBase}_next/`
+    /(\ssrcset\s*=\s*)(["'])([^"']+)\2/gi,
+    (_, attr, quote, val) => `${attr}${quote}${rewriteSrcset(val, safeBase)}${quote}`
   );
-  if (/<\/head>/i.test(out)) {
-    out = out.replace(/<\/head>/i, `<base href="${safeBase}">${shim}</head>`);
-  } else if (/<head[^>]*>/i.test(out)) {
+  out = out.replace(
+    /((?:\\?["']))\/(_next|@vite|@react-refresh|@fs|@id|src|node_modules\/\.vite)\//g,
+    `$1${safeBase}$2/`
+  );
+  out = out.replace(
+    /((?:\\?["']))\/@react-refresh(["'\\])/g,
+    `$1${safeBase}@react-refresh$2`
+  );
+  if (/<head[^>]*>/i.test(out)) {
     out = out.replace(/<head([^>]*)>/i, `<head$1><base href="${safeBase}">${shim}`);
+  } else if (/<\/head>/i.test(out)) {
+    out = out.replace(/<\/head>/i, `<base href="${safeBase}">${shim}</head>`);
   } else {
     out = `<base href="${safeBase}">${shim}${out}`;
   }
@@ -59,10 +82,15 @@ function rewriteHtmlForProxy(html, basePath) {
 
 function rewriteCssForProxy(css, basePath) {
   const safeBase = basePath.endsWith("/") ? basePath : `${basePath}/`;
-  return String(css || "").replace(
-    /url\(\s*(['"]?)\/(?!\/|api\/dashboard\/chat\/preview-proxy\/)/gi,
-    `url($1${safeBase}`
-  );
+  return String(css || "")
+    .replace(
+      /url\(\s*(['"]?)\/(?!\/|api\/dashboard\/chat\/preview-proxy\/)/gi,
+      `url($1${safeBase}`
+    )
+    .replace(
+      /(@import\s+['"])\/(?!\/|api\/dashboard\/chat\/preview-proxy\/)/gi,
+      `$1${safeBase}`
+    );
 }
 
 function rewriteJsForProxy(js, basePath) {
@@ -77,9 +105,46 @@ function rewriteJsForProxy(js, basePath) {
       `$1${safeBase}`
     )
     .replace(
-      /(["'])\/_next\//g,
-      `$1${safeBase}_next/`
+      /(["'])\/(_next|@vite|@fs|@id|node_modules\/\.vite)\//g,
+      `$1${safeBase}$2/`
+    )
+    .replace(
+      /(["'])\/@react-refresh(["'])/g,
+      `$1${safeBase}@react-refresh$2`
     );
+}
+
+function extractRawSubPath(pathname, sessionId, port, slugParts) {
+  const patterns = [
+    `/api/dashboard/chat/preview-proxy/${encodeURIComponent(sessionId)}/${port}`,
+    `/api/dashboard/chat/preview-proxy/${sessionId}/${port}`,
+  ];
+  for (const prefix of patterns) {
+    if (pathname === prefix || pathname === `${prefix}/`) return "";
+    if (pathname.startsWith(`${prefix}/`)) {
+      return pathname.slice(prefix.length + 1);
+    }
+  }
+  const m = /^\/api\/dashboard\/chat\/preview-proxy\/[^/]+\/\d+\/?(.*)$/.exec(pathname);
+  if (m) return m[1] || "";
+  return Array.isArray(slugParts) ? slugParts.join("/") : "";
+}
+
+function isCacheableAsset(subPath, search, contentType) {
+  if (contentType.includes("text/html")) return false;
+  if (contentType.includes("application/json")) return false;
+  if (subPath.includes("node_modules/.vite/deps/") && search.includes("v=")) return true;
+  if (subPath.startsWith("_next/static/") || subPath.startsWith("assets/")) return true;
+  if (
+    contentType.startsWith("image/") ||
+    contentType.startsWith("font/") ||
+    contentType.includes("woff") ||
+    contentType.includes("ttf") ||
+    contentType.includes("otf")
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function renderBlockedPortHtml({ sessionId, port, activePorts }) {
@@ -214,9 +279,9 @@ async function handleProxy(request, context) {
     );
   }
 
-  const slugParts = Array.isArray(params?.slug) ? params.slug : [];
-  const subPath = slugParts.map((s) => encodeURIComponent(s)).join("/");
   const incomingUrl = new URL(request.url);
+  const slugParts = Array.isArray(params?.slug) ? params.slug : [];
+  const subPath = extractRawSubPath(incomingUrl.pathname, sessionId, port, slugParts);
   const proxyBase = `/api/dashboard/chat/preview-proxy/${encodeURIComponent(sessionId)}/${port}`;
 
   const fwdHeaders = new Headers();
@@ -239,6 +304,7 @@ async function handleProxy(request, context) {
       redirect: "manual",
     });
 
+    const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
     const resHeaders = new Headers();
     upstream.headers.forEach((value, key) => {
       const lower = key.toLowerCase();
@@ -256,9 +322,10 @@ async function handleProxy(request, context) {
       }
       resHeaders.set(key, value);
     });
-    resHeaders.set("Cache-Control", "no-store");
 
-    const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
+    const cacheable = isCacheableAsset(subPath, incomingUrl.search || "", contentType);
+    resHeaders.set("Cache-Control", cacheable ? "private, max-age=120" : "no-store");
+
     const secFetchDest = (request.headers.get("sec-fetch-dest") || "").toLowerCase();
     const acceptHeader = (request.headers.get("accept") || "").toLowerCase();
     const isDirectDocumentView =

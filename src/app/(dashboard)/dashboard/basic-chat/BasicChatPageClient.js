@@ -70,7 +70,7 @@ import { getProviderIconSrc, getCustomProviderFaviconSrc, CUSTOM_PROVIDER_FALLBA
 import { AGENT_TOOLS_CATALOG, CHAT_SAFE_TOOL_IDS, getToolMeta, formatNaturalToolStep } from "./agentToolsCatalog";
 import MarkdownContent, { CustomCodeBlock } from "./components/MarkdownContent";
 import WorkspacePanel from "./components/WorkspacePanel";
-import { AskUserCard, PlanApprovalCard, LiveTaskTracker, CitationsCluster } from "./components/InteractiveCards";
+import { AskUserCard, AnsweredQuestionCard, PlanApprovalCard, InlinePlanCard, LiveTaskTracker, CitationsCluster } from "./components/InteractiveCards";
 
 const CHAT_STARTER_PROMPTS = [
   { title: "Deep web research", text: "/deep-research Compare the latest AI models right now with a table and cited sources." },
@@ -2193,42 +2193,66 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
   const handleAnswerQuestion = async (answers) => {
     if (!activeRunId || !pendingQuestion) return;
+    const prevQ = pendingQuestion;
     setPendingQuestion(null);
-    await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/answer`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answers, skipped: false }),
-    }).catch(() => {});
+    try {
+      const res = await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers, skipped: false }),
+      });
+      if (!res.ok) setPendingQuestion(prevQ);
+    } catch {
+      setPendingQuestion(prevQ);
+    }
   };
 
   const handleSkipQuestion = async () => {
     if (!activeRunId || !pendingQuestion) return;
+    const prevQ = pendingQuestion;
     setPendingQuestion(null);
-    await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/answer`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answers: {}, skipped: true }),
-    }).catch(() => {});
+    try {
+      const res = await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers: {}, skipped: true }),
+      });
+      if (!res.ok) setPendingQuestion(prevQ);
+    } catch {
+      setPendingQuestion(prevQ);
+    }
   };
 
   const handleApprovePlan = async () => {
     if (!activeRunId || !pendingPlanApproval) return;
+    const prevPlan = pendingPlanApproval;
     setPendingPlanApproval(null);
-    await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/plan`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision: "approve" }),
-    }).catch(() => {});
+    try {
+      const res = await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/plan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: "approve" }),
+      });
+      if (!res.ok) setPendingPlanApproval(prevPlan);
+    } catch {
+      setPendingPlanApproval(prevPlan);
+    }
   };
 
   const handleRevisePlan = async (feedback) => {
     if (!activeRunId || !pendingPlanApproval) return;
+    const prevPlan = pendingPlanApproval;
     setPendingPlanApproval(null);
-    await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/plan`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision: "revise", feedback }),
-    }).catch(() => {});
+    try {
+      const res = await fetch(`/api/dashboard/chat/runs/${encodeURIComponent(activeRunId)}/plan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: "revise", feedback }),
+      });
+      if (!res.ok) setPendingPlanApproval(prevPlan);
+    } catch {
+      setPendingPlanApproval(prevPlan);
+    }
   };
 
   const handleClearSessionPlan = () => {
@@ -2697,7 +2721,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                         )}
                       </div>
 
-                      <div className="w-full min-w-0 pl-0 sm:pl-7.5">
+                      <div className="w-full min-w-0 pl-0">
                         {Array.isArray(message.blocks) && message.blocks.length > 0 ? (
                           <div className="space-y-1.5">
                             {message.blocks.map((blk, bIdx) => {
@@ -2706,13 +2730,25 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                                 return <ThinkingDisclosure key={blk.id || bIdx} block={blk} isStreaming={isStreaming && isLastBlk} />;
                               }
                               if (blk.type === "tools") {
+                                const answeredQuestions = (blk.steps || []).filter(
+                                  (s) => s.name === "ask_user" && s.status === "done" && s.output
+                                );
                                 return (
-                                  <ToolActivityThread
-                                    key={blk.id || bIdx}
-                                    steps={blk.steps || []}
-                                    onOpenWorkspaceTarget={openWorkspaceStepTarget}
-                                    liveFilePaths={liveWorkspacePathSet}
-                                  />
+                                  <div key={blk.id || bIdx} className="space-y-1.5">
+                                    <ToolActivityThread
+                                      steps={blk.steps || []}
+                                      onOpenWorkspaceTarget={openWorkspaceStepTarget}
+                                      liveFilePaths={liveWorkspacePathSet}
+                                    />
+                                    {answeredQuestions.map((qs) => (
+                                      <AnsweredQuestionCard
+                                        key={qs.id}
+                                        title={qs.arguments?.title}
+                                        answers={qs.output?.answers}
+                                        skipped={Boolean(qs.output?.skipped)}
+                                      />
+                                    ))}
+                                  </div>
                                 );
                               }
                               if (blk.type === "steer" && blk.content) {
@@ -2783,8 +2819,25 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                           </>
                         )}
 
+                        {(() => {
+                          const msgSteps = Array.isArray(message.blocks) && message.blocks.length > 0
+                            ? message.blocks.filter((b) => b.type === "tools").flatMap((b) => b.steps || [])
+                            : (Array.isArray(message.steps) ? message.steps : []);
+                          const planStep = [...msgSteps].reverse().find((s) => s.name === "propose_plan" || s.name === "update_plan");
+                          const msgPlan = Array.isArray(message.plan) && message.plan.length > 0 ? message.plan : [];
+                          if (!planStep || msgPlan.length === 0 || (isStreaming && pendingPlanApproval)) return null;
+                          return (
+                            <InlinePlanCard
+                              title={planStep.arguments?.title || t("Execution Plan")}
+                              plan={msgPlan}
+                              isRunning={isStreaming}
+                            />
+                          );
+                        })()}
+
                         {isStreaming && pendingQuestion && (
                           <AskUserCard
+                            key={pendingQuestion.id}
                             questionData={pendingQuestion}
                             onSubmit={handleAnswerQuestion}
                             onSkip={handleSkipQuestion}
@@ -2793,6 +2846,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
                         {isStreaming && pendingPlanApproval && (
                           <PlanApprovalCard
+                            key={pendingPlanApproval.id}
                             planData={pendingPlanApproval}
                             onApprove={handleApprovePlan}
                             onRevise={handleRevisePlan}
@@ -2801,18 +2855,18 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
                         {isStreaming && pendingApproval && (
                           <div className="mt-3.5 rounded-2xl glass-menu border border-primary/40 p-4 space-y-3 scale-in">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="size-8 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
-                                <ShieldAlert className="size-4.5" />
+                            <div className="space-y-1.5 min-w-0">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="size-7.5 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                                  <ShieldAlert className="size-4" />
+                                </div>
+                                <p className="text-xs sm:text-sm font-semibold text-text-main truncate">{t("Permission Required")} · {t(getToolMeta(pendingApproval.toolName).label)}</p>
                               </div>
-                              <div className="min-w-0">
-                                <p className="text-xs font-semibold text-text-main">{t("Permission Required")} · {t(getToolMeta(pendingApproval.toolName).label)}</p>
-                                <p className="text-[11px] text-text-muted">
-                                  {t("Agent wants to run")} <code className="font-mono text-primary">{pendingApproval.toolName}</code>
-                                  {pendingApproval.args?.background ? <> <span className="text-emerald-500 font-semibold">({t("background")})</span></> : null}
-                                  {pendingApproval.args?.cwd ? <> {t("in")} <code className="font-mono text-amber-500">{pendingApproval.args.cwd}</code></> : pendingApproval.toolName === "run_terminal" ? <> {t("in")} <code className="font-mono text-text-main">workspace</code></> : null}
-                                </p>
-                              </div>
+                              <p className="text-[11.5px] text-text-muted leading-relaxed">
+                                {t("Agent wants to run")} <code className="font-mono text-primary">{pendingApproval.toolName}</code>
+                                {pendingApproval.args?.background ? <> <span className="text-emerald-500 font-semibold">({t("background")})</span></> : null}
+                                {pendingApproval.args?.cwd ? <> {t("in")} <code className="font-mono text-amber-500">{pendingApproval.args.cwd}</code></> : pendingApproval.toolName === "run_terminal" ? <> {t("in")} <code className="font-mono text-text-main">workspace</code></> : null}
+                              </p>
                             </div>
                             <CustomCodeBlock
                               code={pendingApproval.toolName === "run_terminal" && pendingApproval.args?.command ? pendingApproval.args.command : pendingApproval.toolName === "run_code" && pendingApproval.args?.code ? pendingApproval.args.code : JSON.stringify(pendingApproval.args || {}, null, 2)}
@@ -2974,23 +3028,23 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
                         {!isStreaming && mode === "chat" && message.modeSwitchSuggestion && !dismissedModeHints[message.id] && (
                           <div className="mt-3.5 rounded-2xl glass-menu border border-primary/35 p-4 space-y-3 max-w-xl scale-in">
-                            <div className="flex items-start gap-3">
-                              <div className="size-9 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
-                                <Bot className="size-4.5" />
+                            <div className="space-y-2 min-w-0">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="size-8 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+                                  <Bot className="size-4" />
+                                </div>
+                                <p className="text-xs sm:text-sm font-semibold text-text-main truncate">Agent Mode required to continue</p>
                               </div>
-                              <div className="min-w-0 flex-1 space-y-1.5">
-                                <p className="text-xs font-semibold text-text-main">Agent Mode required to continue</p>
-                                <p data-i18n-skip="true" className="text-xs text-text-muted leading-relaxed">{message.modeSwitchSuggestion.reason}</p>
-                                {Array.isArray(message.modeSwitchSuggestion.capabilities) && message.modeSwitchSuggestion.capabilities.length > 0 && (
-                                  <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                    {message.modeSwitchSuggestion.capabilities.map((cap, cIdx) => (
-                                      <span key={cIdx} className="px-2 py-0.5 rounded-lg glass-pill text-[10.5px] font-medium text-primary">
-                                        {cap}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
+                              <p data-i18n-skip="true" className="text-xs text-text-muted leading-relaxed">{message.modeSwitchSuggestion.reason}</p>
+                              {Array.isArray(message.modeSwitchSuggestion.capabilities) && message.modeSwitchSuggestion.capabilities.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                  {message.modeSwitchSuggestion.capabilities.map((cap, cIdx) => (
+                                    <span key={cIdx} className="px-2 py-0.5 rounded-lg glass-pill text-[10.5px] font-medium text-primary">
+                                      {cap}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                             <div className="flex flex-wrap items-center justify-end gap-2">
                               <button
@@ -3083,53 +3137,51 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
           {btwCard && (
             <div className="mx-auto mb-2.5 w-full max-w-3xl scale-in">
               <div className="rounded-2xl glass-menu border border-primary/35 p-3.5 sm:p-4 space-y-2.5 shadow-xl">
-                <div className="flex items-start justify-between gap-2.5">
-                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                    <div className="size-7 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0 mt-0.5">
-                      <MessageCircleQuestion className="size-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[11px] font-mono font-bold text-primary">/btw</span>
-                        <span className="text-[10.5px] text-text-muted">Side answer · not added to chat history</span>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <div className="size-7 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+                        <MessageCircleQuestion className="size-4" />
                       </div>
-                      <p data-i18n-skip="true" className="text-xs font-semibold text-text-main mt-0.5 break-words">{btwCard.question}</p>
+                      <span className="text-[11px] font-mono font-bold text-primary shrink-0">/btw</span>
+                      <span className="text-[10.5px] text-text-muted truncate">Side answer · not added to chat history</span>
                     </div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {btwCard.answer && !btwCard.loading && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {btwCard.answer && !btwCard.loading && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(btwCard.answer);
+                              setBtwCopied(true);
+                              setTimeout(() => setBtwCopied(false), 1500);
+                            } catch {}
+                          }}
+                          className="size-7 rounded-lg glass-pill text-text-muted hover:text-text-main inline-flex items-center justify-center cursor-pointer"
+                          title={t("Copy answer")}
+                        >
+                          {btwCopied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(btwCard.answer);
-                            setBtwCopied(true);
-                            setTimeout(() => setBtwCopied(false), 1500);
-                          } catch {}
+                        onClick={() => {
+                          if (btwAbortRef.current) {
+                            try { btwAbortRef.current.abort(); } catch {}
+                          }
+                          setBtwCard(null);
                         }}
-                        className="size-7 rounded-lg glass-pill text-text-muted hover:text-text-main inline-flex items-center justify-center cursor-pointer"
-                        title={t("Copy answer")}
+                        className="size-7 rounded-lg glass-pill text-text-muted hover:text-rose-500 inline-flex items-center justify-center cursor-pointer"
+                        title={t("Dismiss")}
                       >
-                        {btwCopied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                        <X className="size-3.5" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (btwAbortRef.current) {
-                          try { btwAbortRef.current.abort(); } catch {}
-                        }
-                        setBtwCard(null);
-                      }}
-                      className="size-7 rounded-lg glass-pill text-text-muted hover:text-rose-500 inline-flex items-center justify-center cursor-pointer"
-                      title={t("Dismiss")}
-                    >
-                      <X className="size-3.5" />
-                    </button>
+                    </div>
                   </div>
+                  <p data-i18n-skip="true" className="text-xs font-semibold text-text-main break-words">{btwCard.question}</p>
                 </div>
 
-                <div className="max-h-56 overflow-y-auto custom-scrollbar pl-9.5 pr-1 text-xs sm:text-[13px] leading-relaxed text-text-main">
+                <div className="max-h-56 overflow-y-auto custom-scrollbar pr-1 text-xs sm:text-[13px] leading-relaxed text-text-main">
                   {btwCard.error ? (
                     <p className="text-rose-500">{btwCard.error}</p>
                   ) : btwCard.answer ? (
@@ -3279,27 +3331,39 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                   <div className="px-2.5 pt-0.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-text-muted">Capabilities</div>
                   <div className="space-y-1">
                     {mode === "chat" && (
-                      <button type="button" onClick={() => setChatWebSearch((v) => !v)} className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
-                        <span className="flex items-center gap-3 min-w-0"><Globe className="size-4 text-sky-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Web Search</span><span className="block text-[11px] text-text-muted mt-0.5">Search latest info with sources</span></span></span>
-                        <span className={`h-5 w-9 rounded-full p-0.5 transition-colors shrink-0 ${chatWebSearch ? "bg-sky-500" : "bg-black/20 dark:bg-white/20"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${chatWebSearch ? "translate-x-4" : "translate-x-0"}`} /></span>
+                      <button type="button" onClick={() => setChatWebSearch((v) => !v)} className="w-full space-y-1 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="flex items-center gap-2.5 min-w-0"><Globe className="size-4 text-sky-500 shrink-0" /><span className="font-semibold truncate">Web Search</span></span>
+                          <span className={`h-5 w-9 rounded-full p-0.5 transition-colors shrink-0 ${chatWebSearch ? "bg-sky-500" : "bg-black/20 dark:bg-white/20"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${chatWebSearch ? "translate-x-4" : "translate-x-0"}`} /></span>
+                        </div>
+                        <span className="block text-[11px] text-text-muted">Search latest info with sources</span>
                       </button>
                     )}
 
                     {mode === "agent" && (
-                      <button type="button" onClick={() => setPlanMode((v) => !v)} className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
-                        <span className="flex items-center gap-3 min-w-0"><ClipboardCheck className="size-4 text-amber-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Plan Mode</span><span className="block text-[11px] text-text-muted mt-0.5">Approve plan before executing</span></span></span>
-                        <span className={`h-5 w-9 rounded-full p-0.5 transition-colors shrink-0 ${planMode ? "bg-amber-500" : "bg-black/20 dark:bg-white/20"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${planMode ? "translate-x-4" : "translate-x-0"}`} /></span>
+                      <button type="button" onClick={() => setPlanMode((v) => !v)} className="w-full space-y-1 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="flex items-center gap-2.5 min-w-0"><ClipboardCheck className="size-4 text-amber-500 shrink-0" /><span className="font-semibold truncate">Plan Mode</span></span>
+                          <span className={`h-5 w-9 rounded-full p-0.5 transition-colors shrink-0 ${planMode ? "bg-amber-500" : "bg-black/20 dark:bg-white/20"}`}><span className={`block size-4 rounded-full bg-white shadow transition-transform ${planMode ? "translate-x-4" : "translate-x-0"}`} /></span>
+                        </div>
+                        <span className="block text-[11px] text-text-muted">Approve plan before executing</span>
                       </button>
                     )}
 
-                    <button type="button" onClick={() => { setAttachMenuOpen(false); setSlashMenuForceOpen(true); setTimeout(() => textareaRef.current?.focus(), 20); }} className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
-                      <span className="flex items-center gap-3 min-w-0"><Slash className="size-4 text-violet-500 shrink-0" /><span className="min-w-0"><span className="block font-semibold">Skills &amp; Commands</span><span className="block text-[11px] text-text-muted mt-0.5">Invoke skills with /</span></span></span>
-                      <span className="px-2 py-0.5 rounded-full glass-pill text-[10.5px] font-mono text-text-muted shrink-0">{skills.length}</span>
+                    <button type="button" onClick={() => { setAttachMenuOpen(false); setSlashMenuForceOpen(true); setTimeout(() => textareaRef.current?.focus(), 20); }} className="w-full space-y-1 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="flex items-center gap-2.5 min-w-0"><Slash className="size-4 text-violet-500 shrink-0" /><span className="font-semibold truncate">Skills &amp; Commands</span></span>
+                        <span className="px-2 py-0.5 rounded-full glass-pill text-[10.5px] font-mono text-text-muted shrink-0">{skills.length}</span>
+                      </div>
+                      <span className="block text-[11px] text-text-muted">Invoke skills with /</span>
                     </button>
 
-                    <button type="button" onClick={() => { setAttachMenuOpen(false); setToolsModalOpen(true); setToolSearch(""); setToolCategory("all"); }} className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
-                      <span className="flex items-center gap-3 min-w-0"><Wrench className="size-4 text-primary shrink-0" /><span className="min-w-0"><span className="block font-semibold">Tools</span><span className="block text-[11px] text-text-muted mt-0.5">{mode === "agent" ? "Agent tools & approval rules" : "Enabled tools in chat"}</span></span></span>
-                      <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10.5px] font-mono font-semibold shrink-0">{enabledToolCount}</span>
+                    <button type="button" onClick={() => { setAttachMenuOpen(false); setToolsModalOpen(true); setToolSearch(""); setToolCategory("all"); }} className="w-full space-y-1 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="flex items-center gap-2.5 min-w-0"><Wrench className="size-4 text-primary shrink-0" /><span className="font-semibold truncate">Tools</span></span>
+                        <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10.5px] font-mono font-semibold shrink-0">{enabledToolCount}</span>
+                      </div>
+                      <span className="block text-[11px] text-text-muted">{mode === "agent" ? "Agent tools & approval rules" : "Enabled tools in chat"}</span>
                     </button>
                   </div>
 
@@ -3341,13 +3405,16 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                         key={opt.id}
                         type="button"
                         onClick={() => { setMode(opt.id); setModeMenuOpen(false); }}
-                        className={`w-full flex items-start gap-3 px-3.5 py-3 rounded-xl text-left transition-colors cursor-pointer ${mode === opt.id ? "bg-primary/12 text-primary" : "text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"}`}
+                        className={`w-full space-y-1 px-3.5 py-3 rounded-xl text-left transition-colors cursor-pointer ${mode === opt.id ? "bg-primary/12 text-primary" : "text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"}`}
                       >
-                        <Icon className="size-4 mt-0.5 shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between"><p className="text-xs font-semibold">{opt.label}</p>{mode === opt.id && <Check className="size-3.5" />}</div>
-                          <p className="text-[11px] text-text-muted mt-1 leading-relaxed">{opt.desc}</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            <Icon className="size-4 shrink-0" />
+                            <span className="text-xs font-semibold truncate">{opt.label}</span>
+                          </span>
+                          {mode === opt.id && <Check className="size-3.5 shrink-0" />}
                         </div>
+                        <p className="text-[11px] text-text-muted leading-relaxed">{opt.desc}</p>
                       </button>
                     );
                   })}
@@ -3414,15 +3481,19 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                       <span className="hidden sm:inline">Search</span>
                     </button>
                   )}
-                  {mode === "agent" && planMode && (
+                  {mode === "agent" && (
                     <button
                       type="button"
-                      onClick={() => setPlanMode(false)}
-                      className="inline-flex items-center gap-1 h-7 px-2 rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 text-[11px] font-medium cursor-pointer"
-                      title={t("Plan Mode enabled (click to disable)")}
+                      onClick={() => setPlanMode((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-xl border text-[11px] font-semibold transition-all cursor-pointer ${
+                        planMode
+                          ? "border-amber-500/45 bg-amber-500/14 text-amber-600 dark:text-amber-400"
+                          : "glass-pill text-text-muted hover:text-text-main hover:border-amber-500/35"
+                      }`}
+                      title={planMode ? t("Plan Mode enabled (click to disable)") : t("Enable Plan Mode (approve plan before executing)")}
                     >
-                      <ClipboardCheck className="size-3" />
-                      <span className="hidden sm:inline">Plan</span>
+                      <ClipboardCheck className="size-3.5" />
+                      <span className="hidden sm:inline">{planMode ? "Plan On" : "Plan"}</span>
                     </button>
                   )}
                   {thinkingEffort !== "auto" && (
