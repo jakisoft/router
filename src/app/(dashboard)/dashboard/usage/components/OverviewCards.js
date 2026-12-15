@@ -54,19 +54,19 @@ export default function OverviewCards({ stats }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="min-w-0 rounded-2xl glass-card border-primary/25 bg-gradient-to-br from-primary/[0.10] via-transparent to-transparent p-4 flex flex-col justify-between gap-3">
+      <div className="grid min-w-0 grid-cols-2 md:grid-cols-6 lg:grid-cols-12 gap-3">
+        <div className="min-w-0 col-span-1 md:col-span-3 lg:col-span-3 rounded-2xl glass-card border-primary/25 bg-gradient-to-br from-primary/[0.11] via-transparent to-transparent p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider truncate">
+            <span className="text-[10px] sm:text-[11px] font-semibold text-text-muted uppercase tracking-wider truncate">
               Total Requests
             </span>
-            <div className="size-7 rounded-xl bg-primary/14 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
-              <Activity className="size-3.5" />
+            <div className="size-7 sm:size-8 rounded-xl bg-primary/14 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
+              <Activity className="size-3.5 sm:size-4" />
             </div>
           </div>
           <div className="min-w-0">
-            <div className="flex items-baseline gap-2 flex-wrap">
-              <span className="text-xl xl:text-2xl font-bold tracking-tight text-text-main font-mono tabular-nums" title={fmt(totalRequests)}>
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <span className="text-lg sm:text-2xl xl:text-3xl font-bold tracking-tight text-text-main font-mono tabular-nums" title={fmt(totalRequests)}>
                 {fmt(totalRequests)}
               </span>
               {activeCount > 0 && (
@@ -76,89 +76,90 @@ export default function OverviewCards({ stats }) {
                 </span>
               )}
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-              <span className="text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">
+            <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 font-semibold tabular-nums">
                 {successRate}% OK
               </span>
-              <span className="text-text-muted">·</span>
-              <span className="text-text-muted font-mono tabular-nums">
+              <span className="px-2 py-0.5 rounded-full glass-pill text-text-muted font-mono tabular-nums">
                 {fmt(avgTokensPerReq)} tok/req
               </span>
             </div>
           </div>
         </div>
 
-        <div className="min-w-0 rounded-2xl glass-card border-amber-500/25 bg-gradient-to-br from-amber-500/[0.09] via-transparent to-transparent p-4 flex flex-col justify-between gap-3">
+        <div className="min-w-0 col-span-1 md:col-span-3 lg:col-span-3 rounded-2xl glass-card border-amber-500/25 bg-gradient-to-br from-amber-500/[0.10] via-transparent to-transparent p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider truncate">
+            <span className="text-[10px] sm:text-[11px] font-semibold text-text-muted uppercase tracking-wider truncate">
               Estimated Cost
             </span>
-            <div className="size-7 rounded-xl bg-amber-500/14 text-amber-500 ring-1 ring-amber-500/20 flex items-center justify-center shrink-0">
-              <DollarSign className="size-3.5" />
+            <div className="size-7 sm:size-8 rounded-xl bg-amber-500/14 text-amber-500 ring-1 ring-amber-500/20 flex items-center justify-center shrink-0">
+              <DollarSign className="size-3.5 sm:size-4" />
             </div>
           </div>
           <div className="min-w-0">
-            <span className="text-xl xl:text-2xl font-bold tracking-tight text-amber-500 font-mono tabular-nums block truncate" title={`~$${totalCost.toFixed(6)}`}>
+            <span className="text-lg sm:text-2xl xl:text-3xl font-bold tracking-tight text-amber-500 font-mono tabular-nums block truncate" title={`~$${totalCost.toFixed(6)}`}>
               ~{fmtCost(totalCost)}
             </span>
-            <p className="mt-1.5 text-[10.5px] text-text-muted font-mono tabular-nums truncate">
-              ~${avgCostPerReq.toFixed(4)} / req
-            </p>
+            <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
+              <span className="px-2 py-0.5 rounded-full glass-pill text-text-muted font-mono tabular-nums">
+                ~${avgCostPerReq.toFixed(4)}/req
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="min-w-0 rounded-2xl glass-card p-4 flex flex-col justify-between gap-3">
+        <div className="min-w-0 col-span-1 md:col-span-2 lg:col-span-2 rounded-2xl glass-card p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider truncate">
+            <span className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">
               Input Tokens
             </span>
-            <div className="size-7 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+            <div className="size-6 rounded-lg bg-primary/12 text-primary flex items-center justify-center shrink-0">
               <ArrowUpRight className="size-3.5" />
             </div>
           </div>
           <div className="min-w-0">
-            <span className="text-lg xl:text-xl font-bold text-primary block truncate font-mono tabular-nums" title={fmt(totalPrompt)}>
+            <span className="text-[15px] sm:text-base xl:text-lg font-bold text-primary block truncate font-mono tabular-nums" title={fmt(totalPrompt)}>
               {fmt(totalPrompt)}
             </span>
-            <p className="mt-1.5 text-[10.5px] font-mono text-text-muted tabular-nums">
+            <p className="mt-1.5 text-[10px] font-mono text-text-muted tabular-nums">
               {inputShare}% of volume
             </p>
           </div>
         </div>
 
-        <div className="min-w-0 rounded-2xl glass-card p-4 flex flex-col justify-between gap-3">
+        <div className="min-w-0 col-span-1 md:col-span-2 lg:col-span-2 rounded-2xl glass-card p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider truncate">
+            <span className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">
               Cached
             </span>
-            <div className="size-7 rounded-xl bg-sky-500/12 text-sky-500 flex items-center justify-center shrink-0">
+            <div className="size-6 rounded-lg bg-sky-500/12 text-sky-500 flex items-center justify-center shrink-0">
               <Database className="size-3.5" />
             </div>
           </div>
           <div className="min-w-0">
-            <span className="text-lg xl:text-xl font-bold text-sky-500 block truncate font-mono tabular-nums" title={fmt(totalCached)}>
+            <span className="text-[15px] sm:text-base xl:text-lg font-bold text-sky-500 block truncate font-mono tabular-nums" title={fmt(totalCached)}>
               {fmt(totalCached)}
             </span>
-            <p className="mt-1.5 text-[10.5px] font-mono text-sky-500 font-medium tabular-nums">
-              {cacheHitRate}% cache hit
+            <p className="mt-1.5 text-[10px] font-mono text-sky-500 font-semibold tabular-nums">
+              {cacheHitRate}% hit
             </p>
           </div>
         </div>
 
-        <div className="min-w-0 rounded-2xl glass-card p-4 flex flex-col justify-between gap-3 sm:col-span-2 lg:col-span-1">
+        <div className="min-w-0 col-span-2 md:col-span-2 lg:col-span-2 rounded-2xl glass-card p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider truncate">
+            <span className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">
               Output Tokens
             </span>
-            <div className="size-7 rounded-xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
+            <div className="size-6 rounded-lg bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
               <ArrowDownLeft className="size-3.5" />
             </div>
           </div>
           <div className="min-w-0">
-            <span className="text-lg xl:text-xl font-bold text-emerald-500 block truncate font-mono tabular-nums" title={fmt(totalOutput)}>
+            <span className="text-[15px] sm:text-base xl:text-lg font-bold text-emerald-500 block truncate font-mono tabular-nums" title={fmt(totalOutput)}>
               {fmt(totalOutput)}
             </span>
-            <p className="mt-1.5 text-[10.5px] font-mono text-text-muted tabular-nums">
+            <p className="mt-1.5 text-[10px] font-mono text-text-muted tabular-nums">
               {outputShare}% of volume
             </p>
           </div>

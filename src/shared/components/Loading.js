@@ -117,16 +117,22 @@ export function UsagePageSkeleton() {
         <Skeleton className="h-8 w-64 rounded-2xl" />
       </div>
       <div className="flex flex-col gap-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="glass-card rounded-2xl p-4 flex flex-col justify-between gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-6 lg:grid-cols-12 gap-3">
+          {[
+            "col-span-1 md:col-span-3 lg:col-span-3",
+            "col-span-1 md:col-span-3 lg:col-span-3",
+            "col-span-1 md:col-span-2 lg:col-span-2",
+            "col-span-1 md:col-span-2 lg:col-span-2",
+            "col-span-2 md:col-span-2 lg:col-span-2",
+          ].map((span, i) => (
+            <div key={i} className={`${span} glass-card rounded-2xl p-4 flex flex-col justify-between gap-3`}>
               <div className="flex items-center justify-between">
                 <Skeleton className="h-3 w-20" />
                 <Skeleton className="size-7 rounded-xl" />
               </div>
               <div className="space-y-2">
                 <Skeleton className="h-6 w-28" />
-                <Skeleton className="h-3 w-24" />
+                <Skeleton className="h-3 w-20" />
               </div>
             </div>
           ))}
