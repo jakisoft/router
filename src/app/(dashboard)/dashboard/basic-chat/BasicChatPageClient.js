@@ -694,7 +694,10 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         setActiveArtifact((cur) => {
           if (!cur || !cur.path) return cur;
           const live = liveMap.get(cur.path);
-          return live ? { ...cur, ...live } : null;
+          if (!live) return null;
+          if (live.updatedAt === cur.updatedAt && live.size === cur.size) return cur;
+          const { _openMode, _openSeq, ...rest } = cur;
+          return { ...rest, ...live };
         });
       }
     } catch {
@@ -741,6 +744,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
 
   const openWorkspaceStepTarget = useCallback((target) => {
     if (!target) return;
+    const openSeq = Date.now();
     if (target.livePort) {
       setActiveArtifact({
         id: `live_port_${target.livePort}`,
@@ -751,8 +755,9 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         livePreview: true,
         livePort: target.livePort,
         urlPath: target.urlPath || "/",
-        url: `/api/dashboard/chat/preview-proxy/${target.livePort}${target.urlPath || "/"}`,
+        url: `/api/dashboard/chat/preview-proxy/${encodeURIComponent(sessionId || "default")}/${target.livePort}${target.urlPath || "/"}`,
         _openMode: "preview",
+        _openSeq: openSeq,
       });
       setWorkspaceTab("artifact");
       setWorkspaceOpen(true);
@@ -766,7 +771,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
       return;
     }
     const isPreviewTarget = target.toolName === "preview_web";
-    setActiveArtifact({ ...found, _openMode: isPreviewTarget ? "preview" : "code" });
+    setActiveArtifact({ ...found, _openMode: isPreviewTarget ? "preview" : "code", _openSeq: openSeq });
     setWorkspaceTab(isPreviewTarget ? "artifact" : "files");
     setWorkspaceOpen(true);
   }, [workspaceFiles, refreshWorkspace, sessionId]);
@@ -780,7 +785,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
         return [...prev, item];
       });
     }
-    setActiveArtifact(item);
+    setActiveArtifact({ ...item, _openSeq: Date.now() });
     setWorkspaceTab("artifact");
     setWorkspaceOpen(true);
   }, []);

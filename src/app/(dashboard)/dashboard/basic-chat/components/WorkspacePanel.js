@@ -207,6 +207,7 @@ export default function WorkspacePanel({
   const [treeOpen, setTreeOpen] = useState(true);
   const [mobileFilesDrawer, setMobileFilesDrawer] = useState(false);
   const [studioMenuOpen, setStudioMenuOpen] = useState(false);
+  const [studioMenuPos, setStudioMenuPos] = useState({ top: 56, right: 16 });
   const [consoleSub, setConsoleSub] = useState("shell");
   const [detectedPorts, setDetectedPorts] = useState([]);
   const [previewTabs, setPreviewTabs] = useState([]);
@@ -243,7 +244,9 @@ export default function WorkspacePanel({
   const uploadInputRef = useRef(null);
   const uploadFolderInputRef = useRef(null);
   const prevOpenTabRef = useRef({ isOpen: false, activeTab: "" });
+  const lastHandledArtifactKeyRef = useRef("");
   const studioMenuRef = useRef(null);
+  const studioPopoverRef = useRef(null);
 
   const [termCmd, setTermCmd] = useState("");
   const [termCwd, setTermCwd] = useState("workspace");
@@ -279,14 +282,38 @@ export default function WorkspacePanel({
   }, []);
 
   useEffect(() => {
+    if (!studioMenuOpen) return;
     const onDown = (e) => {
-      if (studioMenuRef.current && !studioMenuRef.current.contains(e.target)) {
+      const inBtn = studioMenuRef.current && studioMenuRef.current.contains(e.target);
+      const inPop = studioPopoverRef.current && studioPopoverRef.current.contains(e.target);
+      if (!inBtn && !inPop) {
         setStudioMenuOpen(false);
       }
     };
+    const onEsc = (e) => {
+      if (e.key === "Escape") setStudioMenuOpen(false);
+    };
+    const onResize = () => setStudioMenuOpen(false);
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, []);
+    document.addEventListener("keydown", onEsc);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onEsc);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [studioMenuOpen]);
+
+  useEffect(() => {
+    if (!expandedFull) return;
+    const onEsc = (e) => {
+      if (e.key === "Escape" && !studioMenuOpen && !confirmAction) {
+        setExpandedFull(false);
+      }
+    };
+    document.addEventListener("keydown", onEsc);
+    return () => document.removeEventListener("keydown", onEsc);
+  }, [expandedFull, studioMenuOpen, confirmAction]);
 
   const loadItemContent = useCallback(async (item, forceReload = false) => {
     const key = getItemKey(item);
@@ -508,18 +535,25 @@ export default function WorkspacePanel({
     else if (activeTab === "memory") setCanvasMode("memory");
     else if (activeTab === "files") setCanvasMode("code");
     else if (activeTab === "artifact") {
-      setCanvasMode((isLiveOrInline(artifact) && isPreviewableItem(artifact)) || previewCandidate ? "preview" : "code");
+      setCanvasMode("preview");
     }
-  }, [isOpen, activeTab, artifact, previewCandidate, isLiveOrInline]);
+  }, [isOpen, activeTab]);
 
   useEffect(() => {
-    if (!artifact) return;
+    if (!artifact) {
+      lastHandledArtifactKeyRef.current = "";
+      return;
+    }
+    if (!artifact.livePort && artifact.path && !liveFileMap.has(artifact.path)) return;
+    const sig = `${artifact._openSeq || ""}|${artifact.livePort || ""}|${artifact.urlPath || ""}|${getItemKey(artifact)}|${artifact._openMode || ""}`;
+    if (lastHandledArtifactKeyRef.current === sig) return;
+    lastHandledArtifactKeyRef.current = sig;
+
     if (artifact.livePort) {
       openPortPreviewTab(artifact.livePort, artifact.urlPath || "/", true);
       setCanvasMode("preview");
       return;
     }
-    if (!isLiveOrInline(artifact)) return;
     setSelectedItem(artifact);
     if (artifact._openMode === "code") {
       setCanvasMode("code");
@@ -528,7 +562,7 @@ export default function WorkspacePanel({
       setCanvasMode("preview");
     }
     loadItemContent(artifact, false);
-  }, [artifact, isLiveOrInline, loadItemContent, openPortPreviewTab, openFilePreviewTab]);
+  }, [artifact, liveFileMap, loadItemContent, openPortPreviewTab, openFilePreviewTab]);
 
   useEffect(() => {
     setPreviewTabs((prev) => {
@@ -2686,24 +2720,27 @@ export default function WorkspacePanel({
     </div>
   );
 
-  const renderStudioPopover = () => (
-    <div className="relative" ref={studioMenuRef}>
-      <button
-        type="button"
-        onClick={() => setStudioMenuOpen((v) => !v)}
-        className={`relative size-8.5 rounded-xl inline-flex items-center justify-center cursor-pointer transition-colors ${
-          ["tasks", "skills", "memory"].includes(canvasMode) || studioMenuOpen
-            ? "bg-primary/15 text-primary"
-            : `${mutedTxt} ${hoverItem}`
-        }`}
-        title={t("Tasks, Skills & Memory")}
-      >
-        <SlidersHorizontal className="size-4" />
-        {plan.length > 0 && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary" />}
-      </button>
+  const handleToggleStudioMenu = () => {
+    if (studioMenuOpen) {
+      setStudioMenuOpen(false);
+      return;
+    }
+    const rect = studioMenuRef.current?.getBoundingClientRect();
+    if (rect) {
+      const top = Math.min(window.innerHeight - 220, Math.max(8, Math.round(rect.bottom + 8)));
+      const right = Math.max(8, Math.round(window.innerWidth - rect.right));
+      setStudioMenuPos({ top, right });
+    }
+    setStudioMenuOpen(true);
+  };
 
-      {studioMenuOpen && (
-        <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-56 rounded-2xl glass-menu p-2 space-y-1 scale-in">
+  const studioPopoverPortal = mounted && studioMenuOpen
+    ? createPortal(
+        <div
+          ref={studioPopoverRef}
+          style={{ top: `${studioMenuPos.top}px`, right: `${studioMenuPos.right}px` }}
+          className="fixed z-[95] w-56 rounded-2xl glass-menu p-2 space-y-1 scale-in"
+        >
           {[
             { id: "tasks", label: "Tasks", icon: ListChecks, meta: plan.length ? `${doneTaskCount}/${plan.length}` : "0" },
             { id: "skills", label: "Skills", icon: Wand2, meta: String(skills.length) },
@@ -2747,8 +2784,27 @@ export default function WorkspacePanel({
               </a>
             </>
           )}
-        </div>
-      )}
+        </div>,
+        document.body
+      )
+    : null;
+
+  const renderStudioPopover = () => (
+    <div className="relative" ref={studioMenuRef}>
+      <button
+        type="button"
+        onClick={handleToggleStudioMenu}
+        className={`relative size-8.5 rounded-xl inline-flex items-center justify-center cursor-pointer transition-colors ${
+          ["tasks", "skills", "memory"].includes(canvasMode) || studioMenuOpen
+            ? "bg-primary/15 text-primary"
+            : `${mutedTxt} ${hoverItem}`
+        }`}
+        title={t("Tasks, Skills & Memory")}
+        aria-label={t("Tasks, Skills & Memory")}
+      >
+        <SlidersHorizontal className="size-4" />
+        {plan.length > 0 && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary" />}
+      </button>
     </div>
   );
 
@@ -2781,7 +2837,7 @@ export default function WorkspacePanel({
       <>
         {createPortal(
           <div className={`fixed inset-0 z-[70] h-dvh w-screen flex flex-col overflow-hidden glass-stage ${surface}`}>
-        <header className={`h-14 px-3.5 border-b ${borderCol} ${barBg} flex items-center justify-between gap-2.5 shrink-0`}>
+        <header className={`relative z-30 h-14 px-3.5 border-b ${borderCol} ${barBg} flex items-center justify-between gap-2.5 shrink-0`}>
           <div className={`inline-flex items-center rounded-xl p-1 ${pillTrack}`}>
             {[
               { id: "preview", label: "Preview", icon: Eye },
@@ -2796,6 +2852,7 @@ export default function WorkspacePanel({
                   type="button"
                   onClick={() => {
                     setCanvasMode(tab.id);
+                    onTabChange?.(tab.id === "code" ? "files" : tab.id === "preview" ? "artifact" : "console");
                     if (tab.id === "code") onRefreshFiles?.();
                     if (tab.id === "console") fetchBgProcesses();
                   }}
@@ -2850,6 +2907,7 @@ export default function WorkspacePanel({
       </div>,
           document.body
         )}
+        {studioPopoverPortal}
         {confirmModalPortal}
       </>
     );
@@ -2857,7 +2915,7 @@ export default function WorkspacePanel({
 
   const desktopCard = (
     <div className={`h-full w-full flex flex-col rounded-3xl glass-modal ${surface} overflow-hidden`}>
-      <header className={`h-12 px-3.5 border-b ${borderCol} ${barBg} flex items-center justify-between gap-3 shrink-0 select-none`}>
+      <header className={`relative z-30 h-12 px-3 border-b ${borderCol} ${barBg} flex items-center justify-between gap-2 shrink-0 select-none`}>
         <div className={`inline-flex items-center rounded-xl p-1 shrink-0 ${pillTrack}`}>
           {[
             { id: "preview", label: "Preview", icon: Eye },
@@ -2872,10 +2930,11 @@ export default function WorkspacePanel({
                 type="button"
                 onClick={() => {
                   setCanvasMode(tab.id);
+                  onTabChange?.(tab.id === "code" ? "files" : tab.id === "preview" ? "artifact" : "console");
                   if (tab.id === "code") onRefreshFiles?.();
                   if (tab.id === "console") fetchBgProcesses();
                 }}
-                className={`inline-flex items-center gap-1.5 h-7.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 h-7.5 px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   active ? pillActive : `${mutedTxt} hover:text-text-main`
                 }`}
               >
@@ -2888,7 +2947,7 @@ export default function WorkspacePanel({
         </div>
 
         {canvasMode === "preview" ? (
-          <div className="flex items-center gap-2 min-w-0 flex-1 justify-center max-w-lg">
+          <div className="flex items-center gap-2 min-w-0 flex-1 justify-center max-w-lg overflow-hidden">
             <div className={`hidden xl:inline-flex items-center rounded-xl p-0.5 shrink-0 ${pillTrack}`}>
               {[
                 { id: "desktop", icon: Monitor, label: "Desktop" },
@@ -2915,7 +2974,7 @@ export default function WorkspacePanel({
                 e.preventDefault();
                 handleSubmitPreviewAddress(addressDraft);
               }}
-              className={`flex items-center gap-2 h-8 px-3 rounded-xl border ${borderCol} ${surface} min-w-0 flex-1`}
+              className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl border ${borderCol} ${surface} min-w-0 flex-1 overflow-hidden`}
             >
               {liveServer ? (
                 <span className="size-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title={t("Connected to live web server")} />
@@ -2927,13 +2986,13 @@ export default function WorkspacePanel({
                 value={addressDraft}
                 onChange={(e) => setAddressDraft(e.target.value)}
                 placeholder={t("localhost:3000 or /index.html")}
-                className={`flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none ${strongTxt}`}
+                className={`w-0 flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none ${strongTxt}`}
               />
-              <button type="button" onClick={reloadActivePreviewTab} className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary cursor-pointer`} title={t("Reload")}>
+              <button type="button" onClick={reloadActivePreviewTab} className={`size-5 rounded inline-flex items-center justify-center shrink-0 ${mutedTxt} hover:text-primary cursor-pointer`} title={t("Reload")}>
                 <RotateCw className="size-3" />
               </button>
               {activePreviewExternalUrl && (
-                <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-5 rounded inline-flex items-center justify-center ${mutedTxt} hover:text-primary`} title={t("Open in new tab")}>
+                <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-5 rounded inline-flex items-center justify-center shrink-0 ${mutedTxt} hover:text-primary`} title={t("Open in new tab")}>
                   <ExternalLink className="size-3" />
                 </a>
               )}
@@ -2947,24 +3006,30 @@ export default function WorkspacePanel({
           </div>
         )}
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="relative z-10 flex items-center gap-1 shrink-0">
           {renderStudioPopover()}
           <button
             type="button"
-            onClick={() => setExpandedFull((v) => !v)}
+            onClick={() => {
+              setStudioMenuOpen(false);
+              setExpandedFull((v) => !v);
+            }}
             className={`size-8.5 rounded-xl inline-flex items-center justify-center cursor-pointer ${mutedTxt} ${hoverItem}`}
             title={expandedFull ? t("Dock side-by-side") : t("Expand fullscreen")}
+            aria-label={expandedFull ? t("Dock side-by-side") : t("Expand fullscreen")}
           >
             {expandedFull ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
           </button>
           <button
             type="button"
             onClick={() => {
+              setStudioMenuOpen(false);
               setExpandedFull(false);
               onClose?.();
             }}
             className={`size-8.5 rounded-xl inline-flex items-center justify-center cursor-pointer ${mutedTxt} hover:text-rose-400`}
             title={t("Close Workspace")}
+            aria-label={t("Close Workspace")}
           >
             <X className="size-4" />
           </button>
@@ -2988,11 +3053,12 @@ export default function WorkspacePanel({
     return (
       <>
         {createPortal(
-          <div className="fixed inset-0 z-[65] p-3 sm:p-4 bg-black/55 backdrop-blur-xs fade-in">
+          <div className="fixed inset-0 z-[85] p-3 sm:p-4 bg-black/55 backdrop-blur-xs fade-in">
             {desktopCard}
           </div>,
           document.body
         )}
+        {studioPopoverPortal}
         {confirmModalPortal}
       </>
     );
@@ -3014,6 +3080,7 @@ export default function WorkspacePanel({
         />
         {desktopCard}
       </aside>
+      {studioPopoverPortal}
       {confirmModalPortal}
     </>
   );
