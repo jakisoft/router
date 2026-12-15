@@ -1,3 +1,8 @@
+## [1.0.1] - 2026-12-15
+
+### Changed
+- **Container-Aware Adaptive KPI Numbers (`AdaptiveNumber`)**: Usage Analytics and IP Security KPI cards now measure actual container width with `ResizeObserver`—displaying full comma-separated numbers on desktop and wide viewports, and automatically switching to compact notation (`K`/`M`/`B`/`T`) only when a narrow container would otherwise truncate into `...` (with exact full values preserved in hover tooltips).
+
 ## [1.0.0] - 2026-12-15
 
 ### Added
