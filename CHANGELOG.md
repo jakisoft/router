@@ -1,3 +1,8 @@
+## [1.1.1] - 2026-12-16
+
+### Changed
+- **Unified Custom Checkbox (`Checkbox`)**: Added a shared custom `Checkbox` component matching the API Key tag selector styling (with `sm`/`md` sizes and `indeterminate` state support) and replaced all native `<input type="checkbox">` controls across the entire dashboard.
+
 ## [1.1.0] - 2026-12-16
 
 ### Added
