@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
-import { Card, Button, Input, Modal, Toggle, Badge, ConfirmModal } from "@/shared/components";
+import { Card, Button, Input, Modal, Toggle, Badge, ConfirmModal, PromptInjectionSkeleton } from "@/shared/components";
 import TagMultiSelect from "@/app/(dashboard)/dashboard/endpoint/components/TagMultiSelect";
 import {
   Plus,
@@ -70,52 +70,6 @@ function TextMetrics({ text }) {
     <span className="text-[11px] font-mono text-text-muted">
       {chars.toLocaleString()} chars · {lines.toLocaleString()} lines
     </span>
-  );
-}
-
-function PromptInjectionPageSkeleton() {
-  return (
-    <div className="flex min-w-0 flex-col gap-5">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="glass-card rounded-2xl p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <div className="shimmer-skeleton h-3 w-24 rounded-lg" />
-              <div className="shimmer-skeleton size-7 rounded-xl" />
-            </div>
-            <div className="shimmer-skeleton h-7 w-20 rounded-lg" />
-            <div className="shimmer-skeleton h-2.5 w-32 rounded-lg" />
-          </div>
-        ))}
-      </div>
-      <div className="glass-card rounded-2xl p-5 flex flex-col gap-4">
-        <div className="flex items-center justify-between pb-3 border-b border-border/50">
-          <div className="flex items-center gap-3">
-            <div className="shimmer-skeleton size-8 rounded-xl" />
-            <div className="space-y-1.5">
-              <div className="shimmer-skeleton h-3.5 w-44 rounded-lg" />
-              <div className="shimmer-skeleton h-2.5 w-64 rounded-lg" />
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <div className="shimmer-skeleton h-8 w-28 rounded-xl" />
-            <div className="shimmer-skeleton h-8 w-28 rounded-xl" />
-          </div>
-        </div>
-        <div className="space-y-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="shimmer-skeleton h-24 w-full rounded-2xl" />
-          ))}
-        </div>
-      </div>
-      <div className="glass-card rounded-2xl p-5 flex flex-col gap-4">
-        <div className="shimmer-skeleton h-4 w-48 rounded-lg" />
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          <div className="shimmer-skeleton h-28 rounded-xl" />
-          <div className="shimmer-skeleton h-28 rounded-xl" />
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -710,7 +664,7 @@ export default function PromptInjectionPage() {
     legacyKeyRules.length > 0;
 
   if (loading) {
-    return <PromptInjectionPageSkeleton />;
+    return <PromptInjectionSkeleton />;
   }
 
   return (

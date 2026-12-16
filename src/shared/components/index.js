@@ -16,6 +16,11 @@ export {
   ProviderDetailSkeleton,
   EndpointPageSkeleton,
   PromptInjectionSkeleton,
+  ProxyPoolsSkeleton,
+  CliToolsSkeleton,
+  SkillsPageSkeleton,
+  TokenSaverSkeleton,
+  MediaProvidersSkeleton,
   BasicChatSkeleton,
   CombosPageSkeleton,
   QuotaPageSkeleton,
@@ -60,5 +65,6 @@ export { default as ProviderInfoCard } from "./ProviderInfoCard";
 export { default as CapacityBadges } from "./CapacityBadges";
 export { default as SmartPolicyModal } from "./SmartPolicyModal";
 export { default as CommandPalette } from "./CommandPalette";
+export { default as UpdateModal } from "./UpdateModal";
 
 export * from "./layouts";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { GridCardsSkeleton } from "@/shared/components";
+import { CliToolsSkeleton } from "@/shared/components";
 import { CLI_TOOLS, MITM_TOOLS } from "@/shared/constants/cliTools";
 import { MitmLinkCard } from "./components";
 import ToolSummaryCard from "./components/ToolSummaryCard";
@@ -29,7 +29,7 @@ export default function CLIToolsPageClient({ machineId }) {
   }, []);
 
   if (loading) {
-    return <GridCardsSkeleton count={6} cols="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" />;
+    return <CliToolsSkeleton />;
   }
 
   const regularTools = Object.entries(CLI_TOOLS);

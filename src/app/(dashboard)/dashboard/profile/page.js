@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { Card, Button, Toggle, Input } from "@/shared/components";
+import { Card, Button, Toggle, Input, Badge, UpdateModal } from "@/shared/components";
 import Modal, { ConfirmModal } from "@/shared/components/Modal";
 import LanguageSwitcher from "@/shared/components/LanguageSwitcher";
 import { useTheme } from "@/shared/hooks/useTheme";
@@ -34,6 +34,10 @@ export default function ProfilePage() {
   const [dbLoading, setDbLoading] = useState(false);
   const [dbStatus, setDbStatus] = useState({ type: "", message: "" });
   const [dbAuth, setDbAuth] = useState({ open: false, mode: "", password: "" });
+  const [versionInfo, setVersionInfo] = useState(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [activeUpdate, setActiveUpdate] = useState(null);
   const pendingImportRef = useRef(null);
   const [oidcForm, setOidcForm] = useState({
     authMode: "password",
@@ -740,6 +744,36 @@ export default function ProfilePage() {
 
   const observabilityEnabled = settings.enableObservability === true;
 
+  const checkForUpdates = async (force = false) => {
+    setCheckingUpdate(true);
+    try {
+      const res = await fetch(force ? "/api/version?force=1" : "/api/version", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setVersionInfo(data);
+        setActiveUpdate(data?.activeUpdate?.running ? data.activeUpdate : null);
+      }
+    } catch {}
+    finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  useEffect(() => {
+    checkForUpdates(false);
+  }, []);
+
+  const updateTelegramUpdateAlerts = async (enabled) => {
+    setSettings((prev) => ({ ...prev, telegramUpdateAlertsEnabled: enabled }));
+    try {
+      await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ telegramUpdateAlertsEnabled: enabled }),
+      });
+    } catch {}
+  };
+
   const handleShutdown = async () => {
     setIsShuttingDown(true);
     try {
@@ -837,6 +871,99 @@ export default function ProfilePage() {
             )}
           </div>
         </Card>
+
+        <Card>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4 pb-3 border-b border-border/60">
+            <div className="flex items-center gap-3">
+              <div className="size-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]">system_update</span>
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">System Update</h2>
+                <p className="text-xs text-text-muted">Check new releases, run one-click auto-update, and sync progress with Telegram</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <Badge variant={versionInfo?.hasUpdate ? "warning" : "success"}>
+                {activeUpdate?.running
+                  ? `Updating ${Math.round(activeUpdate.percent || 0)}%`
+                  : versionInfo?.hasUpdate
+                    ? `v${versionInfo.latestVersion} Available`
+                    : `v${versionInfo?.currentVersion || APP_CONFIG.version} Latest`}
+              </Badge>
+              {versionInfo?.deployLabel && (
+                <Badge variant="default">{versionInfo.deployLabel}</Badge>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 rounded-xl bg-bg/60 border border-border/70">
+              <div className="min-w-0">
+                <p className="font-medium text-sm text-text-main">
+                  Installed Version: <span className="font-mono text-primary">v{versionInfo?.currentVersion || APP_CONFIG.version}</span>
+                </p>
+                <p className="text-xs text-text-muted mt-0.5">
+                  {versionInfo?.latestVersion
+                    ? versionInfo.hasUpdate
+                      ? `New version v${versionInfo.latestVersion} is ready from ${versionInfo.source || "npm"}.`
+                      : `You are running the latest version (v${versionInfo.latestVersion}).`
+                    : "Click Check Updates to query npm & GitHub Releases."}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon="refresh"
+                  loading={checkingUpdate}
+                  onClick={() => checkForUpdates(true)}
+                >
+                  Check Updates
+                </Button>
+                {(versionInfo?.hasUpdate || activeUpdate?.running) && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon="rocket_launch"
+                    onClick={() => setUpdateModalOpen(true)}
+                  >
+                    {activeUpdate?.running ? "View Progress" : `Update to v${versionInfo.latestVersion}`}
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-start sm:items-center justify-between gap-4 p-3.5 rounded-xl bg-bg/60 border border-border/70">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-sm text-text-main">Telegram Owner Update Alerts</p>
+                <p className="text-xs text-text-muted mt-0.5">
+                  Send a rich notification with release notes and interactive auto-update buttons to the Telegram owner when a new version is published.
+                </p>
+              </div>
+              <Toggle
+                checked={settings.telegramUpdateAlertsEnabled !== false}
+                onChange={() => updateTelegramUpdateAlerts(settings.telegramUpdateAlertsEnabled === false)}
+                disabled={loading}
+              />
+            </div>
+          </div>
+        </Card>
+
+        <UpdateModal
+          isOpen={updateModalOpen}
+          onClose={() => setUpdateModalOpen(false)}
+          versionInfo={versionInfo}
+          initialStatus={activeUpdate}
+          onStatusChange={(nextStatus) => {
+            if (nextStatus?.running) {
+              setActiveUpdate(nextStatus);
+            } else {
+              setActiveUpdate(null);
+              if (nextStatus?.success) checkForUpdates(true);
+            }
+          }}
+        />
 
         <Card>
           <div className="flex items-center gap-3 mb-4">

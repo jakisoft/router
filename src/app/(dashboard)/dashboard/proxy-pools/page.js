@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
-import { Badge, Button, Card, CardSkeleton, Input, Modal, Toggle, ConfirmModal } from "@/shared/components";
+import { Badge, Button, Card, ProxyPoolsSkeleton, Input, Modal, Toggle, ConfirmModal } from "@/shared/components";
 import { useNotificationStore } from "@/store/notificationStore";
 import { filterProxyPools, getVisibleProxyPoolSelection, updateProxyPoolSelection } from "@/shared/utils/proxyPoolSelection";
-import { ChevronUp, ChevronDown, Cloud, UploadCloud, Terminal, Cpu, CheckSquare, FlaskConical, Pencil, Trash2 } from "lucide-react";
+import { parseProxyBatchInput } from "@/shared/utils/proxyImport";
+import { ChevronUp, ChevronDown, Cloud, UploadCloud, Terminal, Cpu, CheckSquare, FlaskConical, Pencil, Trash2, Upload, FileText, X } from "lucide-react";
 
 function getStatusVariant(status) {
   if (status === "active") return "success";
@@ -42,6 +43,11 @@ export default function ProxyPoolsPage() {
   const [editingProxyPool, setEditingProxyPool] = useState(null);
   const [formData, setFormData] = useState(normalizeFormData());
   const [batchImportText, setBatchImportText] = useState("");
+  const [batchUploadMode, setBatchUploadMode] = useState("replace");
+  const [batchFileInfo, setBatchFileInfo] = useState(null);
+  const [batchDragOver, setBatchDragOver] = useState(false);
+  const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0 });
+  const batchFileInputRef = useRef(null);
   const [vercelForm, setVercelForm] = useState({ vercelToken: "", projectName: "vercel-relay" });
   const [cloudflareForm, setCloudflareForm] = useState({ accountId: "", apiToken: "", projectName: "cloudflare-relay" });
   const [denoForm, setDenoForm] = useState({ denoToken: "", orgDomain: "", projectName: "" });
@@ -354,12 +360,40 @@ export default function ProxyPoolsPage() {
 
   const openBatchImportModal = () => {
     setBatchImportText("");
+    setBatchFileInfo(null);
+    setBatchProgress({ current: 0, total: 0 });
     setShowBatchImportModal(true);
   };
 
   const closeBatchImportModal = () => {
     if (importing) return;
     setShowBatchImportModal(false);
+    setBatchDragOver(false);
+  };
+
+  const handleBatchFileLoad = (file) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      notify.error("File size exceeds 2 MB limit");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === "string" ? reader.result : "";
+      if (!content.trim()) {
+        notify.warning("Selected file is empty");
+        return;
+      }
+      setBatchImportText((prev) => {
+        if (batchUploadMode === "append" && prev.trim()) {
+          return `${prev.trimEnd()}\n${content}`;
+        }
+        return content;
+      });
+      setBatchFileInfo({ name: file.name, size: file.size });
+    };
+    reader.onerror = () => notify.error("Failed to read file");
+    reader.readAsText(file);
   };
 
   const openVercelModal = () => {
@@ -502,114 +536,77 @@ export default function ProxyPoolsPage() {
     }
   };
 
-  const parseProxyLine = (line) => {
-    const trimmed = line.trim();
-    if (!trimmed) return null;
-
-    if (trimmed.includes("://")) {
-      const parsed = new URL(trimmed);
-      const hostLabel = parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
-      return {
-        proxyUrl: parsed.toString(),
-        name: `Imported ${hostLabel}`,
-      };
-    }
-
-    const parts = trimmed.split(":");
-    if (parts.length === 4) {
-      const [host, port, username, password] = parts;
-      if (!host || !port || !username || !password) {
-        throw new Error("Invalid host:port:user:pass format");
-      }
-
-      const proxyUrl = `http://${encodeURIComponent(username)}:${encodeURIComponent(password)}@${host}:${port}`;
-      const parsed = new URL(proxyUrl);
-      return {
-        proxyUrl: parsed.toString(),
-        name: `Imported ${host}:${port}`,
-      };
-    }
-
-    throw new Error("Unsupported format");
-  };
+  const batchPreview = useMemo(
+    () => parseProxyBatchInput(batchImportText, proxyPools),
+    [batchImportText, proxyPools]
+  );
 
   const handleBatchImport = async () => {
-    const lines = batchImportText
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-
-    if (lines.length === 0) {
-      notify.warning("Please paste at least one proxy line.");
+    if (!batchImportText.trim()) {
+      notify.warning("Please paste or upload at least one proxy line.");
       return;
     }
 
-    const parsedEntries = [];
-    const invalidLines = [];
-
-    lines.forEach((line, index) => {
-      try {
-        const parsed = parseProxyLine(line);
-        if (parsed) {
-          parsedEntries.push({
-            ...parsed,
-            lineNumber: index + 1,
-          });
-        }
-      } catch (error) {
-        invalidLines.push(`Line ${index + 1}: ${error.message}`);
+    const { entries, duplicates, invalidLines } = batchPreview;
+    if (entries.length === 0) {
+      if (invalidLines.length > 0) {
+        notify.error(`No valid proxies found (${invalidLines.length} invalid line(s)).`);
+      } else if (duplicates.length > 0) {
+        notify.warning(`All ${duplicates.length} proxy entries already exist.`);
+      } else {
+        notify.warning("No valid proxies to import.");
       }
-    });
-
-    if (invalidLines.length > 0) {
-      notify.error(`Invalid proxy format:\n${invalidLines.join("\n")}`);
       return;
     }
 
     setImporting(true);
+    setBatchProgress({ current: 0, total: entries.length });
     try {
-      const existingKeys = new Set(
-        proxyPools.map((pool) => `${(pool.proxyUrl || "").trim()}|||${(pool.noProxy || "").trim()}`)
-      );
-
       let created = 0;
-      let skipped = 0;
       let failed = 0;
+      let done = 0;
+      const queue = [...entries];
+      const concurrency = Math.min(5, queue.length);
 
-      for (const entry of parsedEntries) {
-        const dedupeKey = `${entry.proxyUrl}|||`;
-        if (existingKeys.has(dedupeKey)) {
-          skipped += 1;
-          continue;
+      const worker = async () => {
+        while (queue.length > 0) {
+          const entry = queue.shift();
+          if (!entry) break;
+          try {
+            const res = await fetch("/api/proxy-pools", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: entry.name,
+                proxyUrl: entry.proxyUrl,
+                noProxy: entry.noProxy || "",
+                isActive: true,
+              }),
+            });
+            if (res.ok) created += 1;
+            else failed += 1;
+          } catch {
+            failed += 1;
+          } finally {
+            done += 1;
+            setBatchProgress({ current: done, total: entries.length });
+          }
         }
+      };
 
-        const res = await fetch("/api/proxy-pools", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: entry.name,
-            proxyUrl: entry.proxyUrl,
-            noProxy: "",
-            isActive: true,
-          }),
-        });
-
-        if (res.ok) {
-          created += 1;
-          existingKeys.add(dedupeKey);
-        } else {
-          failed += 1;
-        }
-      }
-
+      await Promise.all(Array.from({ length: concurrency }, worker));
       await fetchProxyPools();
       setShowBatchImportModal(false);
-      notify.success(`Batch import completed: Created ${created}, Skipped ${skipped}, Failed ${failed}`);
+      setBatchFileInfo(null);
+      notify.success(
+        `Batch import done: ${created} created${duplicates.length ? `, ${duplicates.length} duplicate skipped` : ""}${invalidLines.length ? `, ${invalidLines.length} invalid skipped` : ""}${failed ? `, ${failed} failed` : ""}`
+      );
     } catch (error) {
       console.log("Error batch importing proxies:", error);
       notify.error("Batch import failed");
     } finally {
       setImporting(false);
+      setBatchProgress({ current: 0, total: 0 });
     }
   };
 
@@ -619,12 +616,7 @@ export default function ProxyPoolsPage() {
   );
 
   if (loading) {
-    return (
-      <div className="flex w-full flex-col gap-4 sm:gap-6">
-        <CardSkeleton />
-        <CardSkeleton />
-      </div>
-    );
+    return <ProxyPoolsSkeleton />;
   }
 
   return (
@@ -875,24 +867,140 @@ export default function ProxyPoolsPage() {
         isOpen={showBatchImportModal}
         title="Batch Import Proxies"
         onClose={closeBatchImportModal}
+        size="lg"
       >
         <div className="flex flex-col gap-4">
-          <div>
-            <label className="text-sm font-medium text-text-main mb-1 block">Paste Proxy List (One per line)</label>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-sm font-medium text-text-main">Proxy List or File Upload</label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={batchFileInputRef}
+                  type="file"
+                  accept=".txt,.csv,.json,.list,text/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleBatchFileLoad(file);
+                    e.target.value = "";
+                  }}
+                />
+                <select
+                  value={batchUploadMode}
+                  onChange={(e) => setBatchUploadMode(e.target.value)}
+                  disabled={importing}
+                  className="h-7 rounded-lg glass-input px-2 text-[11px] text-text-main focus:outline-none"
+                >
+                  <option value="replace">File: Replace</option>
+                  <option value="append">File: Append</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={importing}
+                  onClick={() => batchFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg glass-pill text-text-main text-[11px] font-medium hover:border-primary/40 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Upload className="size-3" />
+                  <span>Upload .txt / .csv / .json</span>
+                </button>
+              </div>
+            </div>
+
+            {batchFileInfo && (
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-primary/8 border border-primary/20 text-[11px]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="size-3.5 text-primary shrink-0" />
+                  <span className="font-mono truncate text-text-main">{batchFileInfo.name}</span>
+                  <span className="text-text-muted shrink-0">({Math.max(1, Math.round(batchFileInfo.size / 1024))} KB)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBatchFileInfo(null)}
+                  className="text-text-muted hover:text-text-main cursor-pointer"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            )}
+
             <textarea
               value={batchImportText}
               onChange={(e) => setBatchImportText(e.target.value)}
-              placeholder={"http://user:pass@127.0.0.1:7897\n127.0.0.1:7897:user:pass"}
-              className="w-full min-h-[180px] py-2 px-3 text-sm text-text-main bg-white dark:bg-white/5 border border-black/10 dark:border-white/10 rounded-md focus:ring-1 focus:ring-primary/30 focus:border-primary/50 focus:outline-none transition-all"
+              onDragOver={(e) => {
+                e.preventDefault();
+                setBatchDragOver(true);
+              }}
+              onDragLeave={() => setBatchDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setBatchDragOver(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file) handleBatchFileLoad(file);
+              }}
+              disabled={importing}
+              placeholder={"http://user:pass@127.0.0.1:7897\nsocks5://user:pass@host:1080\n127.0.0.1:7897:user:pass\n127.0.0.1:8080\nMy Proxy|http://1.2.3.4:8080\n# Drag & drop .txt, .csv, or .json file here"}
+              className={`w-full min-h-[180px] py-2.5 px-3 text-xs font-mono text-text-main glass-input rounded-2xl focus:ring-2 focus:ring-primary/30 focus:border-primary/50 focus:outline-none transition-all resize-y ${
+                batchDragOver ? "ring-2 ring-primary border-primary bg-primary/5" : ""
+              }`}
             />
-            <p className="text-xs text-text-muted mt-1">
-              Supported formats: protocol://user:pass@host:port, host:port:user:pass
+
+            <p className="text-[11px] text-text-muted leading-relaxed">
+              Supports <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">protocol://user:pass@host:port</code>,{" "}
+              <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">host:port:user:pass</code>,{" "}
+              <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">host:port</code>,{" "}
+              <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">name|proxyUrl</code>, CSV &amp; JSON. Lines starting with <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">#</code> are ignored.
             </p>
+
+            {batchImportText.trim() && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Badge variant="success">Ready: {batchPreview.entries.length}</Badge>
+                {batchPreview.duplicates.length > 0 && (
+                  <Badge variant="default">Duplicates skipped: {batchPreview.duplicates.length}</Badge>
+                )}
+                {batchPreview.invalidLines.length > 0 && (
+                  <Badge variant="error">Invalid lines: {batchPreview.invalidLines.length}</Badge>
+                )}
+              </div>
+            )}
+
+            {batchPreview.invalidLines.length > 0 && (
+              <div className="max-h-24 overflow-y-auto rounded-xl border border-rose-500/20 bg-rose-500/5 px-3 py-2 text-[11px] font-mono text-rose-500 space-y-0.5">
+                {batchPreview.invalidLines.slice(0, 8).map((item) => (
+                  <div key={`${item.lineNumber}-${item.raw}`} className="truncate">
+                    Line {item.lineNumber}: {item.error} ({item.raw})
+                  </div>
+                ))}
+                {batchPreview.invalidLines.length > 8 && (
+                  <div>+{batchPreview.invalidLines.length - 8} more invalid line(s)</div>
+                )}
+              </div>
+            )}
+
+            {importing && batchProgress.total > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between text-xs text-text-muted">
+                  <span>Importing proxies...</span>
+                  <span className="font-mono">{batchProgress.current} / {batchProgress.total}</span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-primary rounded-full transition-all duration-200"
+                    style={{ width: `${Math.round((batchProgress.current / batchProgress.total) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Button fullWidth onClick={handleBatchImport} disabled={!batchImportText.trim() || importing}>
-              {importing ? "Importing..." : "Import"}
+            <Button
+              fullWidth
+              onClick={handleBatchImport}
+              disabled={batchPreview.entries.length === 0 || importing}
+            >
+              {importing
+                ? `Importing ${batchProgress.current}/${batchProgress.total}...`
+                : `Import ${batchPreview.entries.length || ""} ${batchPreview.entries.length === 1 ? "Proxy" : "Proxies"}`.trim()}
             </Button>
             <Button fullWidth variant="ghost" onClick={closeBatchImportModal} disabled={importing}>
               Cancel

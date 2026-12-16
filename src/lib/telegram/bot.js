@@ -7,6 +7,8 @@ import crypto from "node:crypto";
 import { listSecurityEvents } from "@/lib/trustEvents.js";
 import { getAdapter } from "@/lib/db/driver.js";
 import { exportDb, getSettings, updateSettings, getCombos } from "@/lib/db/index.js";
+import { checkLatestVersion } from "@/lib/versionService.js";
+import { startAutoUpdate, getUpdateStatus } from "@/lib/appUpdater.js";
 
 const challenges = globalThis.__jakyrouter_challenges || (globalThis.__jakyrouter_challenges = new Map());
 const telegramHttpsAgent =
@@ -179,7 +181,10 @@ function buildMainMenuMessage() {
       { text: "🛡️ Audit", callback_data: "action:audit" }
     ],
     [
-      { text: "🔄 Refresh", callback_data: "action:menu" },
+      { text: "⬆️ Update", callback_data: "action:update" },
+      { text: "🔄 Refresh", callback_data: "action:menu" }
+    ],
+    [
       { text: "🔒 Reset Sesi", callback_data: "action:lock" }
     ]
   ];
@@ -576,6 +581,220 @@ export async function sendStartupNotification() {
   }
 }
 
+function escapeHtml(text) {
+  return String(text || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function renderProgressBar(pct) {
+  const safe = Math.max(0, Math.min(100, Math.round(pct || 0)));
+  const filled = Math.round(safe / 10);
+  return `[${"█".repeat(filled)}${"░".repeat(10 - filled)}] ${safe}%`;
+}
+
+function buildUpdateProgressHtml(status, fallbackInfo = null) {
+  const current = status?.currentVersion || fallbackInfo?.currentVersion || "?";
+  const target = status?.resolvedVersion || status?.targetVersion || fallbackInfo?.latestVersion || "latest";
+  const title = status?.done
+    ? (status.success ? "✅ <b>JakyRouter Update Selesai</b>" : "❌ <b>JakyRouter Update Gagal</b>")
+    : "🚀 <b>JakyRouter Auto-Update Berjalan</b>";
+
+  const triggerLabel = status?.triggeredBy === "telegram" ? "Telegram Bot" : "Web Dashboard";
+  const steps = Array.isArray(status?.steps) ? status.steps : [];
+  const stepLines = steps.map((s) => {
+    const icon = s.status === "done"
+      ? "✅"
+      : s.status === "active"
+        ? "⏳"
+        : s.status === "error"
+          ? "❌"
+          : s.status === "skipped"
+            ? "⏭️"
+            : "⬜";
+    return `${icon} ${escapeHtml(s.label)}`;
+  });
+
+  const lines = [
+    title,
+    "",
+    `📦 <b>Versi:</b> <code>v${escapeHtml(current)}</code> → <code>v${escapeHtml(target)}</code>`,
+    `⚙️ <b>Mode:</b> ${escapeHtml(fallbackInfo?.deployLabel || status?.mode || "Production")}`,
+    `🧭 <b>Pemicu:</b> ${escapeHtml(triggerLabel)}`,
+    `📊 <b>Progres:</b> <code>${renderProgressBar(status?.percent ?? 5)}</code>`,
+  ];
+
+  if (stepLines.length > 0) {
+    lines.push("", ...stepLines);
+  }
+  if (status?.error) {
+    lines.push("", `⚠️ <b>Error:</b> <code>${escapeHtml(status.error)}</code>`);
+  }
+  const tail = Array.isArray(status?.logTail) ? status.logTail.slice(-6) : [];
+  if (tail.length > 0) {
+    lines.push("", `<blockquote expandable><code>${escapeHtml(tail.join("\n").slice(-700))}</code></blockquote>`);
+  }
+  return lines.join("\n");
+}
+
+function buildUpdateNotificationMessage(info, activeUpdate = null, settings = {}) {
+  const isRunning = Boolean(activeUpdate?.running);
+  const alertsOn = settings.telegramUpdateAlertsEnabled !== false;
+  const publishedStr = info.publishedAt
+    ? new Date(info.publishedAt).toLocaleString("id-ID")
+    : "-";
+
+  const heading = isRunning
+    ? "⏳ Auto-Update Sedang Berjalan"
+    : info.hasUpdate
+      ? `🚀 Pembaruan JakyRouter v${info.latestVersion} Tersedia`
+      : "✅ JakyRouter Sudah Versi Terbaru";
+
+  const summaryText = isRunning
+    ? `Proses pembaruan sedang aktif (${Math.round(activeUpdate.percent || 0)}%) — progres juga tersinkron dengan Web Dashboard.`
+    : info.hasUpdate
+      ? `Versi baru v${info.latestVersion} terdeteksi dari ${String(info.source || "npm").toUpperCase()}. Kamu bisa update langsung 1-klik dari sini atau dari Web Dashboard.`
+      : `JakyRouter saat ini sudah menjalankan rilis terbaru v${info.currentVersion}.`;
+
+  const builder = new RichMessage.H()
+    .heading(2, heading)
+    .paragraph(summaryText)
+    .table(
+      [
+        ["Parameter", "Detail"],
+        ["Versi Terpasang", `v${info.currentVersion}`],
+        ["Versi Terbaru", info.latestVersion ? `v${info.latestVersion}` : "-"],
+        ["Sumber Rilis", info.source ? String(info.source).toUpperCase() : "-"],
+        ["Mode Deploy", info.deployLabel || info.deployMode || "-"],
+        ["Auto-Update", info.canAutoUpdate ? "SIAP (AUTO)" : "MANUAL"],
+        ["Notifikasi Auto", alertsOn ? "AKTIF" : "NONAKTIF"],
+        ["Tanggal Rilis", publishedStr],
+      ],
+      { bordered: true, striped: true, hasHeader: true }
+    );
+
+  if (info.releaseNotes) {
+    const shortNotes = info.releaseNotes.length > 520
+      ? `${info.releaseNotes.slice(0, 517).trimEnd()}...`
+      : info.releaseNotes;
+    builder.expandableBlockQuote(shortNotes);
+  }
+
+  builder
+    .divider()
+    .footer("JakyRouter Auto-Updater • Sync Web & Telegram");
+
+  const keyboard = [];
+  if (isRunning) {
+    keyboard.push([{ text: `📡 Lihat Progres (${Math.round(activeUpdate.percent || 0)}%)`, callback_data: "action:update_progress" }]);
+  } else if (info.hasUpdate && info.canAutoUpdate) {
+    keyboard.push([{ text: `🚀 Update Sekarang ke v${info.latestVersion}`, callback_data: "action:update_confirm" }]);
+  }
+
+  const row2 = [];
+  if (info.releaseUrl) {
+    row2.push({ text: "📋 Release Notes", url: info.releaseUrl });
+  }
+  row2.push({ text: "🔄 Cek Ulang", callback_data: "action:update_recheck" });
+  keyboard.push(row2);
+
+  const row3 = [
+    { text: alertsOn ? "🔔 Alert: ON" : "🔕 Alert: OFF", callback_data: "action:update_toggle_alert" },
+  ];
+  if (info.hasUpdate && info.latestVersion) {
+    row3.push({ text: `🔇 Abaikan v${info.latestVersion}`, callback_data: `action:update_skip:${info.latestVersion}` });
+  }
+  keyboard.push(row3);
+  keyboard.push([{ text: "🏠 Menu Utama", callback_data: "action:menu" }]);
+
+  return { html: builder.build(), keyboard: { inline_keyboard: keyboard } };
+}
+
+function buildUpdateConfirmMessage(info) {
+  const html = new RichMessage.H()
+    .heading(2, `⚠️ Konfirmasi Auto-Update v${info.latestVersion}`)
+    .paragraph("JakyRouter akan memperbarui sistem secara otomatis dengan langkah aman berikut:")
+    .taskList(
+      { text: "Backup otomatis database SQLite sebelum update", checked: true },
+      { text: `Ambil rilis terbaru (${info.deployLabel || info.deployMode})`, checked: true },
+      { text: "Build produksi & restart service otomatis", checked: true },
+      { text: "Progres live via edit pesan ini & sinkron ke Web Dashboard", checked: true }
+    )
+    .divider()
+    .footer("Tekan tombol di bawah untuk mulai atau batalkan")
+    .build();
+
+  const keyboard = {
+    inline_keyboard: [
+      [
+        { text: "✅ Ya, Jalankan Update", callback_data: "action:update_execute" },
+        { text: "❌ Batal", callback_data: "action:update" },
+      ],
+    ],
+  };
+
+  return { html, keyboard };
+}
+
+export async function sendUpdateNotificationIfAvailable({ force = false } = {}) {
+  const bot = globalThis.__jakyrouter_bot;
+  const ownerId = getOwnerId();
+  if (!bot || !ownerId) return false;
+
+  const settings = await getSettings();
+  if (settings.telegramUpdateAlertsEnabled === false && !force) return false;
+
+  const info = await checkLatestVersion({ force: true });
+  if (!info.hasUpdate || !info.latestVersion) return false;
+
+  if (!force) {
+    if (settings.telegramSkippedVersion === info.latestVersion) return false;
+    if (settings.telegramLastNotifiedVersion === info.latestVersion) return false;
+  }
+
+  const activeUpdate = getUpdateStatus();
+  const msg = buildUpdateNotificationMessage(info, activeUpdate, settings);
+  await sendWithRetry(() =>
+    bot.telegram.sendRichMessage(ownerId, msg.html, {
+      reply_markup: msg.keyboard,
+    })
+  );
+  await updateSettings({ telegramLastNotifiedVersion: info.latestVersion }).catch(() => {});
+  return true;
+}
+
+function startUpdateCheckScheduler(bot) {
+  const ownerId = getOwnerId();
+  if (!ownerId || !bot) return;
+  if (globalThis.__jakyrouter_updatecheck_timer) {
+    clearInterval(globalThis.__jakyrouter_updatecheck_timer);
+  }
+  if (globalThis.__jakyrouter_updatecheck_boot_timer) {
+    clearTimeout(globalThis.__jakyrouter_updatecheck_boot_timer);
+  }
+
+  const CHECK_INTERVAL_MS = 60 * 60 * 1000;
+  let running = false;
+
+  const checkAndNotify = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await sendUpdateNotificationIfAvailable({ force: false });
+    } catch (err) {
+      console.error("[TelegramBot] Update check error:", formatTelegramError(err));
+    } finally {
+      running = false;
+    }
+  };
+
+  globalThis.__jakyrouter_updatecheck_boot_timer = setTimeout(checkAndNotify, 15000);
+  globalThis.__jakyrouter_updatecheck_boot_timer?.unref?.();
+  globalThis.__jakyrouter_updatecheck_timer = setInterval(checkAndNotify, CHECK_INTERVAL_MS);
+  globalThis.__jakyrouter_updatecheck_timer?.unref?.();
+}
+
 function startAutoBackupScheduler(bot) {
   const ownerId = getOwnerId();
   if (!ownerId) return;
@@ -626,6 +845,7 @@ async function launchWithRetry(bot) {
         attempt = 0;
         console.log("[TelegramBot] Bot polling successfully started");
         startAutoBackupScheduler(bot);
+        startUpdateCheckScheduler(bot);
         if (!globalThis.__jakyrouter_startup_notified) {
           globalThis.__jakyrouter_startup_notified = true;
           sendStartupNotification().catch(() => {});
@@ -719,6 +939,223 @@ export function initTelegramBot() {
     bot.command("backup", async (ctx) => {
       const msg = await buildBackupMenuMessage();
       return ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+    });
+
+    bot.command("update", async (ctx) => {
+      const [info, settings] = await Promise.all([
+        checkLatestVersion({ force: true }),
+        getSettings(),
+      ]);
+      const activeUpdate = getUpdateStatus();
+      const msg = buildUpdateNotificationMessage(info, activeUpdate, settings);
+      return ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+    });
+
+    const handleShowUpdateMenu = async (ctx, forceCheck = false) => {
+      try {
+        await ctx.answerCbQuery(forceCheck ? "Mengecek rilis terbaru..." : "");
+        const draftId = Math.floor(Math.random() * 900000) + 1000;
+        await ctx.sendRichMessageDraft(draftId, new RichMessage.H().thinking("Mengecek versi & rilis terbaru...").build()).catch(() => {});
+        const [info, settings] = await Promise.all([
+          checkLatestVersion({ force: forceCheck }),
+          getSettings(),
+        ]);
+        const activeUpdate = getUpdateStatus();
+        const msg = buildUpdateNotificationMessage(info, activeUpdate, settings);
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:update error:", err.message);
+      }
+    };
+
+    bot.action("action:update", (ctx) => handleShowUpdateMenu(ctx, false));
+    bot.action("action:update_recheck", (ctx) => handleShowUpdateMenu(ctx, true));
+
+    bot.action("action:update_toggle_alert", async (ctx) => {
+      try {
+        const current = await getSettings();
+        const nextEnabled = current.telegramUpdateAlertsEnabled === false;
+        await updateSettings({ telegramUpdateAlertsEnabled: nextEnabled });
+        await ctx.answerCbQuery(nextEnabled ? "Notifikasi update diaktifkan" : "Notifikasi update dimatikan");
+        const info = await checkLatestVersion({ force: false });
+        const activeUpdate = getUpdateStatus();
+        const msg = buildUpdateNotificationMessage(info, activeUpdate, { ...current, telegramUpdateAlertsEnabled: nextEnabled });
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:update_toggle_alert error:", err.message);
+      }
+    });
+
+    bot.action(/^action:update_skip:(.+)$/, async (ctx) => {
+      try {
+        const ver = String(ctx.match[1] || "").trim();
+        if (ver) {
+          await updateSettings({ telegramSkippedVersion: ver });
+        }
+        await ctx.answerCbQuery(`Notifikasi untuk v${ver} diabaikan`);
+        const msg = buildMainMenuMessage();
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:update_skip error:", err.message);
+      }
+    });
+
+    bot.action("action:update_confirm", async (ctx) => {
+      try {
+        await ctx.answerCbQuery();
+        const [info, settings] = await Promise.all([
+          checkLatestVersion({ force: true }),
+          getSettings(),
+        ]);
+        const activeUpdate = getUpdateStatus();
+        if (activeUpdate?.running) {
+          const html = buildUpdateProgressHtml(activeUpdate, info);
+          await ctx.deleteMessage().catch(() => {});
+          await ctx.telegram.sendMessage(ownerId, html, { parse_mode: "HTML", disable_web_page_preview: true });
+          return;
+        }
+        if (!info.hasUpdate) {
+          const msg = buildUpdateNotificationMessage(info, null, settings);
+          await ctx.deleteMessage().catch(() => {});
+          await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+          return;
+        }
+        if (!info.canAutoUpdate) {
+          await ctx.answerCbQuery("Auto-update tidak tersedia pada mode deploy ini", { show_alert: true }).catch(() => {});
+          return;
+        }
+        const msg = buildUpdateConfirmMessage(info);
+        await ctx.deleteMessage().catch(() => {});
+        await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+      } catch (err) {
+        console.error("[TelegramBot] action:update_confirm error:", err.message);
+      }
+    });
+
+    bot.action("action:update_progress", async (ctx) => {
+      try {
+        await ctx.answerCbQuery("Memuat progres terbaru...");
+        const info = await checkLatestVersion({ force: false });
+        const status = getUpdateStatus();
+        if (!status) {
+          const settings = await getSettings();
+          const msg = buildUpdateNotificationMessage(info, null, settings);
+          await ctx.deleteMessage().catch(() => {});
+          await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+          return;
+        }
+        const html = buildUpdateProgressHtml(status, info);
+        const replyMarkup = status.done
+          ? {
+              inline_keyboard: [
+                [
+                  { text: "📊 Status", callback_data: "action:status" },
+                  { text: "🏠 Menu Utama", callback_data: "action:menu" },
+                ],
+              ],
+            }
+          : {
+              inline_keyboard: [
+                [{ text: "🔄 Segarkan Progres", callback_data: "action:update_progress" }],
+              ],
+            };
+        try {
+          await ctx.editMessageText(html, {
+            parse_mode: "HTML",
+            disable_web_page_preview: true,
+            reply_markup: replyMarkup,
+          });
+        } catch {
+          await ctx.deleteMessage().catch(() => {});
+          await ctx.telegram.sendMessage(ownerId, html, {
+            parse_mode: "HTML",
+            disable_web_page_preview: true,
+            reply_markup: replyMarkup,
+          });
+        }
+      } catch (err) {
+        console.error("[TelegramBot] action:update_progress error:", err.message);
+      }
+    });
+
+    bot.action("action:update_execute", async (ctx) => {
+      try {
+        await ctx.answerCbQuery("Memverifikasi versi & memulai auto-update...");
+        const [info, settings] = await Promise.all([
+          checkLatestVersion({ force: true }),
+          getSettings(),
+        ]);
+        const existing = getUpdateStatus();
+        if (existing?.running) {
+          const html = buildUpdateProgressHtml(existing, info);
+          await ctx.deleteMessage().catch(() => {});
+          await ctx.telegram.sendMessage(ownerId, html, {
+            parse_mode: "HTML",
+            disable_web_page_preview: true,
+            reply_markup: {
+              inline_keyboard: [[{ text: "🔄 Segarkan Progres", callback_data: "action:update_progress" }]],
+            },
+          });
+          return;
+        }
+
+        if (!info.hasUpdate) {
+          const msg = buildUpdateNotificationMessage(info, null, settings);
+          await ctx.deleteMessage().catch(() => {});
+          await ctx.sendRichMessage(msg.html, { reply_markup: msg.keyboard });
+          return;
+        }
+
+        await ctx.deleteMessage().catch(() => {});
+        const initialHtml = buildUpdateProgressHtml(
+          {
+            currentVersion: info.currentVersion,
+            targetVersion: info.latestVersion || "",
+            mode: info.deployMode,
+            triggeredBy: "telegram",
+            percent: 5,
+            done: false,
+            steps: [],
+            logTail: ["Menyiapkan worker auto-updater..."],
+          },
+          info
+        );
+
+        const sent = await ctx.telegram.sendMessage(ownerId, initialHtml, {
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+        });
+
+        const result = await startAutoUpdate({
+          triggeredBy: "telegram",
+          targetVersion: info.latestVersion || "",
+          telegramMessageId: sent?.message_id || null,
+        });
+
+        if (!result.ok) {
+          const errHtml = [
+            "❌ <b>Auto-Update Dibatalkan</b>",
+            "",
+            `⚠️ <b>Alasan:</b> <code>${escapeHtml(result.error || "Unknown error")}</code>`,
+            result.manualCmd ? `\n💻 <b>Perintah Manual:</b>\n<code>${escapeHtml(result.manualCmd)}</code>` : "",
+          ].filter(Boolean).join("\n");
+
+          if (sent?.message_id) {
+            await ctx.telegram.editMessageText(ownerId, sent.message_id, undefined, errHtml, {
+              parse_mode: "HTML",
+              disable_web_page_preview: true,
+              reply_markup: {
+                inline_keyboard: [[{ text: "🏠 Menu Utama", callback_data: "action:menu" }]],
+              },
+            }).catch(() => {});
+          }
+        }
+      } catch (err) {
+        console.error("[TelegramBot] action:update_execute error:", err.message);
+      }
     });
 
     bot.action("action:backup", async (ctx) => {

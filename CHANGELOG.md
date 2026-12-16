@@ -1,3 +1,14 @@
+## [1.1.0] - 2026-12-16
+
+### Added
+- **File Upload & Drag-and-Drop for Proxy Pools & Bulk API Keys**: Upload `.txt`, `.csv`, or `.json` files (or drag & drop directly onto the editor) with `Replace` / `Append` mode, automatic deduplication, live preview badges (`Ready`, `Duplicates skipped`, `Invalid lines`), comment line filtering, and real-time import progress bars.
+- **Universal One-Click Auto-Updater with Live Progress**: Auto-detects deployment mode (`Git + PM2`, `Git Source`, `NPM Global CLI`, or `Docker`), creates a pre-update SQLite database snapshot automatically, streams live step-by-step progress & console output via `/api/version/update/status` into the Web Dashboard `UpdateModal`, and auto-reconnects + reloads after restart.
+- **Telegram Owner Rich Update Notifier & Live Edit-Message Progress**: Background update watcher sends interactive Rich Messages with release notes and 2-tap auto-update confirmation (`🚀 Update Sekarang`, `📋 Release Notes`, `🔇 Abaikan Versi`, `🔔 Toggle Alert`, `/update` command). Update progress is edited in-place on a single Telegram message and stays fully synchronized with the Web Dashboard whether triggered from Web or Telegram.
+- **System Update Card in Settings**: Dedicated card in Dashboard Settings for manual update checks, live progress viewing, and Telegram update alert toggles.
+
+### Changed
+- **Precision Layout-Matched Shimmer Skeletons**: Added dedicated skeletons (`ProxyPoolsSkeleton`, `CliToolsSkeleton`, `SkillsPageSkeleton`, `TokenSaverSkeleton`, `MediaProvidersSkeleton`) and aligned `UsagePageSkeleton`, `ProvidersPageSkeleton`, `EndpointPageSkeleton`, `PromptInjectionSkeleton`, `IpSecuritySkeleton`, `ProfilePageSkeleton`, `QuotaPageSkeleton`, and `ConsoleLogSkeleton` to match actual page grids and rows with zero layout shift.
+
 ## [1.0.1] - 2026-12-15
 
 ### Changed

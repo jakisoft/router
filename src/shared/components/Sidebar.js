@@ -23,10 +23,10 @@ import {
   Laptop,
   Settings,
   ChevronDown,
-  Copy,
   PowerOff,
-  Radio,
   MessageSquare,
+  Loader2,
+  Rocket,
 } from "lucide-react";
 import { cn } from "@/shared/utils/cn";
 import { APP_CONFIG, UPDATER_CONFIG } from "@/shared/constants/config";
@@ -35,7 +35,7 @@ import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import useSettingsStore from "@/store/settingsStore";
 import BrandLogo from "./BrandLogo";
 import Button from "./Button";
-import { ConfirmModal } from "./Modal";
+import UpdateModal from "./UpdateModal";
 
 const VISIBLE_MEDIA_KINDS = ["embedding", "image", "video", "tts", "stt", "systemone"];
 const COMBINED_WEB_ITEM = { id: "web", label: "Web Fetch & Search", Icon: Globe, href: "/dashboard/media-providers/web" };
@@ -66,14 +66,13 @@ const systemItems = [
 export default function Sidebar({ onClose }) {
   const pathname = usePathname();
   const [mediaOpen, setMediaOpen] = useState(() => pathname.startsWith("/dashboard/media-providers"));
-  const [isDisconnected, setIsDisconnected] = useState(false);
+  const [isDisconnected] = useState(false);
   const [updateInfo, setUpdateInfo] = useState(null);
+  const [activeUpdate, setActiveUpdate] = useState(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
-  const [isUpdating, setIsUpdating] = useState(false);
-  const [shutdownCountdown, setShutdownCountdown] = useState(0);
   const [enableTranslator, setEnableTranslator] = useState(false);
   const { copied, copy } = useCopyToClipboard(2000);
-  const INSTALL_CMD = UPDATER_CONFIG.installCmdLatest;
+  const INSTALL_CMD = updateInfo?.manualCmd || UPDATER_CONFIG.installCmdLatest;
 
   useEffect(() => {
     useSettingsStore.getState().fetchSettings().then((data) => {
@@ -82,15 +81,26 @@ export default function Sidebar({ onClose }) {
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const fetchVersion = () => {
       fetch("/api/version")
         .then((res) => res.json())
         .then((data) => {
-          if (data.hasUpdate) setUpdateInfo(data);
+          if (data?.activeUpdate?.running) {
+            setActiveUpdate(data.activeUpdate);
+            setUpdateInfo(data);
+          } else {
+            setActiveUpdate(null);
+            if (data?.hasUpdate) setUpdateInfo(data);
+          }
         })
         .catch(() => {});
-    }, 2500);
-    return () => clearTimeout(timer);
+    };
+    const timer = setTimeout(fetchVersion, 1800);
+    const interval = setInterval(fetchVersion, 60000);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(interval);
+    };
   }, []);
 
   const isActive = (href) => {
@@ -98,34 +108,6 @@ export default function Sidebar({ onClose }) {
       return pathname === "/dashboard" || pathname.startsWith("/dashboard/endpoint");
     }
     return pathname.startsWith(href);
-  };
-
-  const handleUpdate = () => {
-    setShowUpdateModal(false);
-    setIsUpdating(true);
-  };
-
-  const handleCopyAndShutdown = async () => {
-    try {
-      await navigator.clipboard.writeText(INSTALL_CMD);
-    } catch {}
-    copy(INSTALL_CMD);
-    let remaining = UPDATER_CONFIG.shutdownCountdownSec;
-    setShutdownCountdown(remaining);
-    const timer = setInterval(() => {
-      remaining -= 1;
-      setShutdownCountdown(remaining);
-      if (remaining <= 0) {
-        clearInterval(timer);
-        fetch("/api/version/shutdown", { method: "POST" }).catch(() => {});
-        setIsDisconnected(true);
-      }
-    }, 1000);
-  };
-
-  const handleCancelUpdate = () => {
-    setIsUpdating(false);
-    setShutdownCountdown(0);
   };
 
   const itemClass = (active) =>
@@ -162,21 +144,44 @@ export default function Sidebar({ onClose }) {
             </div>
           </Link>
 
-          {updateInfo && (
+          {activeUpdate?.running ? (
+            <button
+              type="button"
+              onClick={() => setShowUpdateModal(true)}
+              className="flex flex-col gap-1.5 rounded-2xl p-2.5 bg-primary/12 border border-primary/25 text-left hover:bg-primary/18 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary">
+                  <Loader2 className="size-3 animate-spin" />
+                  Updating... {Math.round(activeUpdate.percent || 0)}%
+                </span>
+                <span className="text-[10px] font-mono text-text-muted">View</span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-primary rounded-full transition-all duration-300"
+                  style={{ width: `${Math.max(8, Math.round(activeUpdate.percent || 0))}%` }}
+                />
+              </div>
+            </button>
+          ) : updateInfo?.hasUpdate && (
             <div className="flex flex-col gap-1.5 rounded-2xl p-2.5 bg-emerald-500/10 border border-emerald-500/20">
-              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                Update available: v{updateInfo.latestVersion}
-              </span>
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  <Rocket className="size-3" />
+                  Update: v{updateInfo.latestVersion}
+                </span>
+              </div>
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => setShowUpdateModal(true)}
-                  className="px-2.5 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold transition-colors cursor-pointer"
+                  className="px-2.5 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold transition-colors cursor-pointer shrink-0"
                 >
                   Update
                 </button>
                 <button
                   onClick={() => copy(INSTALL_CMD)}
-                  title="Copy install command"
+                  title="Copy update command"
                   className="flex-1 text-left hover:opacity-80 transition-opacity cursor-pointer min-w-0"
                 >
                   <code className="block text-[9px] text-emerald-700 dark:text-emerald-300 font-mono truncate">
@@ -321,41 +326,35 @@ export default function Sidebar({ onClose }) {
         </div>
       </aside>
 
-      <ConfirmModal
+      <UpdateModal
         isOpen={showUpdateModal}
         onClose={() => setShowUpdateModal(false)}
-        onConfirm={handleUpdate}
-        title="Update JakyRouter"
-        message={`Show install command for v${updateInfo?.latestVersion || ""}? You can copy it and shutdown to install manually.`}
-        confirmText="Show Command"
-        cancelText="Cancel"
-        variant="primary"
+        versionInfo={updateInfo}
+        initialStatus={activeUpdate}
+        onStatusChange={(nextStatus) => {
+          if (nextStatus?.running) {
+            setActiveUpdate(nextStatus);
+          } else {
+            setActiveUpdate(null);
+            if (nextStatus?.success) {
+              setUpdateInfo((prev) => (prev ? { ...prev, hasUpdate: false } : prev));
+            }
+          }
+        }}
       />
 
-      {(isDisconnected || isUpdating) && (
+      {isDisconnected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-6">
-          {isUpdating ? (
-            <ManualUpdatePanel
-              latestVersion={updateInfo?.latestVersion}
-              installCmd={INSTALL_CMD}
-              copied={copied}
-              onCopyAndShutdown={handleCopyAndShutdown}
-              onCancel={handleCancelUpdate}
-              countdown={shutdownCountdown}
-              isDisconnected={isDisconnected}
-            />
-          ) : (
-            <div className="glass-modal rounded-3xl text-center p-8 max-w-sm w-full">
-              <div className="flex items-center justify-center size-16 rounded-2xl bg-rose-500/15 text-rose-500 mx-auto mb-4">
-                <PowerOff className="size-8" />
-              </div>
-              <h2 className="text-xl font-semibold text-text-main mb-2">Server Disconnected</h2>
-              <p className="text-sm text-text-muted mb-6">The proxy server has been stopped.</p>
-              <Button variant="secondary" fullWidth onClick={() => globalThis.location.reload()}>
-                Reload Page
-              </Button>
+          <div className="glass-modal rounded-3xl text-center p-8 max-w-sm w-full">
+            <div className="flex items-center justify-center size-16 rounded-2xl bg-rose-500/15 text-rose-500 mx-auto mb-4">
+              <PowerOff className="size-8" />
             </div>
-          )}
+            <h2 className="text-xl font-semibold text-text-main mb-2">Server Disconnected</h2>
+            <p className="text-sm text-text-muted mb-6">The proxy server has been stopped.</p>
+            <Button variant="secondary" fullWidth onClick={() => globalThis.location.reload()}>
+              Reload Page
+            </Button>
+          </div>
         </div>
       )}
     </>
@@ -364,63 +363,4 @@ export default function Sidebar({ onClose }) {
 
 Sidebar.propTypes = {
   onClose: PropTypes.func,
-};
-
-function ManualUpdatePanel({ latestVersion, installCmd, copied, onCopyAndShutdown, onCancel, countdown, isDisconnected }) {
-  const isCountingDown = countdown > 0;
-  return (
-    <div className="w-full max-w-lg rounded-3xl glass-modal p-6">
-      <div className="flex items-center gap-3 mb-4 min-w-0">
-        <div className="flex items-center justify-center size-11 shrink-0 rounded-2xl bg-amber-500/15 text-amber-500">
-          <Copy className="size-5" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold text-text-main">Update JakyRouter{latestVersion ? ` to v${latestVersion}` : ""}</h2>
-          <p className="text-xs text-text-muted">
-            {isDisconnected
-              ? "Server stopped. Paste the command into a terminal to install."
-              : isCountingDown
-              ? `Command copied. Server will stop in ${countdown}s...`
-              : "Click the button below to copy the install command and shutdown."}
-          </p>
-        </div>
-      </div>
-
-      <p className="text-xs font-medium text-text-muted mb-2">Install command:</p>
-      <div className="w-full px-3.5 py-2.5 rounded-xl glass-subcard mb-4">
-        <code className="text-xs font-mono text-primary break-all">{installCmd}</code>
-      </div>
-
-      <ol className="text-xs text-text-muted space-y-1 list-decimal list-inside mb-5">
-        <li>Click <strong className="text-text-main">Copy &amp; Shutdown</strong> below.</li>
-        <li>Paste the command into your terminal and press Enter.</li>
-        <li>Run <code className="px-1.5 py-0.5 rounded-md glass-pill text-emerald-500">jakyrouter</code> again after install.</li>
-      </ol>
-
-      {isDisconnected ? (
-        <Button variant="secondary" fullWidth onClick={() => globalThis.location.reload()}>
-          Reload Page
-        </Button>
-      ) : (
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={onCancel} disabled={isCountingDown}>
-            Cancel
-          </Button>
-          <Button variant="primary" fullWidth onClick={onCopyAndShutdown} disabled={isCountingDown}>
-            {copied ? "Copied — shutting down..." : isCountingDown ? `Shutting down in ${countdown}s` : "Copy & Shutdown"}
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-ManualUpdatePanel.propTypes = {
-  latestVersion: PropTypes.string,
-  installCmd: PropTypes.string.isRequired,
-  copied: PropTypes.bool,
-  onCopyAndShutdown: PropTypes.func.isRequired,
-  onCancel: PropTypes.func.isRequired,
-  countdown: PropTypes.number,
-  isDisconnected: PropTypes.bool,
 };

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import PropTypes from "prop-types";
 import { Button, Badge, Input, Modal, Select } from "@/shared/components";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
-import { planBulkAdd } from "@/shared/utils/bulkAdd";
+import { planBulkImport } from "@/shared/utils/bulkAdd";
+import { Upload, FileText, X } from "lucide-react";
 
 const BULK_PLACEHOLDER = `name1|sk-key1\nname2|sk-key2\nsk-key-only-auto-named`;
 
@@ -97,7 +98,46 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
 
   const [mode, setMode] = useState("single");
   const [bulkText, setBulkText] = useState("");
+  const [bulkUploadMode, setBulkUploadMode] = useState("replace");
+  const [bulkFileInfo, setBulkFileInfo] = useState(null);
+  const [bulkFileError, setBulkFileError] = useState("");
+  const [bulkDragOver, setBulkDragOver] = useState(false);
+  const [bulkValidate, setBulkValidate] = useState(true);
+  const [bulkProgress, setBulkProgress] = useState({ current: 0, total: 0 });
   const [bulkResult, setBulkResult] = useState(null);
+  const bulkFileInputRef = useRef(null);
+
+  const bulkPlan = useMemo(
+    () => planBulkImport(bulkText, existingNames, { isCloudflareAi }),
+    [bulkText, existingNames, isCloudflareAi]
+  );
+
+  const handleBulkFileLoad = (file) => {
+    if (!file) return;
+    setBulkFileError("");
+    if (file.size > 2 * 1024 * 1024) {
+      setBulkFileError("File size exceeds 2 MB limit");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === "string" ? reader.result : "";
+      if (!content.trim()) {
+        setBulkFileError("Selected file is empty");
+        return;
+      }
+      setBulkText((prev) => {
+        if (bulkUploadMode === "append" && prev.trim()) {
+          return `${prev.trimEnd()}\n${content}`;
+        }
+        return content;
+      });
+      setBulkFileInfo({ name: file.name, size: file.size });
+      setBulkResult(null);
+    };
+    reader.onerror = () => setBulkFileError("Failed to read file");
+    reader.readAsText(file);
+  };
 
   const buildProviderSpecificData = () => {
     if (isOllamaLocal && formData.ollamaHostUrl.trim()) {
@@ -195,48 +235,67 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   };
 
   const handleBulkSubmit = async () => {
-    const lines = bulkText.split("\n");
-    if (!lines.length) return;
-    const plan = planBulkAdd(lines, existingNames, { isCloudflareAi });
+    const plan = bulkPlan.entries;
     if (!plan.length) return;
     setSaving(true);
     setBulkResult(null);
+    setBulkProgress({ current: 0, total: plan.length });
     let success = 0;
     let failed = 0;
-    for (const entry of plan) {
-      try {
-        let isValid = false;
+    let done = 0;
+    const queue = [...plan];
+    const concurrency = Math.min(4, queue.length);
+
+    const worker = async () => {
+      while (queue.length > 0) {
+        const entry = queue.shift();
+        if (!entry) break;
         try {
-          const vres = await fetch("/api/providers/validate", {
+          let isValid = false;
+          if (bulkValidate) {
+            try {
+              const vres = await fetch("/api/providers/validate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  provider,
+                  apiKey: entry.apiKey,
+                  ...(entry.providerSpecificData ? { providerSpecificData: entry.providerSpecificData } : {}),
+                }),
+              });
+              const vdata = await vres.json().catch(() => ({}));
+              isValid = !!vdata.valid;
+            } catch {
+              isValid = false;
+            }
+          }
+          const res = await fetch("/api/providers", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ provider, apiKey: entry.apiKey }),
+            body: JSON.stringify({
+              provider,
+              apiKey: entry.apiKey,
+              name: entry.name,
+              priority: 1,
+              testStatus: isValid ? "active" : "unknown",
+              ...(entry.providerSpecificData ? { providerSpecificData: entry.providerSpecificData } : {}),
+            }),
           });
-          const vdata = await vres.json().catch(() => ({}));
-          isValid = !!vdata.valid;
+          if (res.ok) success += 1;
+          else failed += 1;
         } catch {
-          isValid = false;
+          failed += 1;
+        } finally {
+          done += 1;
+          setBulkProgress({ current: done, total: plan.length });
         }
-        const res = await fetch("/api/providers", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            provider,
-            apiKey: entry.apiKey,
-            name: entry.name,
-            priority: 1,
-            testStatus: isValid ? "active" : "unknown",
-            ...(entry.providerSpecificData ? { providerSpecificData: entry.providerSpecificData } : {}),
-          }),
-        });
-        if (res.ok) success++;
-        else failed++;
-      } catch {
-        failed++;
       }
-    }
+    };
+
+    await Promise.all(Array.from({ length: concurrency }, worker));
     setSaving(false);
-    setBulkResult({ success, failed });
+    setBulkProgress({ current: 0, total: 0 });
+    setBulkResult({ success, failed, duplicates: bulkPlan.duplicateCount });
     if (success > 0 && onBulkDone) onBulkDone();
   };
 
@@ -273,30 +332,142 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
         )}
 
         {mode === "bulk" && (
-          <div className="flex flex-col gap-4">
-            <p className="text-xs text-text-muted leading-relaxed">
-              {isCloudflareAi
-                ? <>One key per line. Format: <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">name|apiKey|accountId</code> or <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">apiKey</code>.</>
-                : provider === "qoder" || provider === "qoder-cn"
-                  ? <>One PAT per line. Format: <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">name|pt-...</code> or <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">pt-...</code>.</>
-                  : <>One key per line. Format: <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">name|apiKey</code> or <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">apiKey</code>.</>
-              }
-            </p>
+          <div className="flex flex-col gap-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-text-muted leading-relaxed">
+                {isCloudflareAi
+                  ? <>Format: <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">name|apiKey|accountId</code>, CSV, or JSON.</>
+                  : provider === "qoder" || provider === "qoder-cn"
+                    ? <>Format: <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">name|pt-...</code>, <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">pt-...</code>, CSV, or JSON.</>
+                    : <>Format: <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">name|apiKey</code>, <code className="px-1.5 py-0.5 rounded-md bg-surface-2 font-mono">apiKey</code>, CSV, or JSON.</>
+                }
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={bulkFileInputRef}
+                  type="file"
+                  accept=".txt,.csv,.json,text/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleBulkFileLoad(file);
+                    e.target.value = "";
+                  }}
+                />
+                <select
+                  value={bulkUploadMode}
+                  onChange={(e) => setBulkUploadMode(e.target.value)}
+                  disabled={saving}
+                  className="h-7 rounded-lg glass-input px-2 text-[11px] text-text-main focus:outline-none"
+                >
+                  <option value="replace">File: Replace</option>
+                  <option value="append">File: Append</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => bulkFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg glass-pill text-text-main text-[11px] font-medium hover:border-primary/40 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Upload className="size-3" />
+                  <span>Upload .txt / .csv / .json</span>
+                </button>
+              </div>
+            </div>
+
+            {bulkFileInfo && (
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-primary/8 border border-primary/20 text-[11px]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="size-3.5 text-primary shrink-0" />
+                  <span className="font-mono truncate text-text-main">{bulkFileInfo.name}</span>
+                  <span className="text-text-muted shrink-0">({Math.max(1, Math.round(bulkFileInfo.size / 1024))} KB)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBulkFileInfo(null)}
+                  className="text-text-muted hover:text-text-main cursor-pointer"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            )}
+
+            {bulkFileError && (
+              <div className="text-xs font-medium px-3 py-2 rounded-xl bg-rose-500/10 text-rose-500">
+                {bulkFileError}
+              </div>
+            )}
+
             <textarea
-              className="glass-input w-full rounded-2xl p-4 text-xs font-mono text-text-main resize-y min-h-[160px] focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/40"
-              placeholder={bulkPlaceholder}
+              className={`glass-input w-full rounded-2xl p-4 text-xs font-mono text-text-main resize-y min-h-[160px] focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500/40 transition-all ${
+                bulkDragOver ? "ring-2 ring-primary border-primary bg-primary/5" : ""
+              }`}
+              placeholder={`${bulkPlaceholder}\n# Or drag & drop .txt, .csv, or .json file here`}
               value={bulkText}
+              disabled={saving}
               onChange={(e) => setBulkText(e.target.value)}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setBulkDragOver(true);
+              }}
+              onDragLeave={() => setBulkDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setBulkDragOver(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file) handleBulkFileLoad(file);
+              }}
             />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {bulkText.trim() && (
+                  <>
+                    <Badge variant="success">Ready: {bulkPlan.entries.length}</Badge>
+                    {bulkPlan.duplicateCount > 0 && (
+                      <Badge variant="default">Duplicates skipped: {bulkPlan.duplicateCount}</Badge>
+                    )}
+                  </>
+                )}
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs text-text-muted cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={bulkValidate}
+                  onChange={(e) => setBulkValidate(e.target.checked)}
+                  disabled={saving}
+                  className="size-3.5 rounded border-black/20 dark:border-white/20"
+                />
+                <span>Validate keys before saving</span>
+              </label>
+            </div>
+
+            {saving && bulkProgress.total > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-text-muted">
+                  <span>{bulkValidate ? "Validating & adding keys..." : "Adding keys..."}</span>
+                  <span className="font-mono">{bulkProgress.current} / {bulkProgress.total}</span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-primary rounded-full transition-all duration-200"
+                    style={{ width: `${Math.round((bulkProgress.current / bulkProgress.total) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             {bulkResult && (
               <div className={`text-xs font-medium px-3.5 py-2.5 rounded-xl ${bulkResult.failed > 0 ? "bg-amber-500/10 text-amber-500" : "bg-emerald-500/10 text-emerald-500"}`}>
-                ✓ {bulkResult.success} added{bulkResult.failed > 0 ? `, ✗ ${bulkResult.failed} failed` : ""}
+                ✓ {bulkResult.success} added{bulkResult.duplicates > 0 ? `, ${bulkResult.duplicates} duplicate skipped` : ""}{bulkResult.failed > 0 ? `, ✗ ${bulkResult.failed} failed` : ""}
               </div>
             )}
             <div className="flex flex-col-reverse sm:flex-row gap-3 pt-3 border-t border-border-subtle">
-              <Button onClick={onClose} variant="ghost" fullWidth>Cancel</Button>
-              <Button onClick={handleBulkSubmit} fullWidth disabled={saving || !bulkText.trim()}>
-                {saving ? "Adding..." : "Add All Keys"}
+              <Button onClick={onClose} variant="ghost" fullWidth disabled={saving}>Cancel</Button>
+              <Button onClick={handleBulkSubmit} fullWidth disabled={saving || bulkPlan.entries.length === 0}>
+                {saving
+                  ? `Adding ${bulkProgress.current}/${bulkProgress.total}...`
+                  : `Add ${bulkPlan.entries.length || ""} ${bulkPlan.entries.length === 1 ? "Key" : "Keys"}`.trim()}
               </Button>
             </div>
           </div>

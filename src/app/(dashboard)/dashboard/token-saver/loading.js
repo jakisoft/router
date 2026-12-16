@@ -1,5 +1,5 @@
-import { ProfilePageSkeleton } from "@/shared/components/Loading";
+import { TokenSaverSkeleton } from "@/shared/components/Loading";
 
 export default function Loading() {
-  return <ProfilePageSkeleton />;
+  return <TokenSaverSkeleton />;
 }

@@ -1,5 +1,5 @@
-import { CombosPageSkeleton } from "@/shared/components/Loading";
+import { CliToolsSkeleton } from "@/shared/components/Loading";
 
 export default function Loading() {
-  return <CombosPageSkeleton />;
+  return <CliToolsSkeleton />;
 }
