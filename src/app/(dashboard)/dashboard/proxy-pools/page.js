@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
-import { Badge, Button, Card, ProxyPoolsSkeleton, Input, Modal, Toggle, ConfirmModal } from "@/shared/components";
+import { Badge, Button, Card, ProxyPoolsSkeleton, Input, Modal, Select, Toggle, ConfirmModal } from "@/shared/components";
 import { useNotificationStore } from "@/store/notificationStore";
 import { filterProxyPools, getVisibleProxyPoolSelection, updateProxyPoolSelection } from "@/shared/utils/proxyPoolSelection";
 import { parseProxyBatchInput } from "@/shared/utils/proxyImport";
@@ -701,19 +701,22 @@ export default function ProxyPoolsPage() {
 
       <Card>
         <div className="mb-5 flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-xs text-text-muted">
-            Status
-            <select
+          <div className="flex items-center gap-2 text-xs text-text-muted">
+            <span>Status</span>
+            <Select
+              size="sm"
+              searchable={false}
               value={statusFilter}
               disabled={bulkBusy || healthChecking}
               onChange={(event) => { setStatusFilter(event.target.value); clearSelection(); }}
-              className="glass-input h-9 rounded-xl px-3 text-xs font-medium text-text-main"
-            >
-              <option value="all">All</option>
-              <option value="enabled">Enabled</option>
-              <option value="disabled">Disabled</option>
-            </select>
-          </label>
+              options={[
+                { value: "all", label: "All" },
+                { value: "enabled", label: "Enabled" },
+                { value: "disabled", label: "Disabled" },
+              ]}
+              className="w-28"
+            />
+          </div>
           {visiblePools.length > 0 && (
             <label className="flex items-center gap-1.5 text-xs text-text-muted cursor-pointer">
               <input
@@ -885,15 +888,18 @@ export default function ProxyPoolsPage() {
                     e.target.value = "";
                   }}
                 />
-                <select
+                <Select
+                  size="xs"
+                  searchable={false}
                   value={batchUploadMode}
                   onChange={(e) => setBatchUploadMode(e.target.value)}
                   disabled={importing}
-                  className="h-7 rounded-lg glass-input px-2 text-[11px] text-text-main focus:outline-none"
-                >
-                  <option value="replace">File: Replace</option>
-                  <option value="append">File: Append</option>
-                </select>
+                  options={[
+                    { value: "replace", label: "File: Replace" },
+                    { value: "append", label: "File: Append" },
+                  ]}
+                  className="w-28"
+                />
                 <button
                   type="button"
                   disabled={importing}

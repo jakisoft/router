@@ -6,6 +6,7 @@ import { Radio, RefreshCw, Loader2, Clock, ArrowUp, ArrowDown } from "lucide-rea
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
 import Badge from "./Badge";
 import Card from "./Card";
+import Select from "./Select";
 import { UsagePageSkeleton } from "./Loading";
 import OverviewCards from "@/app/(dashboard)/dashboard/usage/components/OverviewCards";
 import UsageTable, { fmt, fmtTime } from "@/app/(dashboard)/dashboard/usage/components/UsageTable";
@@ -544,17 +545,14 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <select
+          <Select
+            size="sm"
+            searchable={false}
             value={tableView}
             onChange={(e) => setTableView(e.target.value)}
-            className="w-full sm:w-auto rounded-xl glass-input px-3 py-1.5 text-xs font-medium text-text-main focus:outline-none cursor-pointer"
-          >
-            {TABLE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            options={TABLE_OPTIONS}
+            className="w-full sm:w-52"
+          />
           <div className="grid grid-cols-2 items-center gap-1 rounded-2xl glass-pill p-1 sm:flex">
             <button
               type="button"

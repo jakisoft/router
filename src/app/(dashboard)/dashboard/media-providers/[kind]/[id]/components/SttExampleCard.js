@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Card } from "@/shared/components";
+import { Card, Select } from "@/shared/components";
 import { getProviderAlias } from "@/shared/constants/providers";
 import { getModelKind } from "@/shared/constants/models";
 import { getModelsByProviderId } from "@/shared/constants/models";
@@ -127,15 +127,13 @@ export function SttExampleCard({ providerId }) {
       <div className="flex flex-col gap-2.5">
         {sttModels.length > 0 ? (
           <Row label="Model">
-            <select
+            <Select
+              size="sm"
               value={selectedModel}
               onChange={(e) => setSelectedModel(e.target.value)}
-              className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
-            >
-              {sttModels.map((m) => (
-                <option key={m.id} value={m.id}>{m.name || m.id}</option>
-              ))}
-            </select>
+              options={sttModels.map((m) => ({ value: m.id, label: m.name || m.id }))}
+              className="w-full"
+            />
           </Row>
         ) : (
           <Row label="Model">
@@ -229,28 +227,32 @@ export function SttExampleCard({ providerId }) {
 
         {allowedParams.includes("response_format") && (
           <Row label="Response Format">
-            <select
+            <Select
+              size="sm"
+              searchable={false}
               value={responseFormat}
               onChange={(e) => setResponseFormat(e.target.value)}
-              className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
-            >
-              {responseFormats.map((format) => <option key={format} value={format}>{format}</option>)}
-            </select>
+              options={responseFormats.map((format) => ({ value: format, label: format }))}
+              className="w-full"
+            />
           </Row>
         )}
 
         {allowedParams.includes("timestamps_granularity") && (
           <Row label="Timestamps">
-            <select
+            <Select
+              size="sm"
+              searchable={false}
               value={granularity}
               onChange={(e) => setGranularity(e.target.value)}
-              className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
-            >
-              <option value="">provider default</option>
-              <option value="word">word</option>
-              <option value="character">character</option>
-              <option value="none">none</option>
-            </select>
+              options={[
+                { value: "", label: "provider default" },
+                { value: "word", label: "word" },
+                { value: "character", label: "character" },
+                { value: "none", label: "none" },
+              ]}
+              className="w-full"
+            />
           </Row>
         )}
 

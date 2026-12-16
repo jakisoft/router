@@ -7,6 +7,7 @@
 - **System Update Card in Settings**: Dedicated card in Dashboard Settings for manual update checks, live progress viewing, and Telegram update alert toggles.
 
 ### Changed
+- **Unified Glassmorphic Custom Dropdown (`Select`)**: Upgraded the shared `Select` component into a portal-mounted glassmorphic dropdown (matching Prompt Injection's TagMultiSelect with auto-search for long lists, keyboard navigation, and viewport-aware flipping) and replaced all native `<select>` elements across the entire dashboard.
 - **Precision Layout-Matched Shimmer Skeletons**: Added dedicated skeletons (`ProxyPoolsSkeleton`, `CliToolsSkeleton`, `SkillsPageSkeleton`, `TokenSaverSkeleton`, `MediaProvidersSkeleton`) and aligned `UsagePageSkeleton`, `ProvidersPageSkeleton`, `EndpointPageSkeleton`, `PromptInjectionSkeleton`, `IpSecuritySkeleton`, `ProfilePageSkeleton`, `QuotaPageSkeleton`, and `ConsoleLogSkeleton` to match actual page grids and rows with zero layout shift.
 
 ## [1.0.1] - 2026-12-15

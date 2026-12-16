@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Card } from "@/shared/components";
+import { Card, Select } from "@/shared/components";
 import { AI_PROVIDERS, MEDIA_PROVIDER_KINDS, getProviderAlias, resolveProviderId } from "@/shared/constants/providers";
 import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
@@ -250,15 +250,13 @@ export function GenericExampleCard({ providerId, kind }) {
       <div className="flex flex-col gap-2.5">
         {kindModels.length > 0 ? (
           <Row label="Model">
-            <select
+            <Select
+              size="sm"
               value={selectedModel}
               onChange={(e) => setSelectedModel(e.target.value)}
-              className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
-            >
-              {kindModels.map((m) => (
-                <option key={m.id} value={m.id}>{m.name || m.id}</option>
-              ))}
-            </select>
+              options={kindModels.map((m) => ({ value: m.id, label: m.name || m.id }))}
+              className="w-full"
+            />
           </Row>
         ) : allowManualModel ? (
           <Row label="Model">
@@ -299,22 +297,20 @@ export function GenericExampleCard({ providerId, kind }) {
 
         {connections.length > 0 && (
           <Row label="Connection">
-            <select
+            <Select
+              size="sm"
               value={pinnedConnectionId}
               onChange={(e) => setPinnedConnectionId(e.target.value)}
-              className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
-            >
-              <option value="">Auto (by priority)</option>
-              {connections.map((c) => {
-                const plan = c.providerSpecificData?.chatgptPlanType;
-                const label = c.email || c.name || c.id.slice(0, 8);
-                return (
-                  <option key={c.id} value={c.id}>
-                    {label}{plan ? ` [${plan}]` : ""}
-                  </option>
-                );
-              })}
-            </select>
+              options={[
+                { value: "", label: "Auto (by priority)" },
+                ...connections.map((c) => {
+                  const plan = c.providerSpecificData?.chatgptPlanType;
+                  const label = c.email || c.name || c.id.slice(0, 8);
+                  return { value: c.id, label: `${label}${plan ? ` [${plan}]` : ""}` };
+                }),
+              ]}
+              className="w-full"
+            />
           </Row>
         )}
 
@@ -435,15 +431,16 @@ export function GenericExampleCard({ providerId, kind }) {
           .map((f) => (
           <Row key={f.key} label={f.label}>
             {f.type === "select" ? (
-              <select
+              <Select
+                size="sm"
                 value={effectiveExtraValues[f.key] ?? ""}
                 onChange={(e) => setExtraValues((s) => ({ ...s, [f.key]: e.target.value }))}
-                className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
-              >
-                {(f.options || []).map((opt) => (
-                  <option key={opt} value={opt}>{opt === "" ? "(default)" : opt}</option>
-                ))}
-              </select>
+                options={(f.options || []).map((opt) => ({
+                  value: opt,
+                  label: opt === "" ? "(default)" : opt,
+                }))}
+                className="w-full"
+              />
             ) : f.type === "text" ? (
               <input
                 type="text"
@@ -503,14 +500,17 @@ export function GenericExampleCard({ providerId, kind }) {
 
         {kind === "image" && (
           <Row label="Output Format">
-            <select
+            <Select
+              size="sm"
+              searchable={false}
               value={imageOutputFormat}
               onChange={(e) => setImageOutputFormat(e.target.value)}
-              className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
-            >
-              <option value="json">JSON (Base64)</option>
-              <option value="binary">Binary File</option>
-            </select>
+              options={[
+                { value: "json", label: "JSON (Base64)" },
+                { value: "binary", label: "Binary File" },
+              ]}
+              className="w-full"
+            />
           </Row>
         )}
 

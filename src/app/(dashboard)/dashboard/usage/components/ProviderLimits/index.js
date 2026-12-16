@@ -6,6 +6,7 @@ import ProviderIcon from "@/shared/components/ProviderIcon";
 import QuotaTable from "./QuotaTable";
 import Toggle from "@/shared/components/Toggle";
 import Tooltip from "@/shared/components/Tooltip";
+import Select from "@/shared/components/Select";
 import {
   parseQuotaData,
   calculatePercentage,
@@ -965,7 +966,9 @@ export default function ProviderLimits() {
               </>
             )}
           </div>
-          <select
+          <Select
+            size="sm"
+            searchable={false}
             value={accountFilter}
             onChange={(event) => {
               const nextValue = event.target.value;
@@ -974,29 +977,21 @@ export default function ProviderLimits() {
               }
               setAccountFilter(nextValue);
             }}
-            className="glass-input h-9 rounded-xl px-2.5 text-xs text-text-primary outline-none transition-colors"
+            options={ACCOUNT_FILTER_OPTIONS}
             aria-label="Filter accounts by status"
-          >
-            {ACCOUNT_FILTER_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            className="w-36"
+          />
 
           {providerFilter === "codex" && (
-            <select
+            <Select
+              size="sm"
+              searchable={false}
               value={quotaSortMode}
               onChange={(event) => setQuotaSortMode(event.target.value)}
-              className="glass-input h-9 rounded-xl px-2.5 text-xs text-text-primary outline-none transition-colors"
+              options={QUOTA_SORT_OPTIONS}
               aria-label="Sort Codex quotas by remaining"
-            >
-              {QUOTA_SORT_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              className="w-40"
+            />
           )}
 
           <button
@@ -1385,7 +1380,9 @@ export default function ProviderLimits() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-text-muted">{connectionsPageSummary}</span>
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <Select
+                size="sm"
+                searchable={false}
                 value={isCustomPageSize ? "custom" : String(pageSize)}
                 onChange={(event) => {
                   const nextValue = event.target.value;
@@ -1397,16 +1394,16 @@ export default function ProviderLimits() {
                     setCustomPageSizeInput(String(nextPageSize));
                   }
                 }}
-                className="h-8 rounded-lg border border-black/10 bg-black/[0.02] px-2 text-xs text-text-primary outline-none transition-colors hover:bg-black/5 dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/10"
+                options={[
+                  ...ACCOUNT_PAGE_SIZE_OPTIONS.map((option) => ({
+                    value: String(option),
+                    label: `${option} / page`,
+                  })),
+                  { value: "custom", label: "Custom" },
+                ]}
                 aria-label="Accounts per page"
-              >
-                {ACCOUNT_PAGE_SIZE_OPTIONS.map((option) => (
-                  <option key={option} value={String(option)}>
-                    {option} / page
-                  </option>
-                ))}
-                <option value="custom">Custom</option>
-              </select>
+                className="w-28"
+              />
               <input
                 type="number"
                 min="1"

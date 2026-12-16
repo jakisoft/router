@@ -20,6 +20,7 @@ import {
 import {
   Card,
   ProvidersPageSkeleton,
+  Select,
   Badge,
   Button,
   Toggle,
@@ -429,20 +430,17 @@ export default function ProvidersPage() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border/80 bg-surface text-xs text-text-main shadow-2xs">
+          <div className="flex items-center gap-1.5">
             <SlidersHorizontal className="size-3.5 text-text-muted shrink-0" />
-            <select
+            <Select
+              size="sm"
+              searchable={false}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-transparent text-xs text-text-main outline-none cursor-pointer pr-1"
+              options={STATUS_FILTER_OPTIONS}
               aria-label="Filter providers by connection status"
-            >
-              {STATUS_FILTER_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value} className="bg-surface text-text-main">
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              className="w-40"
+            />
           </div>
         </div>
       </div>

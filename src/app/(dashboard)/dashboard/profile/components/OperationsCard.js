@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Database, Download, Send, Trash2, Wallet, RefreshCw, CheckCircle2, AlertCircle } from "lucide-react";
-import { Card, Button, Toggle, Input } from "@/shared/components";
+import { Card, Button, Toggle, Input, Select } from "@/shared/components";
 
 function fmtSize(bytes = 0) {
   const n = Number(bytes || 0);
@@ -248,17 +248,20 @@ export default function OperationsCard() {
         </div>
 
         <div className="flex items-center gap-2">
-          <select
+          <Select
+            size="sm"
+            searchable={false}
             value={retentionDays}
             onChange={(e) => setRetentionDays(Number(e.target.value))}
-            className="glass-input h-9 rounded-xl px-3 text-xs font-medium text-text-main flex-1"
-          >
-            <option value={7}>Keep last 7 days</option>
-            <option value={14}>Keep last 14 days</option>
-            <option value={30}>Keep last 30 days</option>
-            <option value={60}>Keep last 60 days</option>
-            <option value={90}>Keep last 90 days</option>
-          </select>
+            options={[
+              { value: 7, label: "Keep last 7 days" },
+              { value: 14, label: "Keep last 14 days" },
+              { value: 30, label: "Keep last 30 days" },
+              { value: 60, label: "Keep last 60 days" },
+              { value: 90, label: "Keep last 90 days" },
+            ]}
+            className="flex-1"
+          />
           <Button
             size="sm"
             variant="secondary"

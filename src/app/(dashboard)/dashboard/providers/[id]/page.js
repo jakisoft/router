@@ -1882,16 +1882,18 @@ export default function ProviderDetailPage() {
               {"Available Models"}
             </h2>
             {providerThinkingLevels && (
-              <select
+              <Select
+                size="xs"
+                searchable={false}
                 value={thinkingMode}
                 onChange={(e) => handleThinkingModeChange(e.target.value)}
                 title={translate("Appends (level) suffix to copied model names")}
-                className="rounded-xl border border-border/70 bg-surface-2/80 px-2.5 py-1 text-xs focus:border-primary focus:outline-none"
-              >
-                {providerThinkingLevels.map((opt) => (
-                  <option key={opt} value={opt}>{`${translate("Thinking")}: ${translate(opt.charAt(0).toUpperCase() + opt.slice(1))}`}</option>
-                ))}
-              </select>
+                options={providerThinkingLevels.map((opt) => ({
+                  value: opt,
+                  label: `${translate("Thinking")}: ${translate(opt.charAt(0).toUpperCase() + opt.slice(1))}`,
+                }))}
+                className="w-40"
+              />
             )}
           </div>
           {!isCompatible && (() => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Card } from "@/shared/components";
+import { Card, Select } from "@/shared/components";
 import { AI_PROVIDERS, getProviderAlias } from "@/shared/constants/providers";
 import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
@@ -352,35 +352,38 @@ export function TtsExampleCard({ providerId }) {
           )}
           {providerId !== "selfhosted-tts" && config.hasModelSelector && (config.modelKey || getModelsByProviderId(providerId).some(m => getModelKind(m) === "tts")) && (
             <Row label="Model">
-              <select
+              <Select
+                size="sm"
                 value={selectedModel}
                 onChange={(e) => setSelectedModel(e.target.value)}
-                className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
-              >
-                {(() => {
-                  const ttsModels = getModelsByProviderId(providerId).filter(m => getModelKind(m) === "tts");
-                  return (ttsModels.length ? ttsModels : getModelsByProviderId(config.modelKey) || []).map((m) => (
-                    <option key={m.id} value={m.id}>{m.name || m.id}</option>
-                  ));
+                options={(() => {
+                  const ttsModels = getModelsByProviderId(providerId).filter((m) => getModelKind(m) === "tts");
+                  return (ttsModels.length ? ttsModels : getModelsByProviderId(config.modelKey) || []).map((m) => ({
+                    value: m.id,
+                    label: m.name || m.id,
+                  }));
                 })()}
-              </select>
+                className="w-full"
+              />
             </Row>
           )}
 
           {config.hasLanguageHint && (
             <Row label="Language">
-              <select
+              <Select
+                size="sm"
                 value={languageHint}
                 onChange={(e) => setLanguageHint(e.target.value)}
-                className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
-              >
-                <option value="">Auto-detect</option>
-                {(config.languageOptions || GOOGLE_TTS_LANGUAGES).map((l) =>
-                  typeof l === "string"
-                    ? <option key={l} value={l}>{l}</option>
-                    : <option key={l.id} value={l.name}>{l.name}</option>
-                )}
-              </select>
+                options={[
+                  { value: "", label: "Auto-detect" },
+                  ...(config.languageOptions || GOOGLE_TTS_LANGUAGES).map((l) =>
+                    typeof l === "string"
+                      ? { value: l, label: l }
+                      : { value: l.name, label: l.name }
+                  ),
+                ]}
+                className="w-full"
+              />
             </Row>
           )}
 
@@ -467,19 +470,19 @@ export function TtsExampleCard({ providerId }) {
 
           {config.hasLanguageDropdown && (
             <Row label="Language">
-              <select
+              <Select
+                size="sm"
                 value={selectedVoice}
                 onChange={(e) => {
                   const m = getModelsByProviderId(providerId).filter((m) => getModelKind(m) === "tts").find((m) => m.id === e.target.value);
                   setSelectedVoice(e.target.value);
                   setSelectedVoiceName(m?.name || e.target.value);
                 }}
-                className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
-              >
-                {getModelsByProviderId(providerId).filter((m) => getModelKind(m) === "tts").map((m) => (
-                  <option key={m.id} value={m.id}>{m.name || m.id}</option>
-                ))}
-              </select>
+                options={getModelsByProviderId(providerId)
+                  .filter((m) => getModelKind(m) === "tts")
+                  .map((m) => ({ value: m.id, label: m.name || m.id }))}
+                className="w-full"
+              />
             </Row>
           )}
 
@@ -526,15 +529,14 @@ export function TtsExampleCard({ providerId }) {
           )}
 
           <Row label="Output Format">
-            <select
+            <Select
+              size="sm"
+              searchable={false}
               value={responseFormat}
               onChange={(e) => setResponseFormat(e.target.value)}
-              className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
-            >
-              {formatOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
+              options={formatOptions}
+              className="w-full"
+            />
           </Row>
 
           <div className="mt-1">

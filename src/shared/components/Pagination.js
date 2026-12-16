@@ -2,6 +2,7 @@
 
 import { cn } from "@/shared/utils/cn";
 import Button from "./Button";
+import Select from "./Select";
 
 export default function Pagination({
   currentPage,
@@ -55,17 +56,14 @@ export default function Pagination({
         {onPageSizeChange && (
           <div className="flex items-center gap-2">
             <span className="text-xs text-text-muted">Rows:</span>
-            <select
+            <Select
+              size="sm"
+              searchable={false}
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="h-8 rounded-xl px-2.5 glass-input text-xs text-text-main focus:outline-none cursor-pointer"
-            >
-              {[10, 20, 50].map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
+              options={[10, 20, 50].map((size) => ({ value: size, label: String(size) }))}
+              className="w-20"
+            />
           </div>
         )}
 

@@ -354,15 +354,18 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
                     e.target.value = "";
                   }}
                 />
-                <select
+                <Select
+                  size="xs"
+                  searchable={false}
                   value={bulkUploadMode}
                   onChange={(e) => setBulkUploadMode(e.target.value)}
                   disabled={saving}
-                  className="h-7 rounded-lg glass-input px-2 text-[11px] text-text-main focus:outline-none"
-                >
-                  <option value="replace">File: Replace</option>
-                  <option value="append">File: Append</option>
-                </select>
+                  options={[
+                    { value: "replace", label: "File: Replace" },
+                    { value: "append", label: "File: Append" },
+                  ]}
+                  className="w-28"
+                />
                 <button
                   type="button"
                   disabled={saving}
