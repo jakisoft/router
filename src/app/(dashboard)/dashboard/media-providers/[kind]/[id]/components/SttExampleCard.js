@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Card, Select } from "@/shared/components";
+import { Card, Select, Checkbox } from "@/shared/components";
 import { getProviderAlias } from "@/shared/constants/providers";
 import { getModelKind } from "@/shared/constants/models";
 import { getModelsByProviderId } from "@/shared/constants/models";
@@ -258,12 +258,10 @@ export function SttExampleCard({ providerId }) {
 
         {allowedParams.includes("tag_audio_events") && (
           <Row label="Tag audio events">
-            <label className="flex items-center gap-2 text-sm text-text-muted">
-              <input
-                type="checkbox"
+            <label className="flex items-center gap-2 text-sm text-text-muted cursor-pointer">
+              <Checkbox
                 checked={tagAudioEvents}
                 onChange={(e) => setTagAudioEvents(e.target.checked)}
-                className="accent-primary"
               />
               Label non-speech sounds as [laughter], [applause], ...
             </label>
@@ -272,12 +270,10 @@ export function SttExampleCard({ providerId }) {
 
         {allowedParams.includes("diarize") && (
           <Row label="Speaker labels">
-            <label className="flex items-center gap-2 text-sm text-text-muted">
-              <input
-                type="checkbox"
+            <label className="flex items-center gap-2 text-sm text-text-muted cursor-pointer">
+              <Checkbox
                 checked={diarize}
                 onChange={(e) => setDiarize(e.target.checked)}
-                className="accent-primary"
               />
               Detect speakers automatically (overrides speaker count)
             </label>

@@ -16,7 +16,7 @@ import {
   Clock,
 } from "lucide-react";
 import { getStatusVariant as getConnectionStatusVariant } from "@/shared/utils/connectionStatus";
-import { Badge, Toggle, Tooltip, Skeleton } from "@/shared/components";
+import { Badge, Toggle, Checkbox, Tooltip, Skeleton } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
 import { getProviderIconSrc, getCustomProviderFaviconSrc, CUSTOM_PROVIDER_FALLBACK_ICON } from "@/shared/utils/providerIcon";
@@ -335,12 +335,10 @@ export default function ConnectionRow({
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
             {onToggleSelect && (
               <div className="pt-2 shrink-0">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={selected}
                   onChange={onToggleSelect}
                   aria-label={`Select ${displayName}`}
-                  className="ios-checkbox"
                 />
               </div>
             )}

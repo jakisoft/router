@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Card, Button, ManualConfigModal, ComboFormModal, McpMarketplaceModal, ModelSelectModal } from "@/shared/components";
+import { Card, Button, ManualConfigModal, ComboFormModal, McpMarketplaceModal, ModelSelectModal, Checkbox } from "@/shared/components";
 import Image from "next/image";
 import BaseUrlSelect from "./BaseUrlSelect";
 import { rememberEndpoint } from "./cliEndpointPresets";
@@ -406,8 +406,8 @@ export default function CoworkToolCard({
                       const exaDef = (status?.defaultPlugins || []).find((d) => d.name === "exa");
                       return (
                         <label className="flex items-start gap-2 cursor-pointer px-2 py-1.5 bg-surface rounded border border-border">
-                          <input
-                            type="checkbox"
+                          <Checkbox
+                            size="sm"
                             checked={exaEnabled}
                             onChange={(e) => {
                               if (e.target.checked && exaDef) setPlugins([...plugins.filter((p) => p.name !== "exa"), exaDef]);
@@ -428,8 +428,8 @@ export default function CoworkToolCard({
                       const browserEnabled = localPlugins.includes("browsermcp");
                       return (
                         <label className="flex items-start gap-2 cursor-pointer px-2 py-1.5 bg-surface rounded border border-border">
-                          <input
-                            type="checkbox"
+                          <Checkbox
+                            size="sm"
                             checked={browserEnabled}
                             onChange={(e) => setLocalPlugins(e.target.checked ? [...localPlugins, "browsermcp"] : localPlugins.filter((n) => n !== "browsermcp"))}
                             className="mt-0.5"
@@ -457,8 +457,8 @@ export default function CoworkToolCard({
                           const enabled = localPlugins.includes(p.name);
                           return (
                             <label key={p.name} className="flex items-start gap-2 cursor-pointer">
-                              <input
-                                type="checkbox"
+                              <Checkbox
+                                size="sm"
                                 checked={enabled}
                                 onChange={(e) => setLocalPlugins(e.target.checked ? [...localPlugins, p.name] : localPlugins.filter((n) => n !== p.name))}
                                 className="mt-0.5"

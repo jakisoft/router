@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
-import { Badge, Button, Card, ProxyPoolsSkeleton, Input, Modal, Select, Toggle, ConfirmModal } from "@/shared/components";
+import { Badge, Button, Card, ProxyPoolsSkeleton, Input, Modal, Select, Toggle, Checkbox, ConfirmModal } from "@/shared/components";
 import { useNotificationStore } from "@/store/notificationStore";
 import { filterProxyPools, getVisibleProxyPoolSelection, updateProxyPoolSelection } from "@/shared/utils/proxyPoolSelection";
 import { parseProxyBatchInput } from "@/shared/utils/proxyImport";
@@ -719,12 +719,10 @@ export default function ProxyPoolsPage() {
           </div>
           {visiblePools.length > 0 && (
             <label className="flex items-center gap-1.5 text-xs text-text-muted cursor-pointer">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={allSelected}
                 onChange={toggleSelectAll}
                 disabled={bulkBusy || healthChecking}
-                className="size-4 rounded border-black/20 dark:border-white/20"
               />
               {allSelected ? "Unselect visible" : "Select all visible"}
             </label>
@@ -784,13 +782,12 @@ export default function ProxyPoolsPage() {
             {visiblePools.map((pool) => (
               <div key={pool.id} className="glass-subcard flex flex-col justify-between gap-4 rounded-2xl p-4 sm:p-5 transition-all hover:border-border">
                 <div className="flex items-start gap-3 min-w-0">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={selectedIds.includes(pool.id)}
                     onChange={(event) => toggleSelect(pool.id, event.target.checked, event.nativeEvent.shiftKey === true)}
                     disabled={bulkBusy || healthChecking}
                     aria-label={`Select ${pool.name}`}
-                    className="mt-1 size-4 shrink-0 rounded border-black/20 dark:border-white/20 accent-primary cursor-pointer"
+                    className="mt-1"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">

@@ -58,7 +58,7 @@ import {
   FolderUp,
   CheckSquare,
 } from "lucide-react";
-import { ConfirmModal } from "@/shared/components";
+import { ConfirmModal, Checkbox } from "@/shared/components";
 import { useTheme } from "@/shared/hooks/useTheme";
 import { useTranslate } from "@/i18n/useTranslate";
 import MarkdownContent from "./MarkdownContent";
@@ -1393,11 +1393,9 @@ export default function WorkspacePanel({
               className={`group flex items-center gap-1.5 pr-1.5 rounded-lg ${touch ? "h-10.5" : "h-8"} transition-colors ${strongTxt} ${hoverItem}`}
             >
               {selectMode && (
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={checked}
                   onChange={() => toggleSelectNode(node)}
-                  className="ios-checkbox size-4 shrink-0 cursor-pointer"
                 />
               )}
 
@@ -1537,11 +1535,9 @@ export default function WorkspacePanel({
             }`}
           >
             {selectMode && (
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={checked}
                 onChange={() => toggleSelectNode(node)}
-                className="ios-checkbox size-4 shrink-0 cursor-pointer"
               />
             )}
 
@@ -1747,11 +1743,10 @@ export default function WorkspacePanel({
           <div className="p-2.5 rounded-xl glass-subcard space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={allVisibleSelected}
+                  indeterminate={selectedPathList.length > 0 && !allVisibleSelected}
                   onChange={toggleSelectAllVisible}
-                  className="ios-checkbox size-4 cursor-pointer"
                 />
                 <span className={strongTxt}>{allVisibleSelected ? "Unselect All" : "Select All"}</span>
                 <span className={`text-[10.5px] font-mono ${mutedTxt}`}>({selectedPathList.length}/{allVisiblePaths.length})</span>

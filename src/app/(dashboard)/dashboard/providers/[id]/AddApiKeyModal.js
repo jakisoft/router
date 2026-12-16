@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import PropTypes from "prop-types";
-import { Button, Badge, Input, Modal, Select } from "@/shared/components";
+import { Button, Badge, Input, Modal, Select, Checkbox } from "@/shared/components";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
 import { planBulkImport } from "@/shared/utils/bulkAdd";
 import { Upload, FileText, X } from "lucide-react";
@@ -434,12 +434,11 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
                 )}
               </div>
               <label className="inline-flex items-center gap-2 text-xs text-text-muted cursor-pointer select-none">
-                <input
-                  type="checkbox"
+                <Checkbox
+                  size="sm"
                   checked={bulkValidate}
                   onChange={(e) => setBulkValidate(e.target.checked)}
                   disabled={saving}
-                  className="size-3.5 rounded border-black/20 dark:border-white/20"
                 />
                 <span>Validate keys before saving</span>
               </label>

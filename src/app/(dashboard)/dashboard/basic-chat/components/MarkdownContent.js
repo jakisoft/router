@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Checkbox } from "@/shared/components";
 import { useTranslate } from "@/i18n/useTranslate";
 import { marked } from "marked";
 import katex from "katex";
@@ -531,7 +532,7 @@ function renderBlockTokens(tokens, keyPrefix, onImageClick, mathStore, onOpenArt
             {(token.items || []).map((item, itemIdx) => (
               <li key={`${key}-li-${itemIdx}`} className="leading-7 text-text-main pl-1 break-words">
                 {item.task && (
-                  <input type="checkbox" checked={!!item.checked} readOnly className="mr-2 accent-primary align-middle" />
+                  <Checkbox checked={!!item.checked} readOnly size="sm" className="mr-2" />
                 )}
                 {item.tokens ? renderBlockTokens(item.tokens, `${key}-li-${itemIdx}`, onImageClick, mathStore, onOpenArtifact) : item.text}
               </li>

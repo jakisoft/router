@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Card, Button, Input, Modal, Toggle, ConfirmModal } from "@/shared/components";
+import { Card, Button, Input, Modal, Toggle, Checkbox, ConfirmModal } from "@/shared/components";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { getCurrentLocale, onLocaleChange } from "@/i18n/runtime";
 import {
@@ -606,9 +606,8 @@ export default function TokenSaverClient() {
                     }`}
                     title={extraTitle}
                   >
-                    <input
-                      type="checkbox"
-                      className="w-3 h-3"
+                    <Checkbox
+                      size="sm"
                       checked={pending}
                       onChange={() => togglePendingExtra(extra)}
                     />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Card, Select } from "@/shared/components";
+import { Card, Select, Checkbox } from "@/shared/components";
 import { AI_PROVIDERS, MEDIA_PROVIDER_KINDS, getProviderAlias, resolveProviderId } from "@/shared/constants/providers";
 import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
@@ -476,12 +476,10 @@ export function GenericExampleCard({ providerId, kind }) {
                 </label>
               </div>
             ) : f.type === "boolean" ? (
-              <label className="inline-flex items-center gap-2 text-sm text-text-main">
-                <input
-                  type="checkbox"
+              <label className="inline-flex items-center gap-2 text-sm text-text-main cursor-pointer">
+                <Checkbox
                   checked={extraValues[f.key] === true}
                   onChange={(e) => setExtraValues((s) => ({ ...s, [f.key]: e.target.checked }))}
-                  className="size-4 accent-primary"
                 />
                 {extraValues[f.key] ? "Enabled" : "Disabled"}
               </label>
