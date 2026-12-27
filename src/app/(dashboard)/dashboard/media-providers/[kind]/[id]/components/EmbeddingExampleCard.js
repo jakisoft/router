@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { Card, Select } from "@/shared/components";
-import { getProviderAlias, isCustomEmbeddingProvider } from "@/shared/constants/providers";
-import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
+import { getProviderAlias, isCustomEmbeddingProvider, isOpenAICompatibleProvider } from "@/shared/constants/providers";
+import { getModelsByProviderId, getModelKind, modelSupportsMediaKind } from "@/shared/constants/models";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { Row } from "./exampleShared";
 
@@ -18,12 +18,17 @@ const DEFAULT_RESPONSE_EXAMPLE = `{
   "usage": { "prompt_tokens": 9, "total_tokens": 9 }
 }`;
 
-export function EmbeddingExampleCard({ providerId, customAlias }) {
-  const isCustom = isCustomEmbeddingProvider(providerId);
+export function EmbeddingExampleCard({ providerId, customAlias, storageAlias }) {
+  const isCustom = isCustomEmbeddingProvider(providerId) || isOpenAICompatibleProvider(providerId);
   const providerAlias = isCustom ? (customAlias || providerId) : getProviderAlias(providerId);
-  const embeddingModels = isCustom ? [] : getModelsByProviderId(providerId).filter((m) => getModelKind(m) === "embedding");
+  const builtInModels = isCustom ? [] : getModelsByProviderId(providerId).filter((m) => getModelKind(m) === "embedding");
+  const [customEmbModels, setCustomEmbModels] = useState([]);
+  const embeddingModels = [
+    ...builtInModels,
+    ...customEmbModels.filter((cm) => !builtInModels.some((bm) => bm.id === cm.id)),
+  ];
 
-  const [selectedModel, setSelectedModel] = useState(embeddingModels[0]?.id ?? "");
+  const [selectedModel, setSelectedModel] = useState(builtInModels[0]?.id ?? "");
   const [input, setInput] = useState("The quick brown fox jumps over the lazy dog");
   const [dimensions, setDimensions] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -46,7 +51,23 @@ export function EmbeddingExampleCard({ providerId, customAlias }) {
       .then((r) => r.json())
       .then((d) => { if (d.publicUrl) setTunnelEndpoint(d.publicUrl); })
       .catch(() => {});
-  }, []);
+    const loadCustom = () => {
+      const aliasSet = new Set([providerId, storageAlias, customAlias, providerAlias].filter(Boolean));
+      fetch("/api/models/custom", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((d) => {
+          const matched = (d.models || []).filter(
+            (m) => m?.id && aliasSet.has(m.providerAlias) && modelSupportsMediaKind(m, "embedding")
+          );
+          setCustomEmbModels(matched);
+          setSelectedModel((prev) => prev || matched[0]?.id || "");
+        })
+        .catch(() => {});
+    };
+    loadCustom();
+    window.addEventListener("customModelChanged", loadCustom);
+    return () => window.removeEventListener("customModelChanged", loadCustom);
+  }, [providerId, storageAlias, customAlias, providerAlias]);
 
   const endpoint = useTunnel ? tunnelEndpoint : localEndpoint;
   const modelFull = selectedModel ? `${providerAlias}/${selectedModel}` : "";
@@ -107,20 +128,20 @@ export function EmbeddingExampleCard({ providerId, customAlias }) {
 
       <div className="flex flex-col gap-2.5">
         <Row label="Model">
-          {isCustom ? (
-            <input
-              value={selectedModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
-              placeholder="e.g. voyage-3, embed-english-v3.0, text-embedding-3-small"
-              className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary font-mono"
-            />
-          ) : (
+          {embeddingModels.length > 0 ? (
             <Select
               size="sm"
               value={selectedModel}
               onChange={(e) => setSelectedModel(e.target.value)}
               options={embeddingModels.map((m) => ({ value: m.id, label: m.name || m.id }))}
               className="w-full"
+            />
+          ) : (
+            <input
+              value={selectedModel}
+              onChange={(e) => setSelectedModel(e.target.value)}
+              placeholder="e.g. voyage-3, embed-english-v3.0, text-embedding-3-small"
+              className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary font-mono"
             />
           )}
         </Row>

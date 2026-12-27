@@ -8,6 +8,7 @@ import { useTranslate } from "@/i18n/useTranslate";
 import { useNotificationStore } from "@/store/notificationStore";
 import { dialog } from "@/store/dialogStore";
 import { getProviderCustomModelRows } from "@/shared/utils/providerCustomModels";
+import { MEDIA_GENERATOR_META } from "@/shared/constants/models";
 import EditModelModal from "./EditModelModal";
 import CustomModelTestModal from "./CustomModelTestModal";
 
@@ -33,6 +34,8 @@ const CompatibleModelRow = memo(function CompatibleModelRow({
     : effectiveStatus === "error"
     ? "#ef4444"
     : undefined;
+  const mediaKinds = Array.isArray(model.mediaKinds) ? model.mediaKinds : [];
+  const isMediaOnly = mediaKinds.length > 0 && model.chatEnabled === false;
 
   return (
     <div className={`list-virtual-item flex flex-col justify-between gap-2.5 p-3 rounded-xl border ${selected ? "border-primary/50 bg-primary/[0.04] ring-1 ring-primary/35" : effectiveStatus === "ok" ? "border-emerald-500/40 bg-emerald-500/[0.04]" : effectiveStatus === "error" ? "border-red-500/40 bg-red-500/[0.04]" : "border-border/70 bg-bg/60 hover:border-border"} transition-colors min-w-0`}>
@@ -44,7 +47,7 @@ const CompatibleModelRow = memo(function CompatibleModelRow({
           className="material-symbols-outlined text-[18px] text-text-muted shrink-0 mt-0.5"
           style={iconColor ? { color: iconColor } : undefined}
         >
-          {effectiveStatus === "ok" ? "check_circle" : effectiveStatus === "error" ? "cancel" : "smart_toy"}
+          {effectiveStatus === "ok" ? "check_circle" : effectiveStatus === "error" ? "cancel" : (isMediaOnly ? (MEDIA_GENERATOR_META[mediaKinds[0]]?.icon || "brush") : "smart_toy")}
         </span>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -54,6 +57,28 @@ const CompatibleModelRow = memo(function CompatibleModelRow({
           <code className="mt-0.5 block truncate text-[11px] text-text-muted font-mono" title={fullModel}>
             {fullModel}
           </code>
+          {mediaKinds.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+              {mediaKinds.map((kind) => {
+                const meta = MEDIA_GENERATOR_META[kind];
+                if (!meta) return null;
+                return (
+                  <span
+                    key={kind}
+                    className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                  >
+                    <span className="material-symbols-outlined text-[11px]">{meta.icon}</span>
+                    {meta.shortLabel}
+                  </span>
+                );
+              })}
+              {isMediaOnly && (
+                <span className="inline-flex items-center rounded-md border border-border/70 bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
+                  {t("Media only")}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
       <div className="flex items-center justify-end gap-1 pt-2 border-t border-border/40">
@@ -151,13 +176,16 @@ export default function CompatibleModelsSection({
     type: "llm",
   }), [customModels, modelAliases, providerStorageAlias]);
 
+  const modelById = useMemo(() => new Map(allModels.map((m) => [m.id, m])), [allModels]);
+
   const filteredModels = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return allModels;
     return allModels.filter((m) =>
       String(m.id || "").toLowerCase().includes(q) ||
       String(m.name || "").toLowerCase().includes(q) ||
-      String(m.alias || "").toLowerCase().includes(q)
+      String(m.alias || "").toLowerCase().includes(q) ||
+      (Array.isArray(m.mediaKinds) && m.mediaKinds.some((k) => k.toLowerCase().includes(q)))
     );
   }, [allModels, searchQuery]);
 
@@ -210,11 +238,15 @@ export default function CompatibleModelsSection({
   const handleTestModel = useCallback(async (modelId) => {
     setTestingModelIds((prev) => new Set(prev).add(modelId));
     const start = Date.now();
+    const meta = modelById.get(modelId);
+    const kind = meta && meta.chatEnabled === false && Array.isArray(meta.mediaKinds) && meta.mediaKinds.length > 0
+      ? meta.mediaKinds[0]
+      : "llm";
     try {
       const res = await fetch("/api/models/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: `${providerStorageAlias}/${modelId}` }),
+        body: JSON.stringify({ model: `${providerStorageAlias}/${modelId}`, kind }),
       });
       const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
       const entry = {
@@ -245,7 +277,7 @@ export default function CompatibleModelsSection({
         return next;
       });
     }
-  }, [providerStorageAlias]);
+  }, [providerStorageAlias, modelById]);
 
   const handleBulkTest = async () => {
     if (selectedIds.length === 0 || bulkBusy) return;
@@ -297,7 +329,9 @@ export default function CompatibleModelsSection({
   const handleSaveEdit = async (payload) => {
     if (onUpdateCustomModel) {
       await onUpdateCustomModel(payload);
-    } else if (payload.originalId !== payload.id) {
+      return;
+    }
+    if (payload.originalId !== payload.id) {
       await onDeleteCustomModel(payload.originalId);
       await onAddCustomModel(payload.id);
     }

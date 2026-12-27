@@ -1,3 +1,15 @@
+## [1.3.0] - 2026-12-27
+
+### Added
+- **Model Media Generator Configuration & Custom Media Providers**: Added a dedicated Media Generator section in `EditModelModal` and `AddCustomModelModal` supporting Image Generation, Video Generation, TTS, STT, and Embedding capabilities (plus an optional Chat/LLM toggle for media-only models). OpenAI-compatible custom providers with media-capable models now appear automatically in Media Providers with full detail pages, model management, test buttons, and live Example runners, backed by new `openaiCompatNode` adapters for `/v1/images/generations`, `/v1/audio/speech`, `/v1/audio/transcriptions`, and `/v1/videos/generations`.
+
+### Fixed
+- **Full Multi-Account / API Key Auto-Rotate Failover**: Removed the `v1.2.0` early-return on `429` in `chat.js` so rate limits, invalid keys, quota/balance exhaustion, and upstream errors immediately rotate across all active accounts until every account is truly exhausted, only waiting when `allRateLimited`. Added account-scoped locking (`modelLock___all`) for account-level failures (`401`/`402`/`403`/quota/balance errors), accurate per-model lock expiry checks (`getModelLockUntil`), expanded OpenAI-compatible error matching rules, and consistent failover + error recovery across `videoGeneration`, `tts`, `stt`, and `imageGeneration`.
+- **Self-IP False Auto-Ban & Telegram Alert Spam**: Fixed `recordInvalidApiKeyBurst`, `recordLoginAttemptAndCheckBan`, `inspectSecurityThreat`, and `recordPromptThreat` to await `isProtectedSelfIpAsync` and verify `autoBanIp` actually created a ban rule before recording an `auto_banned` threat or sending Telegram alerts, preventing the server's own public IP from generating false auto-ban alerts.
+
+### Changed
+- **Responsive Scroll Areas for API Key Providers & Connections**: Wrapped the API Key Providers grid and provider connection lists in viewport-balanced dedicated scroll containers (`max-h` + `overflow-y-auto` + responsive multi-column grids) so long API key lists never stretch the page vertically across mobile, tablet, laptop, and ultrawide screens.
+
 ## [1.2.0] - 2026-12-27
 
 ### Added

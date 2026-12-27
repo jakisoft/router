@@ -3,7 +3,14 @@
 import { useEffect, useState } from "react";
 import PropTypes from "prop-types";
 import { Button, Input, Modal, Select, Toggle } from "@/shared/components";
-import { CAPACITY_META, STT_TRANSPORT_META, STT_TRANSPORTS } from "@/shared/constants/models";
+import {
+  CAPACITY_META,
+  MEDIA_GENERATOR_KINDS,
+  MEDIA_GENERATOR_META,
+  STT_TRANSPORT_META,
+  STT_TRANSPORTS,
+  sanitizeMediaKinds,
+} from "@/shared/constants/models";
 import { useTranslate } from "@/i18n/useTranslate";
 
 const buildCapsState = (caps) =>
@@ -22,11 +29,14 @@ export default function EditModelModal({
   const [displayName, setDisplayName] = useState("");
   const [alias, setAlias] = useState("");
   const [caps, setCaps] = useState(() => buildCapsState());
+  const [mediaKinds, setMediaKinds] = useState([]);
+  const [chatEnabled, setChatEnabled] = useState(true);
   const [transport, setTransport] = useState("");
   const [saving, setSaving] = useState(false);
 
   const isCustom = Boolean(model?.isCustom);
   const modelType = model?.type || "llm";
+  const isMediaGenerator = mediaKinds.length > 0;
 
   useEffect(() => {
     if (!isOpen || !model) return;
@@ -34,6 +44,8 @@ export default function EditModelModal({
     setDisplayName(model.name || model.id || "");
     setAlias(model.alias || "");
     setCaps(buildCapsState(model.caps));
+    setMediaKinds(sanitizeMediaKinds(model.mediaKinds));
+    setChatEnabled(model.chatEnabled !== false);
     setTransport(model.transport || "");
   }, [isOpen, model]);
 
@@ -43,9 +55,29 @@ export default function EditModelModal({
     return clean.startsWith(prefix) ? clean.slice(prefix.length) : clean;
   };
 
+  const toggleMediaGenerator = (enabled) => {
+    if (enabled) {
+      setMediaKinds((prev) => (prev.length > 0 ? prev : ["image"]));
+    } else {
+      setMediaKinds([]);
+      setChatEnabled(true);
+    }
+  };
+
+  const toggleMediaKind = (kind) => {
+    setMediaKinds((prev) => {
+      const exists = prev.includes(kind);
+      const next = exists ? prev.filter((k) => k !== kind) : [...prev, kind];
+      if (next.length === 0) setChatEnabled(true);
+      return next;
+    });
+  };
+
   const handleSave = async () => {
     const nextId = isCustom ? stripPrefix(modelId) : (model?.id || "");
     if (!nextId || saving) return;
+    const cleanMediaKinds = sanitizeMediaKinds(mediaKinds);
+    const effectiveChatEnabled = cleanMediaKinds.length > 0 ? chatEnabled : true;
     setSaving(true);
     try {
       await onSave({
@@ -57,7 +89,9 @@ export default function EditModelModal({
         type: modelType,
         isCustom,
         caps: modelType === "llm" ? caps : undefined,
-        transport: modelType === "stt" ? transport : undefined,
+        mediaKinds: cleanMediaKinds,
+        chatEnabled: effectiveChatEnabled,
+        transport: (modelType === "stt" || cleanMediaKinds.includes("stt")) ? transport : undefined,
       });
       onClose();
     } finally {
@@ -113,7 +147,76 @@ export default function EditModelModal({
           </div>
         )}
 
-        {modelType === "stt" && isCustom && (
+        {modelType === "llm" && (
+          <div className="rounded-xl border border-border/70 bg-surface-2/35 p-3.5 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-text-main">{t("Media Generator")}</p>
+                <p className="text-xs text-text-muted">
+                  {t("Enable to expose this model in Media Providers (e.g. Image, Video, TTS, STT, Embedding).")}
+                </p>
+              </div>
+              <Toggle
+                checked={isMediaGenerator}
+                onChange={toggleMediaGenerator}
+                size="sm"
+                disabled={saving}
+              />
+            </div>
+
+            {isMediaGenerator && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {MEDIA_GENERATOR_KINDS.map((kind) => {
+                    const meta = MEDIA_GENERATOR_META[kind];
+                    const active = mediaKinds.includes(kind);
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        onClick={() => toggleMediaKind(kind)}
+                        disabled={saving}
+                        className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                          active
+                            ? "border-primary/60 bg-primary/10 text-primary"
+                            : "border-border/70 bg-bg/60 text-text-muted hover:border-primary/35 hover:text-text-main"
+                        }`}
+                      >
+                        <span className={`material-symbols-outlined text-[17px] shrink-0 ${active ? "text-primary" : meta.color}`}>
+                          {meta.icon}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold truncate">{t(meta.label)}</p>
+                          <p className="text-[10px] text-text-muted truncate">{meta.desc}</p>
+                        </div>
+                        <span className="material-symbols-outlined text-[16px] shrink-0">
+                          {active ? "check_circle" : "radio_button_unchecked"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-2 border-t border-border/50 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-text-main">{t("Also Supports Chat / LLM")}</p>
+                    <p className="text-[11px] text-text-muted">
+                      {t("Turn off if this model is strictly a media generator (e.g. image-only model).")}
+                    </p>
+                  </div>
+                  <Toggle
+                    checked={chatEnabled}
+                    onChange={setChatEnabled}
+                    size="sm"
+                    disabled={saving}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {(modelType === "stt" || mediaKinds.includes("stt")) && isCustom && (
           <Select
             label={t("Transport")}
             value={transport}

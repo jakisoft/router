@@ -14,8 +14,14 @@ const VIDEO_FETCH_TIMEOUT_MS = Number(process.env.VIDEO_FETCH_TIMEOUT_MS || 1200
 // which upstream rejects before job creation).
 export const VIDEO_ACTIONS = new Set(["generations", "edits", "extensions"]);
 
-export function getVideoConfig(provider) {
-  return PROVIDER_MEDIA[provider]?.videoConfig || null;
+export function getVideoConfig(provider, credentials = null) {
+  if (PROVIDER_MEDIA[provider]?.videoConfig) return PROVIDER_MEDIA[provider].videoConfig;
+  if (typeof provider === "string" && provider.startsWith("openai-compatible-")) {
+    const rawBaseUrl = credentials?.providerSpecificData?.baseUrl || "https://api.openai.com/v1";
+    const baseUrl = String(rawBaseUrl).replace(/\/+$/, "").replace(/\/videos(\/(generations|edits|extensions))?$/, "");
+    return { baseUrl: `${baseUrl}/videos`, dynamicBaseUrl: true };
+  }
+  return null;
 }
 
 function isExecutorDrivenVideo(provider) {
@@ -174,7 +180,7 @@ export async function handleVideoProxyCore({
     return executeExecutorDrivenVideo({ provider, rawBody, credentials, signal, log, onCredentialsRefreshed });
   }
 
-  const config = getVideoConfig(provider);
+  const config = getVideoConfig(provider, credentials);
   if (!config) {
     return createErrorResult(HTTP_STATUS.BAD_REQUEST, `Provider '${provider}' does not support video generation`);
   }

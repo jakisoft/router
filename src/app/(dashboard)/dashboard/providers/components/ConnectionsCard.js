@@ -426,7 +426,7 @@ export default function ConnectionsCard({ providerId, isOAuth, loginProviderId =
           </div>
         ) : (
           <>
-            <div className="flex flex-col divide-y divide-black/[0.03] dark:divide-white/[0.03] max-h-[500px] overflow-y-auto pr-1">
+            <div className="flex flex-col gap-2 max-h-[50vh] sm:max-h-[54vh] lg:max-h-[480px] xl:max-h-[540px] overflow-y-auto custom-scrollbar pr-1.5 -mr-1">
               {connections.map((conn, idx) => (
                 <ConnectionRow
                   key={conn.id}

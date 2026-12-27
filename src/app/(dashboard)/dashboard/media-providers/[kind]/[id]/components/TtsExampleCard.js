@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { Card, Select } from "@/shared/components";
-import { AI_PROVIDERS, getProviderAlias } from "@/shared/constants/providers";
-import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
+import { AI_PROVIDERS, getProviderAlias, isOpenAICompatibleProvider } from "@/shared/constants/providers";
+import { getModelsByProviderId, getModelKind, modelSupportsMediaKind } from "@/shared/constants/models";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { TTS_PROVIDER_CONFIG } from "@/shared/constants/ttsProviders";
 import { translate } from "@/i18n/runtime";
@@ -50,9 +50,18 @@ function pcmToWavBlob(pcmArrayBuffer, sampleRate = 24000, numChannels = 1) {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-export function TtsExampleCard({ providerId }) {
-  const providerAlias = getProviderAlias(providerId);
-  const config = TTS_PROVIDER_CONFIG[providerId] || TTS_PROVIDER_CONFIG["edge-tts"];
+export function TtsExampleCard({ providerId, customAlias = "", storageAlias = "" }) {
+  const isCompat = isOpenAICompatibleProvider(providerId);
+  const providerAlias = customAlias || getProviderAlias(providerId);
+  const config = isCompat
+    ? {
+        hasModelSelector: true,
+        hasVoiceIdInput: true,
+        defaultVoiceId: "alloy",
+        defaultFormat: "mp3",
+      }
+    : (TTS_PROVIDER_CONFIG[providerId] || TTS_PROVIDER_CONFIG["edge-tts"]);
+  const [customTtsModels, setCustomTtsModels] = useState([]);
   const formatOptions = config.formatOptions || [
     { value: "mp3", label: "MP3 (Binary)" },
     { value: "json", label: "JSON (Base64)" },
@@ -111,6 +120,22 @@ export function TtsExampleCard({ providerId }) {
       .then((r) => r.json())
       .then((d) => { if (d.publicUrl) setTunnelEndpoint(d.publicUrl); })
       .catch(() => {});
+    const loadCustomTts = () => {
+      const aliasSet = new Set([providerId, storageAlias, customAlias, providerAlias].filter(Boolean));
+      fetch("/api/models/custom", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((d) => {
+          const matched = (d.models || []).filter(
+            (m) => m?.id && aliasSet.has(m.providerAlias) && modelSupportsMediaKind(m, "tts")
+          );
+          setCustomTtsModels(matched);
+          if (isCompat && matched.length > 0) {
+            setSelectedModel((prev) => prev || matched[0].id);
+          }
+        })
+        .catch(() => {});
+    };
+    loadCustomTts();
 
     const initialModel = (() => {
       const cfgModels = AI_PROVIDERS[providerId]?.ttsConfig?.models;
@@ -350,21 +375,38 @@ export function TtsExampleCard({ providerId }) {
               />
             </Row>
           )}
-          {providerId !== "selfhosted-tts" && config.hasModelSelector && (config.modelKey || getModelsByProviderId(providerId).some(m => getModelKind(m) === "tts")) && (
+          {providerId !== "selfhosted-tts" && (isCompat || (config.hasModelSelector && (config.modelKey || getModelsByProviderId(providerId).some(m => getModelKind(m) === "tts")))) && (
             <Row label="Model">
-              <Select
-                size="sm"
-                value={selectedModel}
-                onChange={(e) => setSelectedModel(e.target.value)}
-                options={(() => {
-                  const ttsModels = getModelsByProviderId(providerId).filter((m) => getModelKind(m) === "tts");
-                  return (ttsModels.length ? ttsModels : getModelsByProviderId(config.modelKey) || []).map((m) => ({
-                    value: m.id,
-                    label: m.name || m.id,
-                  }));
-                })()}
-                className="w-full"
-              />
+              {(() => {
+                const builtInTts = getModelsByProviderId(providerId).filter((m) => getModelKind(m) === "tts");
+                const baseList = builtInTts.length ? builtInTts : (config.modelKey ? (getModelsByProviderId(config.modelKey) || []) : []);
+                const merged = [
+                  ...baseList,
+                  ...customTtsModels.filter((cm) => !baseList.some((bm) => bm.id === cm.id)),
+                ];
+                if (merged.length === 0) {
+                  return (
+                    <input
+                      value={selectedModel}
+                      onChange={(e) => setSelectedModel(e.target.value)}
+                      placeholder="e.g. tts-1"
+                      className="w-full px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary font-mono"
+                    />
+                  );
+                }
+                return (
+                  <Select
+                    size="sm"
+                    value={selectedModel}
+                    onChange={(e) => setSelectedModel(e.target.value)}
+                    options={merged.map((m) => ({
+                      value: m.id,
+                      label: m.name || m.id,
+                    }))}
+                    className="w-full"
+                  />
+                );
+              })()}
             </Row>
           )}
 

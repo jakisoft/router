@@ -27,7 +27,7 @@ export async function getCustomModels() {
   return Object.values(all);
 }
 
-export async function addCustomModel({ providerAlias, id, type = "llm", name, caps, transport }) {
+export async function addCustomModel({ providerAlias, id, type = "llm", name, caps, transport, mediaKinds, chatEnabled }) {
   const k = customKey(providerAlias, id, type);
   const db = await getAdapter();
   let added = false;
@@ -35,18 +35,34 @@ export async function addCustomModel({ providerAlias, id, type = "llm", name, ca
     const row = db.get(`SELECT value FROM kv WHERE scope = 'customModels' AND key = ?`, [k]);
     if (row) {
       const prev = parseJson(row.value) || {};
-      const next = { ...prev, ...(name ? { name } : {}), ...(caps ? { caps } : {}), ...(transport ? { transport } : {}) };
+      const next = {
+        ...prev,
+        ...(name ? { name } : {}),
+        ...(caps ? { caps } : {}),
+        ...(transport ? { transport } : {}),
+        ...(Array.isArray(mediaKinds) && mediaKinds.length > 0 ? { mediaKinds } : {}),
+        ...(typeof chatEnabled === "boolean" ? { chatEnabled } : {}),
+      };
       db.run(`UPDATE kv SET value = ? WHERE scope = 'customModels' AND key = ?`, [stringifyJson(next), k]);
       return;
     }
-    const value = stringifyJson({ providerAlias, id, type, name: name || id, ...(caps ? { caps } : {}), ...(transport ? { transport } : {}) });
-    db.run(`INSERT INTO kv(scope, key, value) VALUES('customModels', ?, ?)`, [k, value]);
+    const payload = {
+      providerAlias,
+      id,
+      type,
+      name: name || id,
+      ...(caps ? { caps } : {}),
+      ...(transport ? { transport } : {}),
+      ...(Array.isArray(mediaKinds) && mediaKinds.length > 0 ? { mediaKinds } : {}),
+      ...(typeof chatEnabled === "boolean" ? { chatEnabled } : {}),
+    };
+    db.run(`INSERT INTO kv(scope, key, value) VALUES('customModels', ?, ?)`, [k, stringifyJson(payload)]);
     added = true;
   });
   return added;
 }
 
-export async function updateCustomModel({ providerAlias, originalId, id, type = "llm", name, caps, transport }) {
+export async function updateCustomModel({ providerAlias, originalId, id, type = "llm", name, caps, transport, mediaKinds, chatEnabled }) {
   const oldKey = customKey(providerAlias, originalId || id, type);
   const newId = String(id || originalId || "").trim();
   const newKey = customKey(providerAlias, newId, type);
@@ -69,6 +85,14 @@ export async function updateCustomModel({ providerAlias, originalId, id, type = 
     if (transport !== undefined) {
       if (transport) next.transport = transport;
       else delete next.transport;
+    }
+    if (mediaKinds !== undefined) {
+      if (Array.isArray(mediaKinds) && mediaKinds.length > 0) next.mediaKinds = mediaKinds;
+      else delete next.mediaKinds;
+    }
+    if (chatEnabled !== undefined) {
+      if (chatEnabled === false) next.chatEnabled = false;
+      else delete next.chatEnabled;
     }
     if (oldKey !== newKey && oldRow) {
       db.run(`DELETE FROM kv WHERE scope = 'customModels' AND key = ?`, [oldKey]);

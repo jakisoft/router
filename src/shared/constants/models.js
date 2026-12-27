@@ -40,6 +40,74 @@ export const CAPACITY_META = {
   reasoning: { icon: "neurology", label: "Reasoning", desc: "Supports reasoning / thinking", color: "text-amber-500" },
 };
 
+export const MEDIA_GENERATOR_META = {
+  image: {
+    icon: "brush",
+    label: "Image Generation",
+    shortLabel: "Image",
+    desc: "Generate images via /v1/images/generations",
+    color: "text-pink-500",
+  },
+  video: {
+    icon: "movie",
+    label: "Video Generation",
+    shortLabel: "Video",
+    desc: "Generate videos via /v1/videos/generations",
+    color: "text-violet-500",
+  },
+  tts: {
+    icon: "record_voice_over",
+    label: "Text to Speech",
+    shortLabel: "TTS",
+    desc: "Synthesize speech via /v1/audio/speech",
+    color: "text-emerald-500",
+  },
+  stt: {
+    icon: "mic",
+    label: "Speech to Text",
+    shortLabel: "STT",
+    desc: "Transcribe audio via /v1/audio/transcriptions",
+    color: "text-cyan-500",
+  },
+  embedding: {
+    icon: "data_array",
+    label: "Embedding",
+    shortLabel: "Embed",
+    desc: "Generate embeddings via /v1/embeddings",
+    color: "text-indigo-500",
+  },
+};
+
+export const MEDIA_GENERATOR_KINDS = Object.freeze(Object.keys(MEDIA_GENERATOR_META));
+
+export function sanitizeMediaKinds(mediaKinds) {
+  if (!Array.isArray(mediaKinds)) return [];
+  const valid = new Set(MEDIA_GENERATOR_KINDS);
+  return Array.from(
+    new Set(
+      mediaKinds
+        .map((k) => (typeof k === "string" ? k.trim() : ""))
+        .filter((k) => valid.has(k))
+    )
+  );
+}
+
+export function getModelMediaKinds(model) {
+  const kinds = new Set(sanitizeMediaKinds(model?.mediaKinds));
+  const rawKind = getModelKind(model);
+  if (rawKind && MEDIA_GENERATOR_KINDS.includes(rawKind)) {
+    kinds.add(rawKind);
+  }
+  return Array.from(kinds);
+}
+
+export function modelSupportsMediaKind(model, kind) {
+  if (!model || !kind) return false;
+  if (getModelKind(model) === kind) return true;
+  if (Array.isArray(model.kinds) && model.kinds.includes(kind)) return true;
+  return getModelMediaKinds(model).includes(kind);
+}
+
 export const STT_TRANSPORT_META = {
   "gemini-live": {
     label: "Gemini Live (realtime WebSocket)",

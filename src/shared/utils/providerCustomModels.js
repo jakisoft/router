@@ -1,3 +1,5 @@
+import { sanitizeMediaKinds } from "@/shared/constants/models";
+
 function modelType(model) {
   return model?.kind || model?.type || "llm";
 }
@@ -31,12 +33,18 @@ export function getProviderCustomModelRows({
     const fullModel = `${providerAlias}/${model.id}`;
     if (seenFullModels.has(fullModel)) continue;
     seenFullModels.add(fullModel);
+    const existingAlias = Object.entries(modelAliases || {}).find(([, m]) => m === fullModel)?.[0] || "";
     rows.push({
       id: model.id,
       name: model.name || model.id,
+      alias: existingAlias,
       fullModel,
       source: "custom",
       type: rowType,
+      caps: model.caps || null,
+      mediaKinds: sanitizeMediaKinds(model.mediaKinds),
+      chatEnabled: model.chatEnabled !== false,
+      transport: model.transport || "",
     });
   }
 
@@ -55,6 +63,10 @@ export function getProviderCustomModelRows({
       fullModel,
       source: "legacyAlias",
       type: type || "llm",
+      caps: null,
+      mediaKinds: [],
+      chatEnabled: true,
+      transport: "",
     });
   }
 

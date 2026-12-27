@@ -1,4 +1,4 @@
-import { PROVIDER_MODELS, PROVIDER_ID_TO_ALIAS, getModelKind } from "@/shared/constants/models";
+import { PROVIDER_MODELS, PROVIDER_ID_TO_ALIAS, getModelKind, getModelMediaKinds } from "@/shared/constants/models";
 import { ALIAS_TO_ID, AI_PROVIDERS, FREE_PROVIDERS, getProviderAlias, isAnthropicCompatibleProvider, isOpenAICompatibleProvider, } from "@/shared/constants/providers";
 import { getProviderConnections, getCombos, getCustomModels, getModelAliases } from "@/lib/localDb";
 import { getInjectVariants } from "@/lib/db/repos/promptInjectRepo.js";
@@ -230,12 +230,20 @@ async function fetchCompatibleModelIds(connection) {
         return [];
     }
 }
-function providerMatchesKinds(providerId, kindFilter) {
+function providerMatchesKinds(providerId, kindFilter, customModels = []) {
     const provider = AI_PROVIDERS[providerId];
     const kinds = Array.isArray(provider?.serviceKinds) && provider.serviceKinds.length > 0
         ? provider.serviceKinds
         : [LLM_KIND];
-    return kindFilter.some((k) => kinds.includes(k));
+    if (kindFilter.some((k) => kinds.includes(k))) return true;
+    const staticAlias = PROVIDER_ID_TO_ALIAS[providerId] || providerId;
+    return customModels.some((m) => {
+        if (!m?.id) return false;
+        const alias = m.providerAlias;
+        if (alias !== providerId && alias !== staticAlias) return false;
+        const mKinds = getModelMediaKinds(m);
+        return kindFilter.some((k) => mKinds.includes(k));
+    });
 }
 function comboMatchesKinds(combo, kindFilter) {
     const kind = combo?.kind || LLM_KIND;
@@ -427,7 +435,7 @@ export async function buildModelsList(kindFilter, options = {}) {
     }
     else {
         for (const [providerId, conn] of activeConnectionByProvider.entries()) {
-            if (!providerMatchesKinds(providerId, kindFilter))
+            if (!providerMatchesKinds(providerId, kindFilter, customModels))
                 continue;
             const staticAlias = PROVIDER_ID_TO_ALIAS[providerId] || providerId;
             const outputAlias = (conn?.providerSpecificData?.prefix
@@ -479,20 +487,32 @@ export async function buildModelsList(kindFilter, options = {}) {
             })
                 .filter((modelId) => typeof modelId === "string" && modelId.trim() !== "");
             const customModelKindById = new Map();
+            const customModelMetaById = new Map();
             const customModelIds = customModels
                 .filter((m) => {
                 if (!m?.id)
                     return false;
-                const kind = getModelKind(m) || LLM_KIND;
-                if (!kindFilter.includes(kind) && !(kind === "imageToText" && kindFilter.includes(LLM_KIND)))
-                    return false;
                 const alias = m.providerAlias;
-                return alias === staticAlias || alias === outputAlias || alias === providerId;
+                if (alias !== staticAlias && alias !== outputAlias && alias !== providerId)
+                    return false;
+                const kind = getModelKind(m) || LLM_KIND;
+                const mediaKinds = getModelMediaKinds(m);
+                const matchesPrimary = kindFilter.includes(kind) || (kind === "imageToText" && kindFilter.includes(LLM_KIND));
+                const matchesMedia = kindFilter.some((k) => mediaKinds.includes(k));
+                if (!matchesPrimary && !matchesMedia)
+                    return false;
+                if (kindFilter.length === 1 && kindFilter[0] === LLM_KIND && m.chatEnabled === false)
+                    return false;
+                return true;
             })
                 .map((m) => {
                 const modelId = String(m.id).trim();
-                if (modelId)
-                    customModelKindById.set(modelId, getModelKind(m) || LLM_KIND);
+                if (modelId) {
+                    const mediaKinds = getModelMediaKinds(m);
+                    const matchedMedia = kindFilter.find((k) => mediaKinds.includes(k));
+                    customModelKindById.set(modelId, matchedMedia || getModelKind(m) || LLM_KIND);
+                    customModelMetaById.set(modelId, m);
+                }
                 return modelId;
             })
                 .filter((modelId) => modelId !== "");
@@ -519,6 +539,9 @@ export async function buildModelsList(kindFilter, options = {}) {
                 .filter((modelId) => typeof modelId === "string" && modelId.trim() !== "");
             const mergedModelIds = Array.from(new Set([...modelIds, ...customModelIds, ...aliasModelIds]));
             for (const modelId of mergedModelIds) {
+                const customMeta = customModelMetaById.get(modelId);
+                if (customMeta?.chatEnabled === false && kindFilter.length === 1 && kindFilter[0] === LLM_KIND)
+                    continue;
                 const customKind = customModelKindById.get(modelId);
                 const liveKind = liveModelKindById.get(modelId);
                 const kind = customKind || liveKind || staticModelKindById.get(modelId) || inferKindFromUnknownModelId(modelId);
@@ -532,6 +555,9 @@ export async function buildModelsList(kindFilter, options = {}) {
                     object: "model",
                     owned_by: outputAlias,
                 };
+                const customMediaKinds = customMeta ? getModelMediaKinds(customMeta) : [];
+                if (customMediaKinds.length > 0)
+                    model.media_kinds = customMediaKinds;
                 const liveCaps = liveCapabilitiesById.get(modelId);
                 const serviceCaps = capabilitiesFromServiceKind(customKind || liveKind);
                 const caps = liveCaps || serviceCaps || (kind === LLM_KIND ? getCapabilitiesForModel(providerId, modelId) : null);

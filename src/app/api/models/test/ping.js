@@ -235,6 +235,74 @@ export async function pingModelByKind(
     return { ok: true, latencyMs, error: null, status: res.status, model, kind, responseText: truncateText(text.trim(), MAX_RESPONSE_TEXT_CHARS), rawResponse };
   }
 
+  if (kind === "tts") {
+    const inputText = typeof safeOptions.prompt === "string" && safeOptions.prompt.trim()
+      ? safeOptions.prompt.trim()
+      : "Hello";
+    const res = await fetch(`${baseUrl}/api/v1/audio/speech?response_format=json`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ model, input: inputText }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const latencyMs = Date.now() - start;
+    const rawText = await res.text().catch(() => "");
+    let parsed = null;
+    try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
+    const rawResponse = formatRawResponse(parsed, rawText);
+
+    if (!res.ok) {
+      const detail = parsed?.error?.message || parsed?.msg || parsed?.message || parsed?.error || rawText;
+      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 500)}` : ""}`, status: res.status, model, kind, rawResponse };
+    }
+    const hasAudio = Boolean(parsed?.audio) || (res.headers.get("content-type") || "").startsWith("audio/");
+    if (!hasAudio) {
+      return { ok: false, latencyMs, status: res.status, error: "Provider returned no audio data", model, kind, rawResponse };
+    }
+    return {
+      ok: true,
+      latencyMs,
+      error: null,
+      status: res.status,
+      model,
+      kind,
+      responseText: `Synthesized audio (${parsed?.format || "mp3"})`,
+      rawResponse,
+    };
+  }
+
+  if (kind === "video") {
+    const promptText = typeof safeOptions.prompt === "string" && safeOptions.prompt.trim()
+      ? safeOptions.prompt.trim()
+      : "A calm ocean wave at sunset";
+    const res = await fetch(`${baseUrl}/api/v1/videos/generations`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ model, prompt: promptText }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const latencyMs = Date.now() - start;
+    const rawText = await res.text().catch(() => "");
+    let parsed = null;
+    try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
+    const rawResponse = formatRawResponse(parsed, rawText);
+
+    if (!res.ok) {
+      const detail = parsed?.error?.message || parsed?.msg || parsed?.message || parsed?.error || rawText;
+      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 500)}` : ""}`, status: res.status, model, kind, rawResponse };
+    }
+    return {
+      ok: true,
+      latencyMs,
+      error: null,
+      status: res.status,
+      model,
+      kind,
+      responseText: parsed?.id || parsed?.request_id || parsed?.video?.url || "Video job accepted",
+      rawResponse,
+    };
+  }
+
   if (kind === "systemone") {
     const res = await fetch(`${baseUrl}/api/v1/systemone`, {
       method: "POST",

@@ -6,7 +6,20 @@ import { useState, useEffect } from "react";
 import { Card, Badge, Button, AddCustomEmbeddingModal, NoAuthProxyCard, ProviderInfoCard } from "@/shared/components";
 import { dialog } from "@/store/dialogStore";
 import ProviderIcon from "@/shared/components/ProviderIcon";
-import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS, OAUTH_PROVIDERS, isCustomEmbeddingProvider } from "@/shared/constants/providers";
+import {
+  MEDIA_PROVIDER_KINDS,
+  AI_PROVIDERS,
+  OAUTH_PROVIDERS,
+  getProviderAlias,
+  isCustomEmbeddingProvider,
+  isOpenAICompatibleProvider,
+} from "@/shared/constants/providers";
+import { modelSupportsMediaKind } from "@/shared/constants/models";
+import {
+  getProviderIconSrc,
+  getCustomProviderFaviconSrc,
+  CUSTOM_PROVIDER_FALLBACK_ICON,
+} from "@/shared/utils/providerIcon";
 import ConnectionsCard from "@/app/(dashboard)/dashboard/providers/components/ConnectionsCard";
 import { WEB_LOGIN_PROVIDERS } from "@/app/(dashboard)/dashboard/providers/components/WebLoginButton";
 import ModelsCard from "@/app/(dashboard)/dashboard/providers/components/ModelsCard";
@@ -20,7 +33,9 @@ export default function MediaProviderDetailPage() {
   const { kind, id } = useParams();
   const router = useRouter();
   const kindConfig = MEDIA_PROVIDER_KINDS.find((k) => k.id === kind);
-  const isCustom = isCustomEmbeddingProvider(id) && kind === "embedding";
+  const isCustomEmb = isCustomEmbeddingProvider(id) && kind === "embedding";
+  const isCompat = isOpenAICompatibleProvider(id);
+  const isCustom = isCustomEmb || isCompat;
 
   const handleDeleteCustom = async () => {
     const ok = await dialog.confirm({
@@ -40,7 +55,25 @@ export default function MediaProviderDetailPage() {
 
   const [customNode, setCustomNode] = useState(null);
   const [customLoading, setCustomLoading] = useState(isCustom);
+  const [customModels, setCustomModels] = useState([]);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/models/custom", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled) {
+          setCustomModels(d.models || []);
+          setModelsLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setModelsLoaded(true);
+      });
+    return () => { cancelled = true; };
+  }, [id, kind]);
 
   useEffect(() => {
     if (!isCustom) return;
@@ -61,7 +94,13 @@ export default function MediaProviderDetailPage() {
   const builtInProvider = AI_PROVIDERS[id];
 
   const provider = isCustom
-    ? (customNode ? { id, name: customNode.name || "Custom Embedding", color: "#6366F1", textIcon: "CE" } : null)
+    ? (customNode ? {
+        id,
+        name: customNode.name || (isCompat ? "OpenAI Compatible" : "Custom Embedding"),
+        color: isCompat ? "#10A37F" : "#6366F1",
+        textIcon: isCompat ? "OC" : "CE",
+        baseUrl: customNode.baseUrl || "",
+      } : null)
     : builtInProvider;
 
   if (!isCustom && !builtInProvider) return notFound();
@@ -70,8 +109,29 @@ export default function MediaProviderDetailPage() {
     return <div className="text-text-muted text-sm py-12 text-center">Loading...</div>;
   }
 
-  const kinds = isCustom ? ["embedding"] : (provider.serviceKinds ?? ["llm"]);
+  const builtInAlias = !isCustom ? getProviderAlias(id) : null;
+  const hasCustomMediaModels = customModels.some((m) => {
+    const aliasMatch = isCustom
+      ? (m.providerAlias === id || m.providerAlias === customNode?.prefix)
+      : (m.providerAlias === id || m.providerAlias === builtInAlias);
+    return aliasMatch && modelSupportsMediaKind(m, kind);
+  });
+
+  const baseKinds = isCustomEmb
+    ? ["embedding"]
+    : isCompat
+      ? Array.from(new Set([kind, "llm"]))
+      : (provider.serviceKinds ?? ["llm"]);
+  const kinds = hasCustomMediaModels && !baseKinds.includes(kind) ? [...baseKinds, kind] : baseKinds;
+
+  if (!isCustom && !baseKinds.includes(kind) && !modelsLoaded) {
+    return <div className="text-text-muted text-sm py-12 text-center">Loading...</div>;
+  }
   if (!isCustom && !kinds.includes(kind)) return notFound();
+
+  const headerIconSrc = isCompat
+    ? getCustomProviderFaviconSrc(provider.baseUrl)
+    : (!isCustom ? getProviderIconSrc(provider.id) : `/providers/${provider.id}.png`);
 
   return (
     <div className="flex flex-col gap-8">
@@ -87,7 +147,8 @@ export default function MediaProviderDetailPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
           <div className="size-12 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: `${provider.color}15` }}>
             <ProviderIcon
-              src={`/providers/${provider.id}.png`}
+              src={headerIconSrc}
+              fallbackSrc={isCompat ? CUSTOM_PROVIDER_FALLBACK_ICON : null}
               alt={provider.name}
               size={48}
               className="object-contain rounded-lg max-w-[48px] max-h-[48px]"
@@ -109,6 +170,15 @@ export default function MediaProviderDetailPage() {
                   Get API Key
                 </a>
               )}
+              {isCompat && (
+                <Link
+                  href={`/dashboard/providers/${id}`}
+                  className="text-xs text-primary hover:underline inline-flex items-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-sm">open_in_new</span>
+                  Manage in Providers
+                </Link>
+              )}
             </div>
             <div className="flex items-center gap-1.5 mt-1 flex-wrap">
               {isCustom && <Badge variant="default" size="sm">Custom · {customNode?.prefix}</Badge>}
@@ -119,7 +189,7 @@ export default function MediaProviderDetailPage() {
               ))}
             </div>
           </div>
-          {isCustom && (
+          {isCustomEmb && (
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:shrink-0 sm:flex-row sm:items-center">
               <Button size="sm" variant="secondary" icon="edit" onClick={() => setShowEditModal(true)}>
                 Edit
@@ -171,11 +241,12 @@ export default function MediaProviderDetailPage() {
         />
       )}
 
-      {kind !== "tts" && kind !== "webSearch" && kind !== "webFetch" && (
+      {(kind !== "tts" || isCompat) && kind !== "webSearch" && kind !== "webFetch" && (
         <ModelsCard
           providerId={id}
           kindFilter={kind}
           providerAliasOverride={isCustom ? customNode?.prefix : undefined}
+          storageAliasOverride={isCustom ? id : undefined}
         />
       )}
 
@@ -195,13 +266,19 @@ export default function MediaProviderDetailPage() {
       )}
 
       {kind === "embedding" && (
-        <EmbeddingExampleCard providerId={id} customAlias={customNode?.prefix} />
+        <EmbeddingExampleCard providerId={id} customAlias={customNode?.prefix} storageAlias={isCustom ? id : undefined} />
       )}
-      {kind === "tts" && <TtsExampleCard providerId={id} />}
-      {kind === "stt" && !isCustom && <SttExampleCard providerId={id} />}
-      {!isCustom && KIND_EXAMPLE_CONFIG[kind] && <GenericExampleCard providerId={id} kind={kind} />}
+      {kind === "tts" && (
+        <TtsExampleCard providerId={id} customAlias={customNode?.prefix} storageAlias={isCustom ? id : undefined} />
+      )}
+      {kind === "stt" && (!isCustom || isCompat) && (
+        <SttExampleCard providerId={id} customAlias={customNode?.prefix} storageAlias={isCustom ? id : undefined} />
+      )}
+      {(!isCustom || isCompat) && KIND_EXAMPLE_CONFIG[kind] && (
+        <GenericExampleCard providerId={id} kind={kind} customAlias={customNode?.prefix} storageAlias={isCustom ? id : undefined} />
+      )}
 
-      {isCustom && (
+      {isCustomEmb && (
         <AddCustomEmbeddingModal
           isOpen={showEditModal}
           node={customNode}

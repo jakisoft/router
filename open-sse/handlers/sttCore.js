@@ -289,20 +289,25 @@ export async function handleSttCore({ provider, model, formData, credentials, st
   if (!file) return createErrorResult(HTTP_STATUS.BAD_REQUEST, "Missing required field: file");
 
   let cfg = sttConfig;
+  if (!cfg && typeof provider === "string" && provider.startsWith("openai-compatible-")) {
+    const rawBaseUrl = credentials?.providerSpecificData?.baseUrl || "https://api.openai.com/v1";
+    const normalizedBase = String(rawBaseUrl).replace(/\/+$/, "").replace(/\/audio\/transcriptions$/, "");
+    cfg = {
+      format: "openai",
+      authHeader: "bearer",
+      baseUrl: `${normalizedBase}/audio/transcriptions`,
+    };
+  }
   if (!cfg) return createErrorResult(HTTP_STATUS.BAD_REQUEST, `Provider '${provider}' does not support STT`);
 
-  // OAuth transcription uses a fixed ChatGPT endpoint; never honor connection URL overrides.
   if (provider === "codex" && cfg.format === "codex-transcribe") {
     return transcribeCodex({ formData, credentials, signal, proxyOptions });
   }
 
-  // Per-connection endpoint override. Registry entries carry a fixed baseUrl,
-  // which is right for a named cloud service but useless for a self-hosted one
-  // whose address only the operator knows. Opt-in: absent unless the connection
-  // sets it, so cloud providers are untouched. Mirrors the custom embedding
-  // providers, which already resolve baseUrl the same way.
   const overrideUrl = credentials?.providerSpecificData?.baseUrl;
-  if (overrideUrl) cfg = { ...cfg, baseUrl: String(overrideUrl).replace(/\/+$/, "") };
+  if (overrideUrl && !(typeof provider === "string" && provider.startsWith("openai-compatible-"))) {
+    cfg = { ...cfg, baseUrl: String(overrideUrl).replace(/\/+$/, "") };
+  }
 
   const token = cfg.authType === "none" ? null : (credentials?.apiKey || credentials?.accessToken);
   if (cfg.authType !== "none" && !token) {

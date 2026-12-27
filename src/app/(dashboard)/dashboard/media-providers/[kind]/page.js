@@ -2,11 +2,23 @@
 
 import { useParams, notFound, useRouter } from "next/navigation";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { Card, Badge, Button, Toggle, AddCustomEmbeddingModal } from "@/shared/components";
 import { dialog } from "@/store/dialogStore";
 import ProviderIcon from "@/shared/components/ProviderIcon";
-import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS, getProvidersByKind } from "@/shared/constants/providers";
+import {
+  MEDIA_PROVIDER_KINDS,
+  AI_PROVIDERS,
+  getProvidersByKind,
+  getProviderAlias,
+  isOpenAICompatibleProvider,
+} from "@/shared/constants/providers";
+import { modelSupportsMediaKind } from "@/shared/constants/models";
+import {
+  getProviderIconSrc,
+  getCustomProviderFaviconSrc,
+  CUSTOM_PROVIDER_FALLBACK_ICON,
+} from "@/shared/utils/providerIcon";
 
 const COMBO_KINDS = new Set([]);
 const COMBO_BASE_NAMES = { image: "image-combo", tts: "tts-combo" };
@@ -18,9 +30,10 @@ function getEffectiveStatus(conn) {
   return conn.testStatus === "unavailable" && !isCooldown ? "active" : conn.testStatus;
 }
 
-function MediaProviderCard({ provider, kind, connections, isCustom, onToggle }) {
+function MediaProviderCard({ provider, kind, connections, isCustom, mediaModelCount = 0, onToggle }) {
   const providerInfo = AI_PROVIDERS[provider.id];
   const isNoAuth = !!providerInfo?.noAuth;
+  const isCompat = isOpenAICompatibleProvider(provider.id);
 
   const providerConns = connections.filter((c) => c.provider === provider.id);
   const connected = providerConns.filter((c) => { const s = getEffectiveStatus(c); return s === "active" || s === "success"; }).length;
@@ -47,6 +60,10 @@ function MediaProviderCard({ provider, kind, connections, isCustom, onToggle }) 
     );
   };
 
+  const iconSrc = isCompat
+    ? getCustomProviderFaviconSrc(provider.baseUrl)
+    : (providerInfo ? getProviderIconSrc(provider.id) : `/providers/${provider.id}.png`);
+
   return (
     <Link href={`/dashboard/media-providers/${kind}/${provider.id}`} className="group min-w-0 block">
       <div
@@ -56,7 +73,8 @@ function MediaProviderCard({ provider, kind, connections, isCustom, onToggle }) 
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <div className="flex items-center justify-center shrink-0">
               <ProviderIcon
-                src={`/providers/${provider.id}.png`}
+                src={iconSrc}
+                fallbackSrc={isCompat ? CUSTOM_PROVIDER_FALLBACK_ICON : null}
                 alt={provider.name}
                 size={26}
                 className="object-contain rounded-lg max-w-[26px] max-h-[26px]"
@@ -68,6 +86,9 @@ function MediaProviderCard({ provider, kind, connections, isCustom, onToggle }) 
               <h3 className="font-semibold text-sm text-text-main truncate group-hover:text-primary transition-colors">{provider.name}</h3>
               <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                 {isCustom && <Badge variant="default" size="sm">Custom</Badge>}
+                {mediaModelCount > 0 && (
+                  <Badge variant="primary" size="sm">{mediaModelCount} model{mediaModelCount === 1 ? "" : "s"}</Badge>
+                )}
                 {renderStatus()}
               </div>
             </div>
@@ -136,7 +157,8 @@ export default function MediaProviderKindPage() {
   const { kind } = useParams();
   const router = useRouter();
   const [connections, setConnections] = useState([]);
-  const [customNodes, setCustomNodes] = useState([]);
+  const [providerNodes, setProviderNodes] = useState([]);
+  const [customModels, setCustomModels] = useState([]);
   const [combos, setCombos] = useState([]);
   const [showAddCustomEmbedding, setShowAddCustomEmbedding] = useState(false);
 
@@ -156,33 +178,86 @@ export default function MediaProviderKindPage() {
       .then((r) => r.json())
       .then((d) => setConnections(d.connections || []))
       .catch(() => {});
-    if (isEmbedding) {
-      fetch("/api/provider-nodes", { cache: "no-store" })
-        .then((r) => r.json())
-        .then((d) => setCustomNodes((d.nodes || []).filter((n) => n.type === "custom-embedding")))
-        .catch(() => {});
-    }
+    fetch("/api/provider-nodes", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => setProviderNodes(d.nodes || []))
+      .catch(() => {});
+    fetch("/api/models/custom", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => setCustomModels(d.models || []))
+      .catch(() => {});
     if (supportsCombo) {
       fetch("/api/combos", { cache: "no-store" })
         .then((r) => r.json())
         .then((d) => setCombos(d.combos || []))
         .catch(() => {});
     }
-  }, [isEmbedding, supportsCombo, kindConfig]);
+  }, [supportsCombo, kindConfig]);
+
+  const { builtInProviders, customProviders } = useMemo(() => {
+    if (!kindConfig) return { builtInProviders: [], customProviders: [] };
+    const nativeProviders = getProvidersByKind(kind);
+    const nativeIds = new Set(nativeProviders.map((p) => p.id));
+
+    const extraBuiltIn = Object.values(AI_PROVIDERS)
+      .filter((p) => {
+        if (!p || p.hidden || nativeIds.has(p.id)) return false;
+        const alias = getProviderAlias(p.id);
+        return customModels.some(
+          (m) => (m.providerAlias === p.id || m.providerAlias === alias) && modelSupportsMediaKind(m, kind)
+        );
+      })
+      .map((p) => {
+        const alias = getProviderAlias(p.id);
+        const count = customModels.filter(
+          (m) => (m.providerAlias === p.id || m.providerAlias === alias) && modelSupportsMediaKind(m, kind)
+        ).length;
+        return { ...p, _mediaModelCount: count };
+      });
+
+    const embeddingNodes = isEmbedding
+      ? providerNodes
+          .filter((n) => n.type === "custom-embedding")
+          .map((n) => ({
+            id: n.id,
+            name: n.name || "Custom Embedding",
+            color: "#6366F1",
+            textIcon: "CE",
+            baseUrl: n.baseUrl || "",
+            _mediaModelCount: customModels.filter(
+              (m) => (m.providerAlias === n.id || m.providerAlias === n.prefix) && modelSupportsMediaKind(m, kind)
+            ).length,
+          }))
+      : [];
+
+    const compatibleMediaNodes = providerNodes
+      .filter((n) => n.type === "openai-compatible")
+      .map((n) => {
+        const count = customModels.filter(
+          (m) => (m.providerAlias === n.id || m.providerAlias === n.prefix) && modelSupportsMediaKind(m, kind)
+        ).length;
+        return {
+          id: n.id,
+          name: n.name || "OpenAI Compatible",
+          color: "#10A37F",
+          textIcon: "OC",
+          baseUrl: n.baseUrl || "",
+          prefix: n.prefix || n.id,
+          _mediaModelCount: count,
+        };
+      })
+      .filter((n) => n._mediaModelCount > 0);
+
+    return {
+      builtInProviders: [...nativeProviders, ...extraBuiltIn],
+      customProviders: [...compatibleMediaNodes, ...embeddingNodes],
+    };
+  }, [kind, kindConfig, isEmbedding, providerNodes, customModels]);
 
   if (!kindConfig) return notFound();
 
-  const providers = getProvidersByKind(kind);
   const kindCombos = combos.filter((c) => c.kind === kind);
-
-  const customProviders = customNodes.map((n) => ({
-    id: n.id,
-    name: n.name || "Custom Embedding",
-    color: "#6366F1",
-    textIcon: "CE",
-  }));
-
-  const allProviders = [...providers, ...customProviders];
+  const allProviders = [...builtInProviders, ...customProviders];
 
   const handleToggleProvider = async (providerId, newActive) => {
     const providerConns = connections.filter((c) => c.provider === providerId);
@@ -245,15 +320,6 @@ export default function MediaProviderKindPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {providers.map((provider) => (
-            <MediaProviderCard
-              key={provider.id}
-              provider={provider}
-              kind={kind}
-              connections={connections}
-              onToggle={handleToggleProvider}
-            />
-          ))}
           {customProviders.map((provider) => (
             <MediaProviderCard
               key={provider.id}
@@ -261,6 +327,17 @@ export default function MediaProviderKindPage() {
               kind={kind}
               connections={connections}
               isCustom
+              mediaModelCount={provider._mediaModelCount || 0}
+              onToggle={handleToggleProvider}
+            />
+          ))}
+          {builtInProviders.map((provider) => (
+            <MediaProviderCard
+              key={provider.id}
+              provider={provider}
+              kind={kind}
+              connections={connections}
+              mediaModelCount={provider._mediaModelCount || 0}
               onToggle={handleToggleProvider}
             />
           ))}
@@ -272,7 +349,7 @@ export default function MediaProviderKindPage() {
           isOpen={showAddCustomEmbedding}
           onClose={() => setShowAddCustomEmbedding(false)}
           onCreated={(node) => {
-            setCustomNodes((prev) => [...prev, node]);
+            setProviderNodes((prev) => [...prev, node]);
             setShowAddCustomEmbedding(false);
           }}
         />

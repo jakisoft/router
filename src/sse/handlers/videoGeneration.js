@@ -12,10 +12,9 @@ import { handleVideoProxyCore, getVideoConfig, sanitizeSecrets } from "open-sse/
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { updateProviderCredentials, checkAndRefreshToken } from "../services/tokenRefresh.js";
-
-const NO_AUTH_VIDEO_PROVIDERS = new Set(["veoaifree-web"]);
 import * as log from "../utils/logger.js";
 
+const NO_AUTH_VIDEO_PROVIDERS = new Set(["veoaifree-web"]);
 const DEFAULT_VIDEO_PROVIDER = "xai";
 
 async function resolveGetProvider(request, connectionId) {
@@ -30,8 +29,13 @@ async function resolveGetProvider(request, connectionId) {
 
 const CREATE_ROTATION_STATUSES = new Set([
   HTTP_STATUS.UNAUTHORIZED,
+  HTTP_STATUS.PAYMENT_REQUIRED || 402,
   HTTP_STATUS.FORBIDDEN,
   HTTP_STATUS.RATE_LIMITED,
+  HTTP_STATUS.INTERNAL_SERVER_ERROR || 500,
+  HTTP_STATUS.BAD_GATEWAY || 502,
+  HTTP_STATUS.SERVICE_UNAVAILABLE || 503,
+  HTTP_STATUS.GATEWAY_TIMEOUT || 504,
 ]);
 
 async function requireValidApiKey(request) {
@@ -172,7 +176,7 @@ export async function handleVideoCreate(request, action) {
     }
 
     const { shouldFallback } = await markAccountUnavailable(
-      credentials.connectionId, result.status, sanitizeSecrets(result.error, refreshedCredentials), provider, model
+      credentials.connectionId, result.status, sanitizeSecrets(result.error, refreshedCredentials), provider, model, result.resetsAtMs
     );
 
     if (shouldFallback && CREATE_ROTATION_STATUSES.has(result.status)) {

@@ -3,6 +3,7 @@
 import { memo } from "react";
 import PropTypes from "prop-types";
 import { CapacityBadges, Checkbox } from "@/shared/components";
+import { MEDIA_GENERATOR_META } from "@/shared/constants/models";
 import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
 import { useTranslate } from "@/i18n/useTranslate";
 
@@ -22,6 +23,8 @@ const ModelRow = memo(function ModelRow({
   isTesting,
   onDisable,
   caps,
+  mediaKinds = [],
+  chatEnabled = true,
   thinkingSuffix,
   selected = false,
   onToggleSelect,
@@ -77,6 +80,28 @@ const ModelRow = memo(function ModelRow({
               </div>
               <CapacityBadges caps={caps} colorOverride="text-text-muted/75" size={12} />
             </div>
+            {Array.isArray(mediaKinds) && mediaKinds.length > 0 && (
+              <div className="mt-1 flex flex-wrap items-center gap-1">
+                {mediaKinds.map((kind) => {
+                  const meta = MEDIA_GENERATOR_META[kind];
+                  if (!meta) return null;
+                  return (
+                    <span
+                      key={kind}
+                      className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                    >
+                      <span className="material-symbols-outlined text-[11px]">{meta.icon}</span>
+                      {meta.shortLabel}
+                    </span>
+                  );
+                })}
+                {chatEnabled === false && (
+                  <span className="inline-flex items-center rounded-md border border-border/70 bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
+                    {t("Media only")}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

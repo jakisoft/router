@@ -5,8 +5,8 @@ import { applyQoderModelNames } from "@/shared/utils/providerCustomModels";
 import { useState, useCallback, useEffect } from "react";
 import PropTypes from "prop-types";
 import { Card, Button, Modal } from "@/shared/components";
-import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
-import { getProviderAlias } from "@/shared/constants/providers";
+import { getModelsByProviderId, getModelKind, modelSupportsMediaKind, sanitizeMediaKinds } from "@/shared/constants/models";
+import { getProviderAlias, isOpenAICompatibleProvider } from "@/shared/constants/providers";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import ModelTestResponseDropdown from "@/shared/components/ModelTestResponseDropdown";
 import { translate } from "@/i18n/runtime";
@@ -86,7 +86,7 @@ function AddCustomModelModal({ isOpen, onSave, onClose }) {
             value={modelId}
             onChange={(e) => setModelId(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSave()}
-            placeholder="e.g. tts-1-hd"
+            placeholder="e.g. flux-1, gpt-image-1, tts-1-hd"
             autoFocus
           />
         </div>
@@ -105,7 +105,7 @@ AddCustomModelModal.propTypes = {
   onClose: PropTypes.func.isRequired,
 };
 
-export default function ModelsCard({ providerId, kindFilter, providerAliasOverride }) {
+export default function ModelsCard({ providerId, kindFilter, providerAliasOverride, storageAliasOverride }) {
   const { copied, copy } = useCopyToClipboard();
   const [modelAliases, setModelAliases] = useState({});
   const [customModels, setCustomModels] = useState([]);
@@ -114,7 +114,9 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
   const [testError, setTestError] = useState("");
   const [showAddCustomModel, setShowAddCustomModel] = useState(false);
 
+  const isCompat = isOpenAICompatibleProvider(providerId);
   const providerAlias = providerAliasOverride || getProviderAlias(providerId);
+  const storageAlias = storageAliasOverride || (isCompat ? providerId : providerAlias);
   const effectiveType = kindFilter || "llm";
 
   const fetchData = useCallback(async () => {
@@ -133,7 +135,7 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleSetAlias = async (modelId, alias) => {
-    const fullModel = `${providerAlias}/${modelId}`;
+    const fullModel = `${storageAlias}/${modelId}`;
     try {
       const res = await fetch("/api/models/alias", {
         method: "PUT",
@@ -153,10 +155,24 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
 
   const handleAddCustomModel = async (modelId) => {
     try {
+      const payload = isCompat && kindFilter
+        ? {
+            providerAlias: storageAlias,
+            id: modelId,
+            type: "llm",
+            mediaKinds: [kindFilter],
+            chatEnabled: false,
+          }
+        : {
+            providerAlias: storageAlias,
+            id: modelId,
+            type: effectiveType,
+            ...(kindFilter && kindFilter !== "llm" ? { mediaKinds: [kindFilter] } : {}),
+          };
       const res = await fetch("/api/models/custom", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ providerAlias, id: modelId, type: effectiveType }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         await fetchData();
@@ -165,9 +181,37 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
     } catch (e) { console.log("add custom model error:", e); }
   };
 
-  const handleDeleteCustomModel = async (modelId) => {
+  const handleDeleteCustomModel = async (model) => {
     try {
-      const params = new URLSearchParams({ providerAlias, id: modelId, type: effectiveType });
+      const modelType = model.type || "llm";
+      const existingMedia = sanitizeMediaKinds(model.mediaKinds);
+      if (kindFilter && modelType === "llm" && existingMedia.includes(kindFilter)) {
+        const nextMedia = existingMedia.filter((k) => k !== kindFilter);
+        const res = await fetch("/api/models/custom", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            providerAlias: model.providerAlias || storageAlias,
+            originalId: model.id,
+            id: model.id,
+            type: "llm",
+            name: model.name,
+            caps: model.caps,
+            mediaKinds: nextMedia,
+            chatEnabled: nextMedia.length === 0 ? true : model.chatEnabled,
+          }),
+        });
+        if (res.ok) {
+          await fetchData();
+          window.dispatchEvent(new CustomEvent("customModelChanged"));
+        }
+        return;
+      }
+      const params = new URLSearchParams({
+        providerAlias: model.providerAlias || storageAlias,
+        id: model.id,
+        type: modelType,
+      });
       const res = await fetch(`/api/models/custom?${params}`, { method: "DELETE" });
       if (res.ok) {
         await fetchData();
@@ -221,11 +265,18 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
       })
     : allBuiltIn;
 
-  const myCustomModels = customModels.filter(
-    (m) => m.providerAlias === providerAlias
-      && getModelKind(m, "llm") === effectiveType
-      && !builtInModels.some((b) => b.id === m.id)
-  );
+  const aliasCandidates = new Set([providerAlias, storageAlias, providerId].filter(Boolean));
+  const seenCustomIds = new Set();
+  const myCustomModels = customModels.filter((m) => {
+    if (!m?.id || !aliasCandidates.has(m.providerAlias)) return false;
+    if (builtInModels.some((b) => b.id === m.id)) return false;
+    const matchesKind = kindFilter
+      ? modelSupportsMediaKind(m, kindFilter)
+      : getModelKind(m, "llm") === effectiveType;
+    if (!matchesKind || seenCustomIds.has(m.id)) return false;
+    seenCustomIds.add(m.id);
+    return true;
+  });
 
   const displayModels = applyQoderModelNames(builtInModels, customModels, providerAlias);
 
@@ -262,13 +313,13 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
 
           {myCustomModels.map((model) => (
             <ModelRow
-              key={`${model.id}-${model.type}`}
+              key={`${model.id}-${model.type || "llm"}`}
               model={{ id: model.id, name: model.name }}
               fullModel={`${providerAlias}/${model.id}`}
               copied={copied}
               onCopy={copy}
               onSetAlias={() => {}}
-              onDeleteAlias={() => handleDeleteCustomModel(model.id)}
+              onDeleteAlias={() => handleDeleteCustomModel(model)}
               testStatus={modelTestResults[model.id] ? (modelTestResults[model.id].ok ? "ok" : "error") : undefined}
               testResult={modelTestResults[model.id]}
               onTest={() => handleTestModel(model.id)}
@@ -279,7 +330,7 @@ export default function ModelsCard({ providerId, kindFilter, providerAliasOverri
 
           <button
             onClick={() => setShowAddCustomModel(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-black/15 dark:border-white/15 text-xs text-text-muted hover:text-primary hover:border-primary/40 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-black/15 dark:border-white/15 text-xs text-text-muted hover:text-primary hover:border-primary/40 transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Add Model
@@ -303,4 +354,5 @@ ModelsCard.propTypes = {
   providerId: PropTypes.string.isRequired,
   kindFilter: PropTypes.string,
   providerAliasOverride: PropTypes.string,
+  storageAliasOverride: PropTypes.string,
 };

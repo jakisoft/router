@@ -8,7 +8,7 @@ import { getKeyAccessContext, enforceKeyAccessResolved } from "../services/keyAc
 import { handleSttCore } from "open-sse/handlers/sttCore.js";
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
-import { AI_PROVIDERS } from "@/shared/constants/providers";
+import { AI_PROVIDERS, isOpenAICompatibleProvider } from "@/shared/constants/providers";
 import * as log from "../utils/logger.js";
 import { checkAndRefreshToken } from "../services/tokenRefresh.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy.js";
@@ -22,7 +22,7 @@ const CREDENTIALED_PROVIDERS = new Set(
 async function resolveCustomModelTransport(provider, model) {
   try {
     const customModels = await getCustomModels();
-    const hit = customModels.find((c) => c && c.type === "stt"
+    const hit = customModels.find((c) => c && (c.type === "stt" || (Array.isArray(c.mediaKinds) && c.mediaKinds.includes("stt")))
       && c.providerAlias === provider && c.id === model
       && typeof c.transport === "string" && c.transport.trim());
     return hit ? hit.transport.trim() : null;
@@ -66,7 +66,8 @@ export async function handleStt(request) {
 
   const modelTransport = await resolveCustomModelTransport(provider, model);
 
-  if (!CREDENTIALED_PROVIDERS.has(provider)) {
+  const requiresCredentials = CREDENTIALED_PROVIDERS.has(provider) || isOpenAICompatibleProvider(provider);
+  if (!requiresCredentials) {
     const result = await handleSttCore({ provider, model, formData, sttConfig: AI_PROVIDERS[provider]?.sttConfig, transport: modelTransport });
     if (result.success) return result.response;
     return errorResponse(result.status || HTTP_STATUS.BAD_GATEWAY, result.error || "STT failed");
@@ -94,7 +95,7 @@ export async function handleStt(request) {
     let result;
     try {
       const isCodex = provider === "codex";
-      if (isCodex) credentials = await checkAndRefreshToken(provider, credentials);
+      credentials = await checkAndRefreshToken(provider, credentials);
       const proxyOptions = isCodex
         ? await resolveConnectionProxyConfig(credentials._connection?.providerSpecificData || credentials.providerSpecificData)
         : undefined;
@@ -106,7 +107,7 @@ export async function handleStt(request) {
         if (credentials.accessToken !== previous) result = await handleSttCore({ ...args, credentials });
       }
       if (result.success) {
-        if (isCodex) await clearAccountError(credentials.connectionId, credentials, model);
+        await clearAccountError(credentials.connectionId, credentials, model);
         return result.response;
       }
     } catch {
@@ -118,7 +119,7 @@ export async function handleStt(request) {
       return result.response || errorResponse(result.status, result.error);
     }
 
-    const { shouldFallback } = await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model);
+    const { shouldFallback } = await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model, result.resetsAtMs);
     if (shouldFallback) {
       excludeConnectionIds.add(credentials.connectionId);
       lastError = result.error;

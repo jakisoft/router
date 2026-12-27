@@ -157,7 +157,23 @@ export async function handleImageGenerationCore({
     }
   }
 
-  // Adapter may rewrite a rejected request once, before the failure locks the account
+  if (!providerResponse.ok && adapter.buildFallbackUrl) {
+    const fallbackUrl = adapter.buildFallbackUrl(url, providerResponse.status);
+    if (fallbackUrl && fallbackUrl !== url) {
+      log?.warn?.("IMAGE", `${provider.toUpperCase()} | ${model} | retrying fallback endpoint ${fallbackUrl}`);
+      try {
+        providerResponse = await fetch(fallbackUrl, {
+          method: "POST",
+          headers,
+          body: serializeRequestBody(requestBody),
+        });
+        url = fallbackUrl;
+      } catch {
+        log?.warn?.("IMAGE", `${provider.toUpperCase()} | fallback endpoint failed`);
+      }
+    }
+  }
+
   if (!providerResponse.ok && adapter.buildFallbackBody) {
     const errorText = await providerResponse.clone().text().catch(() => "");
     const fallbackBody = adapter.buildFallbackBody(requestBody, providerResponse.status, errorText);
@@ -179,10 +195,10 @@ export async function handleImageGenerationCore({
   }
 
   if (!providerResponse.ok) {
-    const { statusCode, message } = await parseUpstreamError(providerResponse);
+    const { statusCode, message, resetsAtMs } = await parseUpstreamError(providerResponse);
     const errMsg = formatProviderError(new Error(message), provider, model, statusCode);
     log?.debug?.("IMAGE", `Provider error: ${errMsg}`);
-    return createErrorResult(statusCode, errMsg);
+    return createErrorResult(statusCode, errMsg, resetsAtMs);
   }
 
   // Parse provider response — adapter may override (codex SSE / async polling / binary)

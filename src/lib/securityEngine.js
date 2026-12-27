@@ -11,6 +11,7 @@ import {
   normalizeIp,
   classifyLocalIp,
   isProtectedSelfIp,
+  isProtectedSelfIpAsync,
   invalidateBlockedIpCache,
   ensureGeoBackground,
   lookupIpGeo,
@@ -165,7 +166,7 @@ export function sendTelegramSecurityAlert({ title, ip, category, detail, action 
 
 async function autoBanIp({ ip, scope = "api", durationMinutes = 1440, reason = "" }) {
   const norm = normalizeIp(ip);
-  if (!norm || classifyLocalIp(norm) || isProtectedSelfIp(norm)) return null;
+  if (!norm || classifyLocalIp(norm) || (await isProtectedSelfIpAsync(norm))) return null;
   const expiresAt =
     durationMinutes > 0
       ? new Date(Date.now() + durationMinutes * 60 * 1000).toISOString()
@@ -204,7 +205,7 @@ export async function inspectSecurityThreat(request, ip, pathname, isApiTraffic)
   const cfg = await getSecurityConfigCached().catch(() => null);
   if (!cfg) return null;
 
-  const isLocal = Boolean(classifyLocalIp(normIp)) || isProtectedSelfIp(normIp);
+  const isLocal = Boolean(classifyLocalIp(normIp)) || (await isProtectedSelfIpAsync(normIp));
   const method = request?.method || "GET";
   const userAgent = request?.headers?.get?.("user-agent") || "";
   const cfCountryRaw = request?.headers?.get?.("cf-ipcountry") || "";
@@ -242,20 +243,22 @@ export async function inspectSecurityThreat(request, ip, pathname, isApiTraffic)
       if (!isLocal && cfg.antiScanAutoBanThreshold > 0) {
         const recentCount = await countRecentThreatsByIp(normIp, category, 60).catch(() => 0);
         if (recentCount >= cfg.antiScanAutoBanThreshold) {
-          action = "auto_banned";
-          await autoBanIp({
+          const banRule = await autoBanIp({
             ip: normIp,
             scope: "all",
             durationMinutes: cfg.antiScanBanDurationMin,
             reason: `Auto-banned: repeated ${category} probes (${recentCount} hits)`,
           });
-          sendTelegramSecurityAlert({
-            title: "Auto-Banned Intrusion / Scanner IP",
-            ip: normIp,
-            category,
-            detail: `${pathname} (${recentCount} probes)`,
-            action,
-          });
+          if (banRule) {
+            action = "auto_banned";
+            sendTelegramSecurityAlert({
+              title: "Auto-Banned Intrusion / Scanner IP",
+              ip: normIp,
+              category,
+              detail: `${pathname} (${recentCount} probes)`,
+              action,
+            });
+          }
         }
       }
 
@@ -345,7 +348,7 @@ export async function inspectSecurityThreat(request, ip, pathname, isApiTraffic)
 
 export function recordInvalidApiKeyBurst(ip, request) {
   const normIp = normalizeIp(ip);
-  if (!normIp || classifyLocalIp(normIp)) return;
+  if (!normIp || classifyLocalIp(normIp) || isProtectedSelfIp(normIp)) return;
   const method = request?.method || "POST";
   const pathname = request?.nextUrl?.pathname || "";
   const userAgent = request?.headers?.get?.("user-agent") || "";
@@ -353,6 +356,7 @@ export function recordInvalidApiKeyBurst(ip, request) {
   const cfCountry = /^[A-Za-z]{2}$/.test(cfCountryRaw) ? cfCountryRaw.toUpperCase() : null;
 
   Promise.resolve().then(async () => {
+    if (await isProtectedSelfIpAsync(normIp)) return;
     const cfg = await getSecurityConfigCached().catch(() => null);
     if (!cfg?.antiKeyBruteEnabled) return;
     const windowMs = Math.max(1, cfg.antiKeyBruteWindowMin || 10) * 60 * 1000;
@@ -367,12 +371,13 @@ export function recordInvalidApiKeyBurst(ip, request) {
 
     if (arr.length >= cfg.antiKeyBruteThreshold) {
       invalidKeyMap.delete(normIp);
-      await autoBanIp({
+      const banRule = await autoBanIp({
         ip: normIp,
         scope: "api",
         durationMinutes: cfg.antiKeyBruteBanDurationMin,
         reason: `Auto-banned: repeated invalid API key attempts (${arr.length} in ${cfg.antiKeyBruteWindowMin}m)`,
       });
+      if (!banRule) return;
       await insertSecurityThreat({
         ip: normIp,
         category: "invalid_key_flood",
@@ -413,15 +418,17 @@ export async function recordLoginAttemptAndCheckBan({ request, ip, status, reaso
 
   if (status === "failed" || status === "locked") {
     const cfg = await getSecurityConfigCached().catch(() => null);
-    if (cfg?.autoBanLoginEnabled && !classifyLocalIp(normIp)) {
+    const isSelf = Boolean(classifyLocalIp(normIp)) || (await isProtectedSelfIpAsync(normIp));
+    if (cfg?.autoBanLoginEnabled && !isSelf) {
       const recentFails = await countRecentFailedLogins(normIp, cfg.autoBanLoginWindowMin).catch(() => 0);
       if (recentFails >= cfg.autoBanLoginThreshold) {
-        await autoBanIp({
+        const banRule = await autoBanIp({
           ip: normIp,
           scope: "all",
           durationMinutes: cfg.autoBanLoginDurationMin,
           reason: `Auto-banned: ${recentFails} failed login attempts in ${cfg.autoBanLoginWindowMin}m`,
         });
+        if (!banRule) return { autoBanned: false };
         await insertSecurityThreat({
           ip: normIp,
           category: "login_bruteforce",
@@ -481,23 +488,26 @@ export async function recordPromptThreat({
   ensureGeoBackground(normIp, cfCountry);
 
   const cfg = await getSecurityConfigCached().catch(() => null);
-  if (action === "blocked" && !classifyLocalIp(normIp) && cfg?.promptGuardAutoBanThreshold > 0) {
+  const isSelf = Boolean(classifyLocalIp(normIp)) || (await isProtectedSelfIpAsync(normIp));
+  if (action === "blocked" && !isSelf && cfg?.promptGuardAutoBanThreshold > 0) {
     const count = await countRecentThreatsByIp(normIp, "prompt_injection", 60).catch(() => 0);
     if (count >= cfg.promptGuardAutoBanThreshold) {
-      await autoBanIp({
+      const banRule = await autoBanIp({
         ip: normIp,
         scope: "api",
         durationMinutes: cfg.antiScanBanDurationMin || 1440,
         reason: `Auto-banned: repeated prompt injection/extraction attempts (${count} hits)`,
       });
-      sendTelegramSecurityAlert({
-        title: "Auto-Banned Prompt Attack IP",
-        ip: normIp,
-        category,
-        detail: `${detail} (${count} hits)`,
-        action: "auto_banned",
-      });
-      return;
+      if (banRule) {
+        sendTelegramSecurityAlert({
+          title: "Auto-Banned Prompt Attack IP",
+          ip: normIp,
+          category,
+          detail: `${detail} (${count} hits)`,
+          action: "auto_banned",
+        });
+        return;
+      }
     }
   }
 

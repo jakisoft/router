@@ -1,4 +1,3 @@
-// OpenAI-compatible error types mapping (client-facing)
 export const ERROR_TYPES = {
   400: { type: "invalid_request_error", code: "bad_request" },
   401: { type: "authentication_error", code: "invalid_api_key" },
@@ -13,7 +12,6 @@ export const ERROR_TYPES = {
   504: { type: "server_error", code: "gateway_timeout" }
 };
 
-// Default error messages per status code (client-facing)
 export const DEFAULT_ERROR_MESSAGES = {
   400: "Bad request",
   401: "Invalid API key provided",
@@ -28,63 +26,65 @@ export const DEFAULT_ERROR_MESSAGES = {
   504: "Gateway timeout"
 };
 
-// Exponential backoff config for rate limits
 export const BACKOFF_CONFIG = {
   base: 2000,
   max: 5 * 60 * 1000,
   maxLevel: 15
 };
 
-// Default cooldown for transient/unknown errors
 export const TRANSIENT_COOLDOWN_MS = 30 * 1000;
 
-// Hard cap for provider-reported rate limit cooldown (e.g. codex resets_at can be 5-6h)
 export const MAX_RATE_LIMIT_COOLDOWN_MS = 30 * 60 * 1000;
 
-// Cooldown durations (ms)
 const COOLDOWN = {
   long: 2 * 60 * 1000,
   short: 5 * 1000,
 };
 
-/**
- * Unified error classification rules.
- * Checked top-to-bottom: text rules first (by order), then status rules.
- * Each rule: { text?, status?, cooldownMs?, backoff? }
- *   - text: substring match (case-insensitive) on error message
- *   - status: HTTP status code match
- *   - cooldownMs: fixed cooldown duration
- *   - backoff: true = use exponential backoff (rate limit)
- */
 export const ERROR_RULES = [
-  // --- Text-based rules (checked first, order = priority) ---
   { provider: "codex", text: "model is not supported when using codex with a chatgpt account", cooldownMs: MAX_RATE_LIMIT_COOLDOWN_MS },
-  // Intl gateway blocks affect the account/IP, so let the connection back off.
   { provider: "codebuddy-intl", text: "request illegal", backoff: true },
   { provider: "codebuddy-intl", text: "conversation id missing", backoff: true },
-  // NVIDIA NIM returns 400 with "degraded" when specific model cluster is unhealthy.
-  // Lock only the degraded model (modelScoped: true) without locking the API key.
   { provider: "nvidia", text: "degraded", cooldownMs: 15 * 60 * 1000, modelScoped: true },
-  { text: "no credentials",           cooldownMs: COOLDOWN.long },
-  { text: "request not allowed",      cooldownMs: COOLDOWN.short },
+  { text: "no credentials", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "invalid_api_key", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "invalid api key", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "api key invalid", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "api key expired", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "key has been revoked", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "account suspended", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "account disabled", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "daily_limit_reached", cooldownMs: 15 * 60 * 1000, accountScoped: true },
+  { text: "daily free usage limit reached", cooldownMs: 15 * 60 * 1000, accountScoped: true },
+  { text: "daily limit reached", cooldownMs: 15 * 60 * 1000, accountScoped: true },
+  { text: "usage limit reached", cooldownMs: 15 * 60 * 1000, accountScoped: true },
+  { text: "insufficient_quota", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "insufficient balance", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "balance is not enough", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "quota is not enough", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "exceeded your current quota", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "insufficient credit", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "credit balance is too low", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "out of credits", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "no credits", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "billing", cooldownMs: COOLDOWN.long, accountScoped: true },
+  { text: "request not allowed", cooldownMs: COOLDOWN.short },
   { text: "improperly formed request", cooldownMs: COOLDOWN.long },
-  { text: "rate limit",               backoff: true },
-  { text: "too many requests",        backoff: true },
-  { text: "quota exceeded",           backoff: true },
-  { text: "insufficient credit",      backoff: true },
-  { text: "credit balance is too low", backoff: true },
-  { text: "capacity",                 backoff: true },
-  { text: "overloaded",               backoff: true },
-
-  // --- Status-based rules (fallback when text doesn't match) ---
-  { status: 401, cooldownMs: COOLDOWN.long },
-  { status: 402, cooldownMs: COOLDOWN.long },
-  { status: 403, cooldownMs: COOLDOWN.long },
+  { text: "rate_limit_exceeded", backoff: true },
+  { text: "rate limit", backoff: true },
+  { text: "too many requests", backoff: true },
+  { text: "too many concurrent", backoff: true },
+  { text: "quota exceeded", backoff: true },
+  { text: "limit exceeded", backoff: true },
+  { text: "capacity", backoff: true },
+  { text: "overloaded", backoff: true },
+  { status: 401, cooldownMs: COOLDOWN.long, accountScoped: true },
+  { status: 402, cooldownMs: COOLDOWN.long, accountScoped: true },
+  { status: 403, cooldownMs: COOLDOWN.long, accountScoped: true },
   { status: 404, cooldownMs: COOLDOWN.long },
   { status: 429, backoff: true },
 ];
 
-// Backward compat: COOLDOWN_MS object (used by index.js re-export)
 export const COOLDOWN_MS = {
   unauthorized: COOLDOWN.long,
   paymentRequired: COOLDOWN.long,

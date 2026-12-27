@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { Card, Select, Checkbox } from "@/shared/components";
 import { AI_PROVIDERS, MEDIA_PROVIDER_KINDS, getProviderAlias, resolveProviderId } from "@/shared/constants/providers";
-import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
+import { getModelsByProviderId, getModelKind, modelSupportsMediaKind } from "@/shared/constants/models";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { Row, KIND_EXAMPLE_CONFIG } from "./exampleShared";
 
@@ -32,10 +32,10 @@ function toImagePreviewSrc(value) {
   return `data:image/png;base64,${trimmed}`;
 }
 
-export function GenericExampleCard({ providerId, kind }) {
-  const providerAlias = getProviderAlias(providerId);
+export function GenericExampleCard({ providerId, kind, customAlias = "", storageAlias = "" }) {
+  const providerAlias = customAlias || getProviderAlias(providerId);
   const resolvedId = resolveProviderId(providerAlias);
-  const safeProviderAlias = resolvedId === providerId ? providerAlias : providerId;
+  const safeProviderAlias = customAlias || (resolvedId === providerId ? providerAlias : providerId);
   const kindConfig = MEDIA_PROVIDER_KINDS.find((k) => k.id === kind);
   const exConfig = KIND_EXAMPLE_CONFIG[kind];
   const safeExConfig = exConfig || {};
@@ -47,11 +47,16 @@ export function GenericExampleCard({ providerId, kind }) {
       : field
   ));
 
-  const kindModels = getModelsByProviderId(providerId).filter((m) => getModelKind(m) === kind);
+  const builtInKindModels = getModelsByProviderId(providerId).filter((m) => getModelKind(m) === kind);
+  const [customKindModels, setCustomKindModels] = useState([]);
+  const kindModels = [
+    ...builtInKindModels,
+    ...customKindModels.filter((cm) => !builtInKindModels.some((bm) => bm.id === cm.id)),
+  ];
   const KIND_NEEDS_MODEL = new Set(["image", "video", "music", "imageToText", "systemone"]);
   const needsModel = KIND_NEEDS_MODEL.has(kind);
   const allowManualModel = needsModel && kindModels.length === 0;
-  const [selectedModel, setSelectedModel] = useState(kindModels[0]?.id ?? "");
+  const [selectedModel, setSelectedModel] = useState(builtInKindModels[0]?.id ?? "");
   const selectedModelObj = kindModels.find((m) => m.id === selectedModel);
   const supportsEdit = !!selectedModelObj?.capabilities?.includes("edit");
   const supportsMask = !!selectedModelObj?.capabilities?.includes("mask");
@@ -96,7 +101,25 @@ export function GenericExampleCard({ providerId, kind }) {
         setConnections(conns);
       })
       .catch(() => {});
-  }, [providerId]);
+    const loadCustomModels = () => {
+      const aliasSet = new Set([providerId, storageAlias, customAlias, providerAlias].filter(Boolean));
+      fetch("/api/models/custom", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((d) => {
+          const matched = (d.models || []).filter(
+            (m) => m?.id && aliasSet.has(m.providerAlias) && modelSupportsMediaKind(m, kind)
+          );
+          setCustomKindModels(matched);
+          setSelectedModel((prev) => prev || matched[0]?.id || "");
+        })
+        .catch(() => {});
+    };
+    loadCustomModels();
+    window.addEventListener("customModelChanged", loadCustomModels);
+    return () => {
+      window.removeEventListener("customModelChanged", loadCustomModels);
+    };
+  }, [providerId, kind, customAlias, storageAlias, providerAlias]);
 
   if (!kindConfig || !exConfig) return null;
 

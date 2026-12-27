@@ -594,12 +594,20 @@ export default function ProviderDetailPage() {
     }
   };
 
-  const handleAddCustomModel = async (modelId, type = "llm", providerAliasOverride = providerStorageAlias, caps, transport) => {
+  const handleAddCustomModel = async (modelId, type = "llm", providerAliasOverride = providerStorageAlias, caps, transport, mediaKinds, chatEnabled) => {
     try {
       const res = await fetch("/api/models/custom", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ providerAlias: providerAliasOverride, id: modelId, type, ...(caps ? { caps } : {}), ...(transport ? { transport } : {}) }),
+        body: JSON.stringify({
+          providerAlias: providerAliasOverride,
+          id: modelId,
+          type,
+          ...(caps ? { caps } : {}),
+          ...(transport ? { transport } : {}),
+          ...(Array.isArray(mediaKinds) && mediaKinds.length > 0 ? { mediaKinds } : {}),
+          ...(typeof chatEnabled === "boolean" ? { chatEnabled } : {}),
+        }),
       });
       if (res.ok) {
         await fetchCustomModels();
@@ -615,7 +623,8 @@ export default function ProviderDetailPage() {
 
   const handleUpdateCustomModel = async (payload) => {
     try {
-      if (payload.isCustom || payload.name !== payload.id || payload.caps) {
+      const hasMediaUpdate = Array.isArray(payload.mediaKinds) || typeof payload.chatEnabled === "boolean";
+      if (payload.isCustom || payload.name !== payload.id || payload.caps || hasMediaUpdate) {
         const res = await fetch("/api/models/custom", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -627,6 +636,8 @@ export default function ProviderDetailPage() {
             name: payload.name,
             caps: payload.caps,
             transport: payload.transport,
+            mediaKinds: payload.mediaKinds,
+            chatEnabled: payload.chatEnabled,
           }),
         });
         if (!res.ok) {
@@ -1259,7 +1270,8 @@ export default function ProviderDetailPage() {
 
   const connectionsList = (
     <>
-      <div className="grid min-w-0 grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+      <div className="max-h-[52vh] sm:max-h-[56vh] lg:max-h-[520px] xl:max-h-[580px] overflow-y-auto custom-scrollbar pr-1.5 -mr-1">
+        <div className="grid min-w-0 grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3.5 items-stretch">
         {paginatedConnections.map((conn) => {
           const origIndex = connectionIndexMap.get(conn.id) ?? 0;
           return (
@@ -1317,6 +1329,7 @@ export default function ProviderDetailPage() {
             />
           );
         })}
+        </div>
       </div>
       <Pagination
         currentPage={safeConnPage}
@@ -1381,17 +1394,25 @@ export default function ProviderDetailPage() {
     </Modal>
   );
 
-  const handleTestModel = async (modelId) => {
+  const handleTestModel = async (modelId, kindOverride = null) => {
     if (testingModelIds.has(modelId)) return;
     setTestingModelIds((prev) => new Set(prev).add(modelId));
     const start = Date.now();
-    const suffix = resolveThinkingSuffix(modelId);
+    const customOverride = customModels.find(
+      (entry) => entry.providerAlias === providerStorageAlias && entry.id === modelId
+    );
+    const autoKind = kindOverride || (
+      customOverride?.chatEnabled === false && Array.isArray(customOverride?.mediaKinds) && customOverride.mediaKinds.length > 0
+        ? customOverride.mediaKinds[0]
+        : "llm"
+    );
+    const suffix = autoKind === "llm" ? resolveThinkingSuffix(modelId) : null;
     const targetModel = suffix ? `${providerStorageAlias}/${modelId}(${suffix})` : `${providerStorageAlias}/${modelId}`;
     try {
       const res = await fetch("/api/models/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: targetModel }),
+        body: JSON.stringify({ model: targetModel, kind: autoKind }),
       });
       const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
       const entry = {
@@ -1457,6 +1478,12 @@ export default function ProviderDetailPage() {
       type: "llm",
     });
 
+    const customOverrideById = new Map(
+      customModels
+        .filter((entry) => entry?.id && entry.providerAlias === providerStorageAlias)
+        .map((entry) => [entry.id, entry])
+    );
+
     const unifiedRows = [
       ...customModelRows.map((model) => ({
         rowKey: `custom:${model.id}`,
@@ -1468,6 +1495,9 @@ export default function ProviderDetailPage() {
         isFree: false,
         fullModel: `${providerDisplayAlias}/${model.id}`,
         caps: model.caps || getCaps(`${providerId}/${model.id}`),
+        mediaKinds: model.mediaKinds || [],
+        chatEnabled: model.chatEnabled !== false,
+        transport: model.transport || "",
       })),
       ...displayModels.map((model) => {
         const fullStorage = `${providerStorageAlias}/${model.id}`;
@@ -1475,16 +1505,20 @@ export default function ProviderDetailPage() {
         const existingAlias = Object.entries(modelAliases).find(
           ([, m]) => m === fullStorage || m === oldFormatModel
         )?.[0] || "";
+        const override = customOverrideById.get(model.id);
         return {
           rowKey: `builtin:${model.id}`,
           id: model.id,
-          name: model.name,
+          name: override?.name || model.name,
           alias: existingAlias,
           source: "builtin",
           isCustom: false,
           isFree: model.isFree,
           fullModel: `${providerDisplayAlias}/${model.id}`,
-          caps: getCaps(`${providerId}/${model.id}`),
+          caps: override?.caps || getCaps(`${providerId}/${model.id}`),
+          mediaKinds: Array.isArray(override?.mediaKinds) ? override.mediaKinds : [],
+          chatEnabled: override?.chatEnabled !== false,
+          transport: override?.transport || "",
         };
       }),
     ];
@@ -1693,6 +1727,9 @@ export default function ProviderDetailPage() {
                 alias: item.alias,
                 isCustom: item.isCustom,
                 caps: item.caps,
+                mediaKinds: item.mediaKinds,
+                chatEnabled: item.chatEnabled,
+                transport: item.transport,
                 type: "llm",
               })}
               onDeleteAlias={() => {
@@ -1714,6 +1751,8 @@ export default function ProviderDetailPage() {
               isCustom={item.isCustom}
               onDisable={!item.isCustom ? () => handleDisableModel(item.id) : undefined}
               caps={item.caps}
+              mediaKinds={item.mediaKinds}
+              chatEnabled={item.chatEnabled}
               thinkingSuffix={resolveThinkingSuffix(item.id)}
             />
           ))}
@@ -2409,8 +2448,8 @@ export default function ProviderDetailPage() {
           isOpen={showAddCustomModel}
           providerAlias={providerStorageAlias}
           providerDisplayAlias={providerDisplayAlias}
-          onSave={async (modelId, modelType, caps, transport) => {
-            await handleAddCustomModel(modelId, modelType || "llm", providerStorageAlias, caps, transport);
+          onSave={async (modelId, modelType, caps, transport, mediaKinds, chatEnabled) => {
+            await handleAddCustomModel(modelId, modelType || "llm", providerStorageAlias, caps, transport, mediaKinds, chatEnabled);
             setShowAddCustomModel(false);
           }}
           onClose={() => setShowAddCustomModel(false)}

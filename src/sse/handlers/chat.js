@@ -285,9 +285,13 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     let lastHeaders = null;
     const requestStartMs = Date.now();
     const MAX_RATE_LIMIT_WAIT_MS = 45000;
+    const MAX_RATE_LIMIT_WAITS = 3;
+    let rateLimitWaitCount = 0;
     const rateLimitWait = async (waitMs) => {
         if (!(waitMs > 0)) return false;
+        if (rateLimitWaitCount >= MAX_RATE_LIMIT_WAITS) return false;
         if (Date.now() - requestStartMs + waitMs > MAX_RATE_LIMIT_WAIT_MS) return false;
+        rateLimitWaitCount += 1;
         await new Promise((resolve) => setTimeout(resolve, waitMs + 250 + Math.floor(Math.random() * 750)));
         return true;
     };
@@ -428,16 +432,6 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
             ? true
             : (await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model, resetsAtMs)).shouldFallback;
         if (shouldFallback) {
-            if (result.status === 429) {
-                const waitMs = resetsAtMs ? Math.min(resetsAtMs - Date.now(), 45000) : 0;
-                log.info("FALLBACK", `429 from ${credentials.connectionName}: resetsAt=${resetsAtMs ? Math.round((resetsAtMs - Date.now()) / 1000) + "s" : "none"} wait=${Math.round(waitMs / 1000)}s`);
-                if (waitMs > 0 && await rateLimitWait(waitMs)) {
-                    log.info("FALLBACK", `ACC:${credentials.connectionName} rate limited, waited for reset, retrying`);
-                    excludeConnectionIds.clear();
-                    continue;
-                }
-                return sanitizeErrorResponseIfNeeded(result.response);
-            }
             log.warn("FALLBACK", `⇄ ACC:${credentials.connectionName} UNAVAILABLE (${result.status}) → NEXT ACCOUNT`);
             excludeConnectionIds.add(credentials.connectionId);
             lastError = result.error;

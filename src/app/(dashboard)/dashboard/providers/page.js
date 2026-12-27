@@ -117,14 +117,11 @@ function getConnectionErrorTag(connection) {
   return "ERR";
 }
 
-const APIKEY_INITIAL_VISIBLE = 24;
-
 export default function ProvidersPage() {
   const [connections, setConnections] = useState([]);
   const [providerNodes, setProviderNodes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState("all");
-  const [showAllApikey, setShowAllApikey] = useState(false);
   const [showAddCompatibleModal, setShowAddCompatibleModal] = useState(false);
   const [showAddAnthropicCompatibleModal, setShowAddAnthropicCompatibleModal] =
     useState(false);
@@ -364,13 +361,6 @@ export default function ProvidersPage() {
       if (ca !== cb) return ca - cb;
       return (a.name || "").localeCompare(b.name || "");
     });
-
-  const isApikeySearching = !!searchQuery.trim() || statusFilter !== "all";
-  const visibleApikeyEntries =
-    isApikeySearching || showAllApikey
-      ? apikeyEntries
-      : apikeyEntries.slice(0, APIKEY_INITIAL_VISIBLE);
-  const hiddenApikeyCount = apikeyEntries.length - APIKEY_INITIAL_VISIBLE;
 
   const webCookieEntries = Object.entries(WEB_COOKIE_PROVIDERS)
     .filter(
@@ -627,36 +617,32 @@ export default function ProvidersPage() {
               <span>{testingMode === "apikey" ? "Testing..." : "Test All"}</span>
             </button>
           </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {visibleApikeyEntries.map(([key, info]) => (
-              <ApiKeyProviderCard
-                key={key}
-                providerId={key}
-                provider={info}
-                stats={getProviderStats(key, "apikey")}
-                authType="apikey"
-                onToggle={(active) => handleToggleProvider(key, "apikey", active)}
-              />
-            ))}
-            {webCookieEntries.map(([key, info]) => (
-              <ApiKeyProviderCard
-                key={key}
-                providerId={key}
-                provider={info}
-                stats={getProviderStats(key, "cookie")}
-                authType="cookie"
-                onToggle={(active) => handleToggleProvider(key, "cookie", active)}
-              />
-            ))}
+          <div className="rounded-2xl border border-border/55 bg-surface/35 p-2.5 sm:p-3">
+            <div className="max-h-[52vh] sm:max-h-[56vh] lg:max-h-[520px] xl:max-h-[580px] overflow-y-auto custom-scrollbar pr-1.5 -mr-1">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+                {apikeyEntries.map(([key, info]) => (
+                  <ApiKeyProviderCard
+                    key={key}
+                    providerId={key}
+                    provider={info}
+                    stats={getProviderStats(key, "apikey")}
+                    authType="apikey"
+                    onToggle={(active) => handleToggleProvider(key, "apikey", active)}
+                  />
+                ))}
+                {webCookieEntries.map(([key, info]) => (
+                  <ApiKeyProviderCard
+                    key={key}
+                    providerId={key}
+                    provider={info}
+                    stats={getProviderStats(key, "cookie")}
+                    authType="cookie"
+                    onToggle={(active) => handleToggleProvider(key, "cookie", active)}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
-          {!isApikeySearching && !showAllApikey && hiddenApikeyCount > 0 && (
-            <button
-              onClick={() => setShowAllApikey(true)}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-primary/40 px-3 py-2.5 text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-primary/5 cursor-pointer"
-            >
-              Show all {apikeyEntries.length} providers
-            </button>
-          )}
         </div>
       )}
 

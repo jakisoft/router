@@ -3,16 +3,18 @@
 import { useState, useEffect } from "react";
 import { Card, Select, Checkbox } from "@/shared/components";
 import { getProviderAlias } from "@/shared/constants/providers";
-import { getModelKind } from "@/shared/constants/models";
-import { getModelsByProviderId } from "@/shared/constants/models";
+import { getModelKind, getModelsByProviderId, modelSupportsMediaKind } from "@/shared/constants/models";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { Row } from "./exampleShared";
 
-export function SttExampleCard({ providerId }) {
-  const providerAlias = getProviderAlias(providerId);
+export function SttExampleCard({ providerId, customAlias = "", storageAlias = "" }) {
+  const providerAlias = customAlias || getProviderAlias(providerId);
   const builtinSttModels = getModelsByProviderId(providerId).filter((m) => getModelKind(m) === "stt");
   const [customSttModels, setCustomSttModels] = useState([]);
-  const sttModels = [...builtinSttModels, ...customSttModels];
+  const sttModels = [
+    ...builtinSttModels,
+    ...customSttModels.filter((cm) => !builtinSttModels.some((bm) => bm.id === cm.id)),
+  ];
 
   const [selectedModel, setSelectedModel] = useState(builtinSttModels[0]?.id ?? "");
   const selectedModelObj = sttModels.find((m) => m.id === selectedModel);
@@ -50,11 +52,15 @@ export function SttExampleCard({ providerId }) {
       .then((d) => { if (d.publicUrl) setTunnelEndpoint(d.publicUrl); })
       .catch(() => {});
     const loadCustom = () => {
+      const aliasSet = new Set([providerId, storageAlias, customAlias, providerAlias].filter(Boolean));
       fetch("/api/models/custom", { cache: "no-store" })
         .then((r) => r.json())
         .then((d) => {
-          const list = (d.models || []).filter((m) => getModelKind(m) === "stt" && m.providerAlias === providerAlias);
+          const list = (d.models || []).filter(
+            (m) => m?.id && aliasSet.has(m.providerAlias) && modelSupportsMediaKind(m, "stt")
+          );
           setCustomSttModels(list);
+          setSelectedModel((prev) => prev || list[0]?.id || "");
         })
         .catch(() => {});
     };
@@ -65,7 +71,7 @@ export function SttExampleCard({ providerId }) {
       window.removeEventListener("focus", loadCustom);
       window.removeEventListener("customModelChanged", loadCustom);
     };
-  }, [providerAlias]);
+  }, [providerId, storageAlias, customAlias, providerAlias]);
 
   const endpoint = useTunnel ? tunnelEndpoint : localEndpoint;
   const modelFull = selectedModel ? `${providerAlias}/${selectedModel}` : "";

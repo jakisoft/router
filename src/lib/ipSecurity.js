@@ -81,10 +81,18 @@ export function getServerSelfIps() {
   return getServerLocalIps();
 }
 
-export function isProtectedSelfIp(ipOrCidr, currentAdminIp = null) {
-  const normalized = normalizeIpOrCidr(ipOrCidr);
-  if (!normalized) return false;
-  const selfIps = getServerSelfIps();
+export async function ensureServerSelfIps() {
+  if (!selfPublicIpState.ip) {
+    try {
+      await refreshServerPublicIpBackground();
+    } catch {}
+  } else {
+    refreshServerPublicIpBackground();
+  }
+  return getServerLocalIps();
+}
+
+function matchesAnySelfIp(normalized, selfIps, currentAdminIp = null) {
   for (const selfIp of selfIps) {
     if (ipMatchesRule(selfIp, normalized) || ipMatchesRule(normalized.split("/")[0], selfIp)) {
       return true;
@@ -102,6 +110,21 @@ export function isProtectedSelfIp(ipOrCidr, currentAdminIp = null) {
   }
   return false;
 }
+
+export function isProtectedSelfIp(ipOrCidr, currentAdminIp = null) {
+  const normalized = normalizeIpOrCidr(ipOrCidr);
+  if (!normalized) return false;
+  return matchesAnySelfIp(normalized, getServerSelfIps(), currentAdminIp);
+}
+
+export async function isProtectedSelfIpAsync(ipOrCidr, currentAdminIp = null) {
+  const normalized = normalizeIpOrCidr(ipOrCidr);
+  if (!normalized) return false;
+  const selfIps = await ensureServerSelfIps();
+  return matchesAnySelfIp(normalized, selfIps, currentAdminIp);
+}
+
+refreshServerPublicIpBackground();
 
 export function normalizeIp(raw) {
   if (!raw) return "";
