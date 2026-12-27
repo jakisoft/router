@@ -4,6 +4,7 @@ import { useParams, notFound, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Card, Badge, Button, Toggle, AddCustomEmbeddingModal } from "@/shared/components";
+import { dialog } from "@/store/dialogStore";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS, getProvidersByKind } from "@/shared/constants/providers";
 
@@ -53,10 +54,7 @@ function MediaProviderCard({ provider, kind, connections, isCustom, onToggle }) 
       >
         <div className="flex min-w-0 items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div
-              className="size-9 rounded-xl flex items-center justify-center shrink-0 border border-black/5 dark:border-white/5"
-              style={{ backgroundColor: `${provider.color?.length > 7 ? provider.color : (provider.color ?? "#888") + "15"}` }}
-            >
+            <div className="flex items-center justify-center shrink-0">
               <ProviderIcon
                 src={`/providers/${provider.id}.png`}
                 alt={provider.name}
@@ -218,7 +216,7 @@ export default function MediaProviderKindPage() {
       router.push(`/dashboard/media-providers/combo/${created.id}`);
     } else {
       const err = await res.json();
-      alert(err.error || "Failed to create combo");
+      await dialog.alert({ title: "Error", message: err.error || "Failed to create combo", variant: "danger" });
     }
   };
 

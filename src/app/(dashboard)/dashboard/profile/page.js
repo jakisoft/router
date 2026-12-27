@@ -57,7 +57,7 @@ export default function ProfilePage() {
   const oidcRedirectUri = origin ? `${origin}/api/auth/oidc/callback` : "/api/auth/oidc/callback";
   const samlAcsUrl = origin ? `${origin}/api/auth/saml/acs` : "/api/auth/saml/acs";
   const samlMetadataUrl = origin ? `${origin}/api/auth/saml/metadata` : "/api/auth/saml/metadata";
-  
+
   const [ssoTypeTab, setSsoTypeTab] = useState("saml");
   const [samlForm, setSamlForm] = useState({
     samlEntryPoint: "",
@@ -801,7 +801,7 @@ export default function ProfilePage() {
         <Card>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4 pb-3 border-b border-border/60">
             <div className="flex items-center gap-3">
-              <div className="size-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+              <div className="size-9 rounded-xl text-emerald-500 flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[20px]">computer</span>
               </div>
               <div>
@@ -875,7 +875,7 @@ export default function ProfilePage() {
         <Card>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4 pb-3 border-b border-border/60">
             <div className="flex items-center gap-3">
-              <div className="size-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+              <div className="size-9 rounded-xl text-primary flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[20px]">system_update</span>
               </div>
               <div>
@@ -967,7 +967,7 @@ export default function ProfilePage() {
 
         <Card>
           <div className="flex items-center gap-3 mb-4">
-            <div className="size-10 rounded-lg bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
+            <div className="size-10 rounded-lg text-blue-500 flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[20px]">language</span>
             </div>
             <h3 className="text-base sm:text-lg font-semibold">Language</h3>

@@ -1,4 +1,5 @@
 import net from "node:net";
+import os from "node:os";
 import {
   getBlockedIps,
   incrementBlockedIpHit,
@@ -10,13 +11,97 @@ import {
 
 const GEO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const BLOCK_CACHE_TTL_MS = 15 * 1000;
+const SELF_PUBLIC_IP_TTL_MS = 30 * 60 * 1000;
 
 const blockedCache = globalThis.__9r_blocked_ip_cache || (globalThis.__9r_blocked_ip_cache = {
   rules: null,
   loadedAt: 0,
 });
 
+const selfPublicIpState = globalThis.__9r_self_public_ip || (globalThis.__9r_self_public_ip = {
+  ip: null,
+  loadedAt: 0,
+  inFlight: null,
+});
+
 const geoInFlight = globalThis.__9r_geo_inflight || (globalThis.__9r_geo_inflight = new Map());
+
+export function getServerLocalIps() {
+  const ips = new Set(["127.0.0.1", "::1"]);
+  try {
+    const ifaces = os.networkInterfaces();
+    for (const entries of Object.values(ifaces || {})) {
+      for (const entry of entries || []) {
+        const norm = normalizeIp(entry?.address);
+        if (norm && net.isIP(norm)) ips.add(norm);
+      }
+    }
+  } catch {}
+  const envPublic = normalizeIp(process.env.SERVER_PUBLIC_IP || "");
+  if (envPublic && net.isIP(envPublic)) ips.add(envPublic);
+  if (selfPublicIpState.ip && net.isIP(selfPublicIpState.ip)) {
+    ips.add(selfPublicIpState.ip);
+  }
+  return ips;
+}
+
+export function refreshServerPublicIpBackground() {
+  const now = Date.now();
+  if (selfPublicIpState.inFlight || (selfPublicIpState.ip && now - selfPublicIpState.loadedAt < SELF_PUBLIC_IP_TTL_MS)) {
+    return selfPublicIpState.inFlight;
+  }
+  selfPublicIpState.inFlight = (async () => {
+    const endpoints = ["https://api.ipify.org", "https://ifconfig.me/ip"];
+    for (const url of endpoints) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2500);
+        const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+        clearTimeout(timer);
+        if (!res.ok) continue;
+        const text = await res.text();
+        const norm = normalizeIp(text);
+        if (norm && net.isIP(norm) && !classifyLocalIp(norm)) {
+          selfPublicIpState.ip = norm;
+          selfPublicIpState.loadedAt = Date.now();
+          return norm;
+        }
+      } catch {}
+    }
+    selfPublicIpState.loadedAt = Date.now();
+    return selfPublicIpState.ip;
+  })().finally(() => {
+    selfPublicIpState.inFlight = null;
+  });
+  return selfPublicIpState.inFlight;
+}
+
+export function getServerSelfIps() {
+  refreshServerPublicIpBackground();
+  return getServerLocalIps();
+}
+
+export function isProtectedSelfIp(ipOrCidr, currentAdminIp = null) {
+  const normalized = normalizeIpOrCidr(ipOrCidr);
+  if (!normalized) return false;
+  const selfIps = getServerSelfIps();
+  for (const selfIp of selfIps) {
+    if (ipMatchesRule(selfIp, normalized) || ipMatchesRule(normalized.split("/")[0], selfIp)) {
+      return true;
+    }
+  }
+  const baseIp = normalized.includes("/") ? normalized.split("/")[0] : normalized;
+  if (baseIp === "127.0.0.1" || baseIp === "::1" || baseIp.startsWith("127.")) {
+    return true;
+  }
+  if (currentAdminIp) {
+    const normAdmin = normalizeIp(currentAdminIp);
+    if (normAdmin && net.isIP(normAdmin) && ipMatchesRule(normAdmin, normalized)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function normalizeIp(raw) {
   if (!raw) return "";
@@ -42,23 +127,30 @@ export function extractRequestIp(request) {
   try {
     const headers = request?.headers;
     if (!headers?.get) return "127.0.0.1";
-    const candidates = [
-      headers.get("cf-connecting-ip"),
-      headers.get("x-9r-real-ip"),
-      headers.get("x-real-ip"),
-      headers.get("x-forwarded-for"),
-    ];
-    for (const raw of candidates) {
-      if (!raw) continue;
-      const parts = String(raw).split(",").map((p) => normalizeIp(p)).filter(Boolean);
-      for (const ip of parts) {
-        if (net.isIP(ip) && !classifyLocalIp(ip)) return ip;
-      }
+
+    const expectedPeerToken = process.env.NINEROUTER_PEER_TOKEN;
+    const reqPeerToken = headers.get("x-9r-peer-token");
+    if (expectedPeerToken && reqPeerToken && reqPeerToken === expectedPeerToken) {
+      const trustedReal = normalizeIp(headers.get("x-9r-real-ip"));
+      if (trustedReal && net.isIP(trustedReal)) return trustedReal;
     }
-    for (const raw of candidates) {
-      if (!raw) continue;
-      const ip = normalizeIp(raw);
-      if (net.isIP(ip)) return ip;
+
+    const trustCf = process.env.TRUST_CF_HEADERS === "1" || process.env.TRUST_CF_HEADERS === "true";
+    if (trustCf) {
+      const cfIp = normalizeIp(headers.get("cf-connecting-ip"));
+      if (cfIp && net.isIP(cfIp)) return cfIp;
+    }
+
+    const xReal = normalizeIp(headers.get("x-real-ip"));
+    if (xReal && net.isIP(xReal)) return xReal;
+
+    const xff = headers.get("x-forwarded-for");
+    if (xff) {
+      const parts = String(xff).split(",").map((p) => normalizeIp(p)).filter((ip) => ip && net.isIP(ip));
+      for (let i = parts.length - 1; i >= 0; i -= 1) {
+        if (!classifyLocalIp(parts[i])) return parts[i];
+      }
+      if (parts.length > 0) return parts[parts.length - 1];
     }
   } catch {}
   return "127.0.0.1";
@@ -419,6 +511,7 @@ async function getActiveBlockedRulesCached() {
 export async function checkIpBlocked(clientIp, targetScope = "api") {
   const norm = normalizeIp(clientIp);
   if (!norm) return null;
+  if (isProtectedSelfIp(norm)) return null;
   const rules = await getActiveBlockedRulesCached();
   if (!rules || rules.length === 0) return null;
   const nowMs = Date.now();

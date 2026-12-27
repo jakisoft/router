@@ -26,7 +26,7 @@ export default function HeaderLanguage() {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="flex items-center justify-center size-8 rounded-xl glass-pill text-text-muted hover:text-text-main hover:border-primary/35 transition-all"
+        className="flex items-center justify-center size-8 rounded-lg text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors"
         title="Language"
         data-i18n-skip="true"
       >

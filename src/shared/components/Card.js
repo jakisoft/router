@@ -37,9 +37,7 @@ export default function Card({
         <div className="flex items-center justify-between gap-3.5 flex-wrap mb-5 pb-3.5 border-b border-border/60">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             {icon && (
-              <div className="size-9 rounded-xl bg-primary/12 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[19px]">{icon}</span>
-              </div>
+              <span className="material-symbols-outlined text-[20px] text-primary shrink-0">{icon}</span>
             )}
             <div className="min-w-0 flex-1">
               {title && (

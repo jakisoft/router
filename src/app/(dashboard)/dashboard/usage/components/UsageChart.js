@@ -75,7 +75,10 @@ export default function UsageChart({ period = "7d", refreshKey = 0 }) {
   }, [refreshKey, fetchData]);
 
   useEffect(() => {
-    const id = setInterval(() => fetchData(true), 5000);
+    const id = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      fetchData(true);
+    }, 5000);
     return () => clearInterval(id);
   }, [fetchData]);
 

@@ -56,6 +56,27 @@ export async function writeStreamError(writer, statusCode, message) {
  * @param {object} [executor] - Optional executor with parseError() override for provider-specific parsing
  * @returns {Promise<{statusCode: number, message: string, resetsAtMs?: number}>}
  */
+function parseRetryAfterMs(response, bodyText) {
+  const marginMs = 3000;
+  const now = Date.now();
+  const header = response?.headers?.get?.("retry-after");
+  if (header) {
+    const secs = Number(header);
+    if (Number.isFinite(secs) && secs > 0) return now + secs * 1000 + marginMs;
+    const at = Date.parse(header);
+    if (!Number.isNaN(at) && at > now) return at + marginMs;
+  }
+  const match = /(?:retry after|next request in|try again in)\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds|m|min|mins|minutes|h|hour|hours)?/i.exec(bodyText || "");
+  if (!match) return null;
+  const value = Number(match[1]);
+  if (!Number.isFinite(value)) return null;
+  const unit = (match[2] || "s").toLowerCase();
+  if (unit === "ms") return now + value + marginMs;
+  if (unit.startsWith("h")) return now + value * 3600000 + marginMs;
+  if (unit.startsWith("m")) return now + value * 60000 + marginMs;
+  return now + value * 1000 + marginMs;
+}
+
 export async function parseUpstreamError(response, executor = null) {
   let bodyText = "";
   try {
@@ -70,7 +91,7 @@ export async function parseUpstreamError(response, executor = null) {
       const parsed = executor.parseError(response, bodyText);
       if (parsed && typeof parsed === "object") {
         const msg = parsed.message || DEFAULT_ERROR_MESSAGES[response.status] || `Upstream error: ${response.status}`;
-        return { statusCode: parsed.status || response.status, message: msg, resetsAtMs: parsed.resetsAtMs };
+        return { statusCode: parsed.status || response.status, message: msg, resetsAtMs: parsed.resetsAtMs ?? parseRetryAfterMs(response, bodyText) ?? undefined };
       }
     } catch { /* fall through to default parsing */ }
   }
@@ -86,7 +107,7 @@ export async function parseUpstreamError(response, executor = null) {
   const messageStr = typeof message === "string" ? message : JSON.stringify(message);
   const finalMessage = messageStr || DEFAULT_ERROR_MESSAGES[response.status] || `Upstream error: ${response.status}`;
 
-  return { statusCode: response.status, message: finalMessage };
+  return { statusCode: response.status, message: finalMessage, resetsAtMs: parseRetryAfterMs(response, bodyText) ?? undefined };
 }
 
 /**

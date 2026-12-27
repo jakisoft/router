@@ -6,6 +6,7 @@ import ProviderIcon from "@/shared/components/ProviderIcon";
 import QuotaTable from "./QuotaTable";
 import Toggle from "@/shared/components/Toggle";
 import Tooltip from "@/shared/components/Tooltip";
+import { dialog } from "@/store/dialogStore";
 import Select from "@/shared/components/Select";
 import {
   parseQuotaData,
@@ -397,7 +398,13 @@ export default function ProviderLimits() {
 
   const handleDeleteConnection = useCallback(
     async (id) => {
-      if (!confirm("Delete this connection?")) return;
+      const ok = await dialog.confirm({
+        title: "Delete Connection",
+        message: "Delete this connection?",
+        confirmText: "Delete",
+        variant: "danger",
+      });
+      if (!ok) return;
       setDeletingId(id);
       try {
         const res = await fetch(`/api/providers/${id}`, { method: "DELETE" });

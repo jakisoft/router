@@ -258,8 +258,11 @@ input, textarea {
   background: var(--glass-bg);
   border: 1px solid var(--glass-hairline);
   box-shadow: var(--glass-highlight), var(--glass-shadow);
-  backdrop-filter: saturate(150%) blur(14px);
-  -webkit-backdrop-filter: saturate(150%) blur(14px);
+}
+
+.list-virtual-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
 }
 
 .glass-subcard {

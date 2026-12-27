@@ -46,6 +46,44 @@ export async function addCustomModel({ providerAlias, id, type = "llm", name, ca
   return added;
 }
 
+export async function updateCustomModel({ providerAlias, originalId, id, type = "llm", name, caps, transport }) {
+  const oldKey = customKey(providerAlias, originalId || id, type);
+  const newId = String(id || originalId || "").trim();
+  const newKey = customKey(providerAlias, newId, type);
+  const db = await getAdapter();
+  let updatedModel = null;
+  db.transaction(() => {
+    const oldRow = db.get(`SELECT value FROM kv WHERE scope = 'customModels' AND key = ?`, [oldKey]);
+    const prev = oldRow ? (parseJson(oldRow.value) || {}) : {};
+    const next = {
+      ...prev,
+      providerAlias,
+      id: newId,
+      type,
+      name: name !== undefined ? (String(name).trim() || newId) : (prev.name || newId),
+    };
+    if (caps !== undefined) {
+      if (caps && Object.keys(caps).length > 0) next.caps = caps;
+      else delete next.caps;
+    }
+    if (transport !== undefined) {
+      if (transport) next.transport = transport;
+      else delete next.transport;
+    }
+    if (oldKey !== newKey && oldRow) {
+      db.run(`DELETE FROM kv WHERE scope = 'customModels' AND key = ?`, [oldKey]);
+    }
+    const targetRow = db.get(`SELECT value FROM kv WHERE scope = 'customModels' AND key = ?`, [newKey]);
+    if (targetRow) {
+      db.run(`UPDATE kv SET value = ? WHERE scope = 'customModels' AND key = ?`, [stringifyJson(next), newKey]);
+    } else {
+      db.run(`INSERT INTO kv(scope, key, value) VALUES('customModels', ?, ?)`, [newKey, stringifyJson(next)]);
+    }
+    updatedModel = next;
+  });
+  return updatedModel;
+}
+
 export async function deleteCustomModel({ providerAlias, id, type = "llm" }) {
   await customKv.remove(customKey(providerAlias, id, type));
 }

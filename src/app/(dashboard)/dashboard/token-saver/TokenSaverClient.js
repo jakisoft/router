@@ -486,7 +486,7 @@ export default function TokenSaverClient() {
       <Card id="rtk">
         <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-border/60">
           <div className="flex items-center gap-2.5">
-            <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <div className="size-8 rounded-xl text-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]">bolt</span>
             </div>
             <div>
@@ -890,7 +890,7 @@ export default function TokenSaverClient() {
             />
             <p className="text-xs text-text-muted">
               Use a local proxy for Start/Stop, or an external Docker sidecar
-              like http://headroom:8787.
+              {" like http://headroom:8787."}
             </p>
           </div>
           <div className="flex flex-col gap-1">

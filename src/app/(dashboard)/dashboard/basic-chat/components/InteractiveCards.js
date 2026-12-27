@@ -132,7 +132,7 @@ export function AskUserCard({ questionData, onSubmit, onSkip }) {
       <div className="space-y-1.5 pb-3 border-b border-border/45">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="size-7.5 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+            <div className="size-7.5 rounded-xl text-primary flex items-center justify-center shrink-0">
               <HelpCircle className="size-4" />
             </div>
             <p className="text-xs sm:text-sm font-semibold text-text-main truncate">
@@ -394,7 +394,7 @@ export function AnsweredQuestionCard({ title, answers = {}, skipped = false }) {
     <div className="my-2.5 rounded-2xl glass-subcard border border-border/55 p-3.5 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="size-6 rounded-lg bg-primary/14 text-primary flex items-center justify-center shrink-0">
+          <div className="size-6 rounded-lg text-primary flex items-center justify-center shrink-0">
             <MessageSquareText className="size-3.5" />
           </div>
           <p className="text-xs font-semibold text-text-main truncate">{title || t("Clarifying Answers")}</p>
@@ -490,7 +490,7 @@ export function PlanApprovalCard({ planData, onApprove, onRevise }) {
       <div className="space-y-1.5 pb-2.5 border-b border-border/45">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="size-7.5 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+            <div className="size-7.5 rounded-xl text-primary flex items-center justify-center shrink-0">
               <ClipboardCheck className="size-4" />
             </div>
             <p className="text-xs sm:text-sm font-semibold text-text-main truncate">
@@ -1082,7 +1082,7 @@ export function InlineArtifactCard({ artifact, onOpen, onImageClick }) {
       <div className="my-2.5 w-full max-w-md rounded-2xl glass-subcard border border-border/55 p-3 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="size-7 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+            <div className="size-7 rounded-xl text-primary flex items-center justify-center shrink-0">
               <Music className="size-3.5" />
             </div>
             <div className="min-w-0">
@@ -1139,7 +1139,7 @@ export function InlineArtifactCard({ artifact, onOpen, onImageClick }) {
         onClick={() => onOpen?.(artifact.livePreview ? { ...artifact, _openMode: "preview" } : artifact)}
         className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
       >
-        <div className="size-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+        <div className="size-9 rounded-xl text-primary flex items-center justify-center shrink-0">
           <ArtIcon className="size-4" />
         </div>
         <div className="min-w-0 flex-1">

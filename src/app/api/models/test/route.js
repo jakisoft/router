@@ -4,9 +4,28 @@ import { pingModelByKind } from "./ping";
 export async function POST(request) {
   const start = Date.now();
   try {
-    const { model, kind } = await request.json();
+    const body = await request.json();
+    const {
+      model,
+      kind,
+      prompt,
+      systemPrompt,
+      maxTokens,
+      temperature,
+      stream,
+      connectionId,
+      extraBody,
+    } = body || {};
     if (!model) return NextResponse.json({ error: "Model required" }, { status: 400 });
-    const result = await pingModelByKind(model, kind || "llm");
+    const result = await pingModelByKind(model, kind || "llm", undefined, {
+      prompt,
+      systemPrompt,
+      maxTokens,
+      temperature,
+      stream,
+      connectionId,
+      extraBody,
+    });
     return NextResponse.json(result);
   } catch (err) {
     const message = err?.name === "TimeoutError"

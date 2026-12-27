@@ -105,7 +105,7 @@ export default function PxpipeClient() {
       <Card padding="sm">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <div className="size-8 rounded-xl text-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]">image</span>
             </div>
             <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">PXPIPE Dashboard</h2>

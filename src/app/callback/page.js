@@ -79,7 +79,7 @@ function CallbackContent() {
       <div className="text-center p-8 max-w-md">
         {status === "processing" && (
           <>
-            <div className="size-16 mx-auto mb-4 rounded-full bg-primary/10 flex items-center justify-center">
+            <div className="size-16 mx-auto mb-4 rounded-full flex items-center justify-center">
               <span className="material-symbols-outlined text-3xl text-primary animate-spin">progress_activity</span>
             </div>
             <h1 className="text-xl font-semibold mb-2">Processing...</h1>
@@ -89,7 +89,7 @@ function CallbackContent() {
 
         {(status === "success" || status === "done") && (
           <>
-            <div className="size-16 mx-auto mb-4 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
+            <div className="size-16 mx-auto mb-4 rounded-full flex items-center justify-center">
               <span className="material-symbols-outlined text-3xl text-green-600">check_circle</span>
             </div>
             <h1 className="text-xl font-semibold mb-2">Authorization Successful!</h1>
@@ -101,7 +101,7 @@ function CallbackContent() {
 
         {status === "manual" && (
           <>
-            <div className="size-16 mx-auto mb-4 rounded-full bg-yellow-100 dark:bg-yellow-900/30 flex items-center justify-center">
+            <div className="size-16 mx-auto mb-4 rounded-full flex items-center justify-center">
               <span className="material-symbols-outlined text-3xl text-yellow-600">info</span>
             </div>
             <h1 className="text-xl font-semibold mb-2">Copy This URL</h1>
@@ -123,7 +123,7 @@ export default function CallbackPage() {
     <Suspense fallback={
       <div className="min-h-screen flex items-center justify-center bg-bg">
         <div className="text-center p-8">
-          <div className="size-16 mx-auto mb-4 rounded-full bg-primary/10 flex items-center justify-center">
+          <div className="size-16 mx-auto mb-4 rounded-full flex items-center justify-center">
             <span className="material-symbols-outlined text-3xl text-primary animate-spin">progress_activity</span>
           </div>
           <p className="text-text-muted">Loading...</p>

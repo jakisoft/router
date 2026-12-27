@@ -37,9 +37,7 @@ function SkillRow({ skill }) {
     >
       <div className="flex items-start gap-3 min-w-0 flex-1">
         <div
-          className={`size-9 rounded-lg flex items-center justify-center shrink-0 ${
-            skill.isEntry ? "bg-primary text-white" : "bg-primary/10 text-primary"
-          }`}
+          className="flex items-center justify-center shrink-0 text-primary"
         >
           <span className="material-symbols-outlined text-[18px]">{skill.icon}</span>
         </div>

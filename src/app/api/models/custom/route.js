@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCustomModels, addCustomModel, deleteCustomModel } from "@/models";
+import { getCustomModels, addCustomModel, updateCustomModel, deleteCustomModel } from "@/models";
 import { CAPACITY_META, isSttTransport } from "@/shared/constants/models";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +41,31 @@ export async function POST(request) {
   } catch (error) {
     console.log("Error adding custom model:", error);
     return NextResponse.json({ error: "Failed to add custom model" }, { status: 500 });
+  }
+}
+
+export async function PUT(request) {
+  try {
+    const { providerAlias, originalId, id, type, name, caps, transport } = await request.json();
+    const targetId = String(id || originalId || "").trim();
+    if (!providerAlias || !targetId) {
+      return NextResponse.json({ error: "providerAlias and id required" }, { status: 400 });
+    }
+    const cleanCaps = caps === undefined ? undefined : sanitizeCaps(caps);
+    const cleanTransport = transport === undefined ? undefined : sanitizeTransport(transport, type || "llm");
+    const updated = await updateCustomModel({
+      providerAlias,
+      originalId: originalId || targetId,
+      id: targetId,
+      type: type || "llm",
+      name,
+      caps: cleanCaps,
+      transport: cleanTransport,
+    });
+    return NextResponse.json({ success: true, model: updated });
+  } catch (error) {
+    console.log("Error updating custom model:", error);
+    return NextResponse.json({ error: "Failed to update custom model" }, { status: 500 });
   }
 }
 

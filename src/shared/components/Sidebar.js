@@ -96,7 +96,10 @@ export default function Sidebar({ onClose }) {
         .catch(() => {});
     };
     const timer = setTimeout(fetchVersion, 1800);
-    const interval = setInterval(fetchVersion, 60000);
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      fetchVersion();
+    }, 60000);
     return () => {
       clearTimeout(timer);
       clearInterval(interval);
@@ -346,7 +349,7 @@ export default function Sidebar({ onClose }) {
       {isDisconnected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-6">
           <div className="glass-modal rounded-3xl text-center p-8 max-w-sm w-full">
-            <div className="flex items-center justify-center size-16 rounded-2xl bg-rose-500/15 text-rose-500 mx-auto mb-4">
+            <div className="flex items-center justify-center size-16 rounded-2xl text-rose-500 mx-auto mb-4">
               <PowerOff className="size-8" />
             </div>
             <h2 className="text-xl font-semibold text-text-main mb-2">Server Disconnected</h2>

@@ -5,27 +5,23 @@ import { getStatusVariant as getConnectionStatusVariant } from "@/shared/utils/c
 import PropTypes from "prop-types";
 import { Card, Badge, Button, Modal, Select, Toggle, EditConnectionModal, ConfirmModal } from "@/shared/components";
 import WebLoginButton from "./WebLoginButton";
+import { useSharedSecondTick } from "@/shared/hooks/useSharedTick";
 import { ChevronUp, ChevronDown, Shield, KeyRound, Network, Pencil, Trash2 } from "lucide-react";
 
 function CooldownTimer({ until }) {
-  const [remaining, setRemaining] = useState("");
+  const targetMs = until ? new Date(until).getTime() : 0;
+  const now = useSharedSecondTick(targetMs > Date.now());
+  const diff = targetMs - now;
 
-  useEffect(() => {
-    const update = () => {
-      const diff = new Date(until).getTime() - Date.now();
-      if (diff <= 0) { setRemaining(""); return; }
-      const s = Math.floor(diff / 1000);
-      if (s < 60) setRemaining(`${s}s`);
-      else if (s < 3600) setRemaining(`${Math.floor(s / 60)}m ${s % 60}s`);
-      else setRemaining(`${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`);
-    };
-    update();
-    const t = setInterval(update, 1000);
-    return () => clearInterval(t);
-  }, [until]);
-
-  if (!remaining) return null;
-  return <span className="text-xs text-orange-500 font-mono">⏱ {remaining}</span>;
+  if (!targetMs || diff <= 0) return null;
+  const s = Math.floor(diff / 1000);
+  const remaining = s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-orange-500 font-mono">
+      <span className="material-symbols-outlined text-[13px]">timer</span>
+      {remaining}
+    </span>
+  );
 }
 
 CooldownTimer.propTypes = { until: PropTypes.string.isRequired };
@@ -33,7 +29,6 @@ CooldownTimer.propTypes = { until: PropTypes.string.isRequired };
 function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMoveUp, onMoveDown, onToggleActive, onUpdateProxy, onEdit, onDelete }) {
   const [showProxyDropdown, setShowProxyDropdown] = useState(false);
   const [updatingProxy, setUpdatingProxy] = useState(false);
-  const [isCooldown, setIsCooldown] = useState(false);
   const proxyDropdownRef = useRef(null);
 
   const proxyPoolMap = new Map((proxyPools || []).map((p) => [p.id, p]));
@@ -62,18 +57,9 @@ function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMov
   const modelLockUntil = Object.entries(connection)
     .filter(([k]) => k.startsWith("modelLock_"))
     .map(([, v]) => v).filter(Boolean).sort()[0] || null;
-
-  useEffect(() => {
-    const check = () => {
-      const until = Object.entries(connection)
-        .filter(([k]) => k.startsWith("modelLock_"))
-        .map(([, v]) => v).filter(v => v && new Date(v).getTime() > Date.now()).sort()[0] || null;
-      setIsCooldown(!!until);
-    };
-    check();
-    const t = modelLockUntil ? setInterval(check, 1000) : null;
-    return () => { if (t) clearInterval(t); };
-  }, [modelLockUntil]);
+  const lockTargetMs = modelLockUntil ? new Date(modelLockUntil).getTime() : 0;
+  const nowTick = useSharedSecondTick(lockTargetMs > Date.now());
+  const isCooldown = lockTargetMs > nowTick;
 
   useEffect(() => {
     if (!showProxyDropdown) return;
@@ -110,7 +96,7 @@ function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMov
             <ChevronDown className="w-4 h-4" />
           </button>
         </div>
-        <div className="size-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+        <div className="flex items-center justify-center shrink-0">
           {isOAuth ? (
             <Shield className="w-4 h-4 text-primary" />
           ) : (

@@ -270,7 +270,7 @@ export default function ConsoleLogClient() {
       <div className="glass-card rounded-3xl p-4 sm:p-5 flex flex-col gap-4">
         <div className="flex flex-col gap-3.5 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="size-10 rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
+            <div className="size-10 rounded-2xl text-primary flex items-center justify-center shrink-0">
               <Terminal className="size-4.5" />
             </div>
             <div className="min-w-0">

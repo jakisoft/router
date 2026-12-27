@@ -2385,7 +2385,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
               onClick={() => setModelMenuOpen(true)}
               className="flex min-w-0 max-w-[200px] sm:max-w-[280px] items-center gap-2 rounded-2xl px-2.5 h-9.5 bg-black/[0.03] dark:bg-white/[0.04] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] border border-transparent hover:border-border/50 text-left transition-all cursor-pointer"
             >
-              <div className="size-6 rounded-lg flex items-center justify-center shrink-0 overflow-hidden bg-black/[0.04] dark:bg-white/[0.06]">
+              <div className="size-6 rounded-lg flex items-center justify-center shrink-0 overflow-hidden">
                 {activeModel?.providerId === "__combos__" ? (
                   <Layers className="size-3.5 text-primary" />
                 ) : (
@@ -2660,7 +2660,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                               const DocIcon = getDocumentIcon(doc.ext);
                               return (
                                 <button key={doc.id} type="button" onClick={() => openInWorkspaceArtifact(doc)} className="flex items-center gap-2.5 rounded-2xl bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] backdrop-blur-md px-3 py-2 max-w-[250px] text-left transition-colors cursor-pointer">
-                                  <div className="size-8 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0"><DocIcon className="size-4" /></div>
+                                  <div className="size-8 rounded-xl text-primary flex items-center justify-center shrink-0"><DocIcon className="size-4" /></div>
                                   <div className="min-w-0 flex-1">
                                     <p className="text-xs font-medium text-text-main truncate">{doc.name}</p>
                                     <p className="text-[10px] font-mono text-text-muted uppercase">{(doc.ext || "DOC")} · {formatFileSize(doc.size)}</p>
@@ -2895,7 +2895,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                           <div className="mt-3.5 rounded-2xl glass-menu border border-primary/40 p-4 space-y-3 scale-in">
                             <div className="space-y-1.5 min-w-0">
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <div className="size-7.5 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                                <div className="size-7.5 rounded-xl text-amber-500 flex items-center justify-center shrink-0">
                                   <ShieldAlert className="size-4" />
                                 </div>
                                 <p className="text-xs sm:text-sm font-semibold text-text-main truncate">{t("Permission Required")} · {t(getToolMeta(pendingApproval.toolName).label)}</p>
@@ -3006,7 +3006,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                           <div className="mt-3.5 rounded-2xl glass-menu border border-primary/35 p-4 space-y-3 max-w-xl scale-in">
                             <div className="space-y-2 min-w-0">
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <div className="size-8 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+                                <div className="size-8 rounded-xl text-primary flex items-center justify-center shrink-0">
                                   <Bot className="size-4" />
                                 </div>
                                 <p className="text-xs sm:text-sm font-semibold text-text-main truncate">Agent Mode required to continue</p>
@@ -3116,7 +3116,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <div className="size-7 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+                      <div className="size-7 rounded-xl text-primary flex items-center justify-center shrink-0">
                         <MessageCircleQuestion className="size-4" />
                       </div>
                       <span className="text-[11px] font-mono font-bold text-primary shrink-0">/btw</span>
@@ -3215,7 +3215,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                 return (
                   <div key={attachment.id} className="relative flex items-center gap-2.5 rounded-2xl bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md pl-2.5 pr-8 py-2 max-w-[235px] shrink-0">
                     <button type="button" onClick={() => !attachment.uploading && !attachment.extracting && openInWorkspaceArtifact(attachment)} className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer">
-                      <div className="size-9 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+                      <div className="size-9 rounded-xl text-primary flex items-center justify-center shrink-0">
                         {attachment.uploading || attachment.extracting ? <Loader2 className="size-4 animate-spin" /> : <DocIcon className="size-4" />}
                       </div>
                       <div className="min-w-0 flex-1">
@@ -3532,7 +3532,7 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                           </button>
                         </>
                       ))}
-                      <button type="button" onClick={handleStop} aria-label={t("Stop")} title={t("Stop")} className="size-9 rounded-xl border border-rose-500/35 bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 inline-flex items-center justify-center cursor-pointer">
+                      <button type="button" onClick={handleStop} aria-label={t("Stop")} title={t("Stop")} className="size-9 rounded-xl text-rose-500 hover:bg-rose-500/25 inline-flex items-center justify-center cursor-pointer">
                         <Square className="size-3.5 fill-current" />
                       </button>
                     </>
@@ -3857,8 +3857,8 @@ export default function BasicChatPageClient({ initialSessionId = "" }) {
                           </div>
                         </button>
                         <div className="flex items-center gap-1 shrink-0">
-                          <button type="button" onClick={() => { setRenamingSessionId(session.id); setRenameText(session.title); }} className="size-7 rounded-lg glass-pill text-text-muted hover:text-text-main flex items-center justify-center cursor-pointer" title={t("Rename")}><Pencil className="size-3" /></button>
-                          <button type="button" onClick={() => setDeleteConfirmSession({ id: session.id, title: session.title || t("Untitled session") })} className="size-7 rounded-lg bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 flex items-center justify-center cursor-pointer" title={t("Delete")}><Trash2 className="size-3" /></button>
+                          <button type="button" onClick={() => { setRenamingSessionId(session.id); setRenameText(session.title); }} className="size-7 rounded-lg text-text-muted hover:text-text-main flex items-center justify-center cursor-pointer hover:bg-black/[0.05] dark:hover:bg-white/[0.07]" title={t("Rename")}><Pencil className="size-3" /></button>
+                          <button type="button" onClick={() => setDeleteConfirmSession({ id: session.id, title: session.title || t("Untitled session") })} className="size-7 rounded-lg text-rose-500 hover:bg-rose-500/20 flex items-center justify-center cursor-pointer" title={t("Delete")}><Trash2 className="size-3" /></button>
                         </div>
                       </div>
                     )}

@@ -1,3 +1,15 @@
+## [1.2.0] - 2026-12-27
+
+### Added
+- **Model Bulk Selection, Edit & Custom Testing**: Added unified custom `Checkbox`, `Select Page`, `Select All`, Shift+Click range selection, search, pagination, and parallel bulk actions (Bulk Test, Copy IDs, Delete/Disable) across built-in, custom, OpenAI/Anthropic compatible, and passthrough models. Added `EditModelModal` + `PUT /api/models/custom` for editing model IDs, display names, aliases, capabilities, and STT transport, plus `CustomModelTestModal` supporting custom user/system prompts, `max_tokens`, `temperature`, SSE streaming, thinking suffix, target connection selection, and extra JSON payloads.
+- **Global Custom Dialog System (`GlobalDialogHost`)**: Replaced all 55 native browser `alert()`, `confirm()`, and `prompt()` calls across the dashboard with a unified promise-based custom modal system (`dialog.alert`, `dialog.confirm`, `dialog.prompt`).
+- **IP Security Self-Protection & Anti-Spoofing**: Hardened `custom-server.js` and `ipSecurity.js` to verify trusted proxy hops before accepting forwarding headers (blocking forged `CF-Connecting-IP` and leftmost `X-Forwarded-For` spoofing) and strictly prevent blocking loopback, the server's own local/public IPs, or the current admin IP across both auto-ban and manual block rules.
+
+### Changed
+- **High-Performance Lists for Proxy Pools, Connections & Models**: Added search, status filters, pagination (`12/24/50/100`), compact/grid view toggle for Proxy Pools, `React.memo` + CSS `content-visibility: auto`, parallel bulk workers, shared 1-second cooldown ticker (`useSharedTick`), active-page-only quota fetching, lazy-loaded heavy modals via `next/dynamic`, `document.hidden` polling guards, `lucide-react`/`recharts` import optimization, and removed heavy `backdrop-filter` blur on large `.glass-card` scroll containers.
+- **Clean Bare Icons Globally**: Removed box, border, ring, and pill wrappers around decorative and action icons across the dashboard, keeping crisp icons with subtle hover tints.
+- **Optimized i18n Engine & Complete 34-Locale Coverage**: Added per-locale in-memory caching (eliminating network re-fetches on route changes), zero-overhead observer disable for `en`, `requestAnimationFrame`-batched DOM observation, `placeholder`/`title`/`aria-label` attribute translation, template parameter interpolation, and completed all 34 locale dictionaries (2,421 keys each).
+
 ## [1.1.1] - 2026-12-16
 
 ### Changed

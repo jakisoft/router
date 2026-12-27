@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
-import { getProviderIconSrc, getCustomProviderFaviconSrc, CUSTOM_PROVIDER_FALLBACK_ICON, markProviderIconMissing } from "@/shared/utils/providerIcon";
+import dynamic from "next/dynamic";
+import { getProviderIconSrc, getCustomProviderFaviconSrc, CUSTOM_PROVIDER_FALLBACK_ICON } from "@/shared/utils/providerIcon";
 import ProviderIcon from "@/shared/components/ProviderIcon";
-import { Card, Button, Badge, Input, Modal, ProviderDetailSkeleton, OAuthModal, KiroOAuthWrapper, CursorAuthModal, ZedAuthModal, XiaomiMimoAuthModal, IFlowCookieModal, GitLabAuthModal, Toggle, Checkbox, Select, EditConnectionModal, NoAuthProxyCard, ConfirmModal } from "@/shared/components";
+import { Card, Button, Badge, Modal, ProviderDetailSkeleton, Toggle, Checkbox, Select, NoAuthProxyCard, ConfirmModal, Pagination } from "@/shared/components";
 import { OAUTH_PROVIDERS, APIKEY_PROVIDERS, FREE_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, USAGE_SUPPORTED_PROVIDERS, USAGE_APIKEY_PROVIDERS, getProviderAlias, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS } from "@/shared/constants/providers";
 import { parseQuotaData, getQuotaCache, setQuotaCache } from "@/app/(dashboard)/dashboard/usage/components/ProviderLimits/utils";
 import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
@@ -16,20 +16,45 @@ import { useModelCaps } from "@/shared/hooks/useModelCaps";
 import { translate, onLocaleChange } from "@/i18n/runtime";
 import { fetchSuggestedModels } from "@/shared/utils/providerModelsFetcher";
 import { getProviderCustomModelRows } from "@/shared/utils/providerCustomModels";
+import { useNotificationStore } from "@/store/notificationStore";
+import { dialog } from "@/store/dialogStore";
 import ModelRow from "./ModelRow";
-import PassthroughModelsSection from "./PassthroughModelsSection";
 import CompatibleModelsSection from "./CompatibleModelsSection";
 import ConnectionRow from "./ConnectionRow";
-import AddApiKeyModal from "./AddApiKeyModal";
-import EditCompatibleNodeModal from "./EditCompatibleNodeModal";
-import AddCustomModelModal from "./AddCustomModelModal";
-import BulkImportCodexModal from "./BulkImportCodexModal";
-import BulkImportGrokCliModal from "./BulkImportGrokCliModal";
 import CustomConfigCard from "./CustomConfigCard";
-import AutoPingScheduleModal from "./AutoPingScheduleModal";
 import WebLoginButton, { WEB_LOGIN_PROVIDERS } from "../components/WebLoginButton.js";
 import MinimaxLeaseButton from "../components/MinimaxLeaseButton.js";
 import { getScheduleSlotLabels } from "@/shared/services/quotaPingSchedule";
+
+const OAuthModal = dynamic(() => import("@/shared/components/OAuthModal"), { ssr: false });
+const KiroOAuthWrapper = dynamic(() => import("@/shared/components/KiroOAuthWrapper"), { ssr: false });
+const CursorAuthModal = dynamic(() => import("@/shared/components/CursorAuthModal"), { ssr: false });
+const ZedAuthModal = dynamic(() => import("@/shared/components/ZedAuthModal"), { ssr: false });
+const XiaomiMimoAuthModal = dynamic(() => import("@/shared/components/XiaomiMimoAuthModal"), { ssr: false });
+const IFlowCookieModal = dynamic(() => import("@/shared/components/IFlowCookieModal"), { ssr: false });
+const GitLabAuthModal = dynamic(() => import("@/shared/components/GitLabAuthModal"), { ssr: false });
+const EditConnectionModal = dynamic(() => import("@/shared/components/EditConnectionModal"), { ssr: false });
+const AddApiKeyModal = dynamic(() => import("./AddApiKeyModal"), { ssr: false });
+const EditCompatibleNodeModal = dynamic(() => import("./EditCompatibleNodeModal"), { ssr: false });
+const AddCustomModelModal = dynamic(() => import("./AddCustomModelModal"), { ssr: false });
+const BulkImportCodexModal = dynamic(() => import("./BulkImportCodexModal"), { ssr: false });
+const BulkImportGrokCliModal = dynamic(() => import("./BulkImportGrokCliModal"), { ssr: false });
+const AutoPingScheduleModal = dynamic(() => import("./AutoPingScheduleModal"), { ssr: false });
+const EditModelModal = dynamic(() => import("./EditModelModal"), { ssr: false });
+const CustomModelTestModal = dynamic(() => import("./CustomModelTestModal"), { ssr: false });
+
+async function runPool(items, concurrency, fn) {
+  const queue = [...items];
+  const workers = Math.min(concurrency, Math.max(1, queue.length));
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      while (queue.length > 0) {
+        const item = queue.shift();
+        if (item !== undefined) await fn(item);
+      }
+    })
+  );
+}
 
 const ONE_BY_ONE_DELAY_MS = 1000;
 
@@ -100,6 +125,20 @@ export default function ProviderDetailPage() {
   const [connectionQuotas, setConnectionQuotas] = useState({});
   const [connectionQuotaLoading, setConnectionQuotaLoading] = useState({});
   const [connectionLocalUsage, setConnectionLocalUsage] = useState({});
+  const [connSearch, setConnSearch] = useState("");
+  const [connStatusFilter, setConnStatusFilter] = useState("all");
+  const [connPage, setConnPage] = useState(1);
+  const [connPageSize, setConnPageSize] = useState(24);
+  const connAnchorRef = useRef(null);
+  const [modelSearch, setModelSearch] = useState("");
+  const [modelPage, setModelPage] = useState(1);
+  const [modelPageSize, setModelPageSize] = useState(24);
+  const [selectedModelKeys, setSelectedModelKeys] = useState([]);
+  const [bulkModelBusy, setBulkModelBusy] = useState(false);
+  const [editingModel, setEditingModel] = useState(null);
+  const [customTestModel, setCustomTestModel] = useState(null);
+  const modelAnchorRef = useRef(null);
+  const notify = useNotificationStore();
   const { copied, copy } = useCopyToClipboard();
 
   const AG_RISK_STORAGE_KEY = "ag_risk_confirmed";
@@ -173,7 +212,7 @@ export default function ProviderDetailPage() {
     ? liveModels
     : staticModels;
   const providerAlias = getProviderAlias(providerId);
-  
+
   const isOpenAICompatible = isOpenAICompatibleProvider(providerId);
   const isAnthropicCompatible = isAnthropicCompatibleProvider(providerId);
   const isCompatible = isOpenAICompatible || isAnthropicCompatible;
@@ -535,7 +574,7 @@ export default function ProviderDetailPage() {
         await fetchAliases();
       } else {
         const data = await res.json();
-        alert(data.error || "Failed to set alias");
+        notify.error(data.error || translate("Failed to set alias"));
       }
     } catch (error) {
       console.log("Error setting alias:", error);
@@ -567,10 +606,47 @@ export default function ProviderDetailPage() {
         if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("customModelChanged"));
       } else {
         const data = await res.json();
-        alert(data.error || "Failed to add custom model");
+        notify.error(data.error || translate("Failed to add custom model"));
       }
     } catch (error) {
       console.log("Error adding custom model:", error);
+    }
+  };
+
+  const handleUpdateCustomModel = async (payload) => {
+    try {
+      if (payload.isCustom || payload.name !== payload.id || payload.caps) {
+        const res = await fetch("/api/models/custom", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            providerAlias: providerStorageAlias,
+            originalId: payload.originalId,
+            id: payload.id,
+            type: payload.type || "llm",
+            name: payload.name,
+            caps: payload.caps,
+            transport: payload.transport,
+          }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          notify.error(data.error || translate("Failed to update model"));
+          return;
+        }
+        await fetchCustomModels();
+        if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("customModelChanged"));
+      }
+      if (payload.originalAlias && payload.originalAlias !== payload.alias) {
+        await handleDeleteAlias(payload.originalAlias);
+      }
+      if (payload.alias) {
+        await handleSetAlias(payload.id, payload.alias, providerStorageAlias);
+      }
+      notify.success(translate("Model updated"));
+    } catch (error) {
+      console.log("Error updating model:", error);
+      notify.error(translate("Failed to update model"));
     }
   };
 
@@ -591,7 +667,7 @@ export default function ProviderDetailPage() {
     if (importingQoderModels) return;
     const activeConnection = connections.find((conn) => conn.isActive !== false);
     if (!activeConnection) {
-      alert(translate("Please add an active Qoder connection first"));
+      notify.warning(translate("Please add an active Qoder connection first"));
       return;
     }
 
@@ -600,12 +676,12 @@ export default function ProviderDetailPage() {
       const res = await fetch(`/api/providers/${activeConnection.id}/models`);
       const data = await res.json();
       if (!res.ok) {
-        alert(data.error || translate("Failed to fetch models"));
+        await dialog.alert({ title: translate("Error"), message: data.error || translate("Failed to fetch models"), variant: "danger" });
         return;
       }
       const models = data.models || [];
       if (models.length === 0) {
-        alert(translate("No models returned"));
+        notify.warning(translate("No models returned"));
         return;
       }
 
@@ -613,7 +689,7 @@ export default function ProviderDetailPage() {
       for (const model of models) {
         const modelId = model.id || model.name;
         if (!modelId) continue;
-        
+
         const cleanModelId = modelId.replace(/^(qoder-cn|qoder)\//, "");
         const alreadyExists = customModels.some(
           (entry) => entry.providerAlias === providerStorageAlias && entry.id === cleanModelId && (entry.kind || entry.type || "llm") === "llm"
@@ -625,15 +701,15 @@ export default function ProviderDetailPage() {
         await handleAddCustomModel(cleanModelId, "llm", providerStorageAlias);
         importedCount += 1;
       }
-      
+
       if (importedCount === 0) {
-        alert(translate("All models already exist, no new models added"));
+        notify.info(translate("All models already exist, no new models added"));
       } else {
-        alert(translate("Successfully added") + ` ${importedCount} ` + translate("models"));
+        notify.success(translate("Successfully added") + ` ${importedCount} ` + translate("models"));
       }
     } catch (error) {
       console.log("Error importing Qoder models:", error);
-      alert(translate("Error fetching models") + ": " + error.message);
+      notify.error(translate("Error fetching models") + ": " + error.message);
     } finally {
       setImportingQoderModels(false);
     }
@@ -642,7 +718,7 @@ export default function ProviderDetailPage() {
     if (importingClineModels) return;
     const activeConnection = connections.find((conn) => conn.isActive !== false);
     if (!activeConnection) {
-      alert(translate("Please add an active Cline connection first"));
+      notify.warning(translate("Please add an active Cline connection first"));
       return;
     }
     setImportingClineModels(true);
@@ -650,12 +726,12 @@ export default function ProviderDetailPage() {
       const res = await fetch(`/api/providers/${activeConnection.id}/models`);
       const data = await res.json();
       if (!res.ok) {
-        alert(data.error || translate("Failed to fetch models"));
+        await dialog.alert({ title: translate("Error"), message: data.error || translate("Failed to fetch models"), variant: "danger" });
         return;
       }
       const models = data.models || [];
       if (models.length === 0) {
-        alert(translate("No models returned"));
+        notify.warning(translate("No models returned"));
         return;
       }
       let importedCount = 0;
@@ -672,13 +748,13 @@ export default function ProviderDetailPage() {
         importedCount += 1;
       }
       if (importedCount === 0) {
-        alert(translate("All models already exist, no new models added"));
+        notify.info(translate("All models already exist, no new models added"));
       } else {
-        alert(translate("Successfully added") + ` ${importedCount} ` + translate("models"));
+        notify.success(translate("Successfully added") + ` ${importedCount} ` + translate("models"));
       }
     } catch (error) {
       console.log("Error importing Cline models:", error);
-      alert(translate("Error fetching models") + ": " + error.message);
+      notify.error(translate("Error fetching models") + ": " + error.message);
     } finally {
       setImportingClineModels(false);
     }
@@ -815,7 +891,7 @@ export default function ProviderDetailPage() {
         setConfirmState(null);
         let failed = 0;
         const idsToDelete = [...selectedConnectionIds];
-        for (const id of idsToDelete) {
+        await runPool(idsToDelete, 8, async (id) => {
           try {
             const res = await fetch(`/api/providers/${id}`, { method: "DELETE" });
             if (!res.ok) failed += 1;
@@ -823,10 +899,14 @@ export default function ProviderDetailPage() {
             console.log("Error deleting connection:", error);
             failed += 1;
           }
-        }
+        });
         setConnections(prev => prev.filter(c => !idsToDelete.includes(c.id)));
         setSelectedConnectionIds([]);
-        if (failed > 0) alert(`Deleted ${idsToDelete.length - failed} connection(s), ${failed} failed.`);
+        if (failed > 0) {
+          notify.warning(`Deleted ${idsToDelete.length - failed} connection(s), ${failed} failed.`);
+        } else {
+          notify.success(`Deleted ${idsToDelete.length} connection(s)`);
+        }
       }
     });
   };
@@ -981,7 +1061,7 @@ export default function ProviderDetailPage() {
     setBulkUpdatingProxy(true);
     try {
       let failed = 0;
-      for (const { connectionId, proxyPoolId } of assignments) {
+      await runPool(assignments, 8, async ({ connectionId, proxyPoolId }) => {
         try {
           const res = await fetch(`/api/providers/${connectionId}`, {
             method: "PUT",
@@ -993,8 +1073,9 @@ export default function ProviderDetailPage() {
           console.log("Error applying proxy for", connectionId, e);
           failed += 1;
         }
-      }
-      if (failed > 0) alert(`Updated with ${failed} failed request(s).`);
+      });
+      if (failed > 0) notify.warning(`Updated with ${failed} failed request(s).`);
+      else notify.success(translate("Proxy updated"));
       await fetchConnections();
       setShowBulkProxyModal(false);
     } finally {
@@ -1003,17 +1084,19 @@ export default function ProviderDetailPage() {
   };
 
   const handleApplySinglePool = (proxyPoolId) => {
-    const targets = connections.map((c) => ({ connectionId: c.id, proxyPoolId }));
+    const base = selectedConnectionIds.length > 0 ? selectedConnections : connections;
+    const targets = base.map((c) => ({ connectionId: c.id, proxyPoolId }));
     return applyProxyAssignments(targets);
   };
 
   const handleApplyOneToOne = () => {
     const activePools = proxyPools.filter((p) => p.isActive === true);
     if (activePools.length === 0) {
-      alert("No active proxy pools available.");
+      notify.warning(translate("No active proxy pools available."));
       return;
     }
-    const targets = connections.map((c, i) => ({
+    const base = selectedConnectionIds.length > 0 ? selectedConnections : connections;
+    const targets = base.map((c, i) => ({
       connectionId: c.id,
       proxyPoolId: activePools[i % activePools.length].id,
     }));
@@ -1070,10 +1153,65 @@ export default function ProviderDetailPage() {
     }
   }, [providerId]);
 
+  const filteredConnections = useMemo(() => {
+    const q = connSearch.trim().toLowerCase();
+    return connections.filter((conn) => {
+      if (connStatusFilter === "active" && conn.isActive === false) return false;
+      if (connStatusFilter === "inactive" && conn.isActive !== false) return false;
+      if (connStatusFilter === "error" && conn.testStatus !== "error" && conn.testStatus !== "unavailable") return false;
+      if (!q) return true;
+      return (
+        String(conn.name || "").toLowerCase().includes(q) ||
+        String(conn.email || "").toLowerCase().includes(q) ||
+        String(conn.displayName || "").toLowerCase().includes(q) ||
+        String(conn.apiKey || "").toLowerCase().includes(q) ||
+        String(conn.id || "").toLowerCase().includes(q)
+      );
+    });
+  }, [connections, connSearch, connStatusFilter]);
+
+  const connTotalPages = Math.max(1, Math.ceil(filteredConnections.length / connPageSize));
+  const safeConnPage = Math.min(connPage, connTotalPages);
+  const paginatedConnections = useMemo(() => {
+    const start = (safeConnPage - 1) * connPageSize;
+    return filteredConnections.slice(start, start + connPageSize);
+  }, [filteredConnections, safeConnPage, connPageSize]);
+
+  useEffect(() => { setConnPage(1); }, [connSearch, connStatusFilter, connPageSize]);
+
+  const handleToggleSelectConnection = useCallback((connectionId, event) => {
+    const shiftKey = event?.nativeEvent?.shiftKey === true;
+    setSelectedConnectionIds((prev) => {
+      if (shiftKey && connAnchorRef.current) {
+        const idxA = filteredConnections.findIndex((c) => c.id === connAnchorRef.current);
+        const idxB = filteredConnections.findIndex((c) => c.id === connectionId);
+        if (idxA !== -1 && idxB !== -1) {
+          const [start, end] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+          const rangeIds = filteredConnections.slice(start, end + 1).map((c) => c.id);
+          return Array.from(new Set([...prev, ...rangeIds]));
+        }
+      }
+      return prev.includes(connectionId)
+        ? prev.filter((id) => id !== connectionId)
+        : [...prev, connectionId];
+    });
+    connAnchorRef.current = connectionId;
+  }, [filteredConnections]);
+
+  const connPageAllSelected = paginatedConnections.length > 0 && paginatedConnections.every((c) => selectedConnectionIds.includes(c.id));
+  const toggleSelectConnectionPage = () => {
+    if (connPageAllSelected) {
+      const pageSet = new Set(paginatedConnections.map((c) => c.id));
+      setSelectedConnectionIds((prev) => prev.filter((id) => !pageSet.has(id)));
+    } else {
+      setSelectedConnectionIds((prev) => Array.from(new Set([...prev, ...paginatedConnections.map((c) => c.id)])));
+    }
+  };
+
   useEffect(() => {
-    if (!connections.length) return;
+    if (!paginatedConnections.length) return;
     let cancelled = false;
-    const eligible = connections.filter((c) => c.isActive !== false && supportsProviderQuota(c));
+    const eligible = paginatedConnections.filter((c) => c.isActive !== false && supportsProviderQuota(c));
     if (!eligible.length) return;
     const run = async () => {
       const queue = [...eligible];
@@ -1089,7 +1227,7 @@ export default function ProviderDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [connections, fetchSingleConnectionQuota]);
+  }, [paginatedConnections, fetchSingleConnectionQuota]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1114,63 +1252,82 @@ export default function ProviderDetailPage() {
     };
   }, [providerId]);
 
+  const connectionIndexMap = useMemo(
+    () => new Map(connections.map((c, idx) => [c.id, idx])),
+    [connections]
+  );
+
   const connectionsList = (
-    <div className="grid min-w-0 grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-      {connections.map((conn, index) => (
-        <ConnectionRow
-          key={conn.id}
-          connection={conn}
-          providerId={providerId}
-          providerInfo={providerInfo}
-          selected={isSelected(conn.id)}
-          onToggleSelect={() => toggleSelectConnection(conn.id)}
-          proxyPools={proxyPools}
-          isOAuth={isOAuth}
-          isFirst={index === 0}
-          isLast={index === connections.length - 1}
-          onMoveUp={() => handleSwapPriority(index, index - 1)}
-          onMoveDown={() => handleSwapPriority(index, index + 1)}
-          onToggleActive={(isActive) => handleUpdateConnectionStatus(conn.id, isActive)}
-          supportsQuota={supportsProviderQuota(conn)}
-          quotaInfo={connectionQuotas[conn.id] || null}
-          quotaLoading={Boolean(connectionQuotaLoading[conn.id])}
-          onRefreshQuota={() => fetchSingleConnectionQuota(conn, true)}
-          localUsage={connectionLocalUsage[conn.id] || null}
-          autoPing={AUTO_PING_SETTINGS_KEYS[providerId] && conn.authType === "oauth" ? {
-            isActive: autoPing.connections[conn.id] === true || autoPing.schedules?.[conn.id]?.enabled === true,
-            reactiveOn: autoPing.connections[conn.id] === true,
-            provider: providerId,
-            scheduleOn: autoPing.schedules?.[conn.id]?.enabled === true,
-            scheduleSummary: getScheduleSlotLabels(autoPing.schedules?.[conn.id]).join(" / "),
-            onConfigure: () => setScheduleConnection(conn),
-          } : null}
-          onUpdateProxy={async (proxyPoolId) => {
-            try {
-              const res = await fetch(`/api/providers/${conn.id}`, {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ proxyPoolId: proxyPoolId || null }),
-              });
-              if (res.ok) {
-                setConnections(prev => prev.map(c =>
-                  c.id === conn.id
-                    ? { ...c, providerSpecificData: { ...c.providerSpecificData, proxyPoolId: proxyPoolId || null } }
-                    : c
-                ));
-              }
-            } catch (error) {
-              console.log("Error updating proxy:", error);
-            }
-          }}
-          onEdit={() => {
-            setSelectedConnection(conn);
-            setShowEditModal(true);
-          }}
-          onDelete={() => handleDelete(conn.id)}
-          oneByOneStatus={oneByOneResults[conn.id] || null}
-        />
-      ))}
-    </div>
+    <>
+      <div className="grid min-w-0 grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+        {paginatedConnections.map((conn) => {
+          const origIndex = connectionIndexMap.get(conn.id) ?? 0;
+          return (
+            <ConnectionRow
+              key={conn.id}
+              connection={conn}
+              providerId={providerId}
+              providerInfo={providerInfo}
+              selected={isSelected(conn.id)}
+              onToggleSelect={(e) => handleToggleSelectConnection(conn.id, e)}
+              proxyPools={proxyPools}
+              isOAuth={isOAuth}
+              isFirst={origIndex === 0}
+              isLast={origIndex === connections.length - 1}
+              onMoveUp={() => handleSwapPriority(origIndex, origIndex - 1)}
+              onMoveDown={() => handleSwapPriority(origIndex, origIndex + 1)}
+              onToggleActive={(isActive) => handleUpdateConnectionStatus(conn.id, isActive)}
+              supportsQuota={supportsProviderQuota(conn)}
+              quotaInfo={connectionQuotas[conn.id] || null}
+              quotaLoading={Boolean(connectionQuotaLoading[conn.id])}
+              onRefreshQuota={() => fetchSingleConnectionQuota(conn, true)}
+              localUsage={connectionLocalUsage[conn.id] || null}
+              autoPing={AUTO_PING_SETTINGS_KEYS[providerId] && conn.authType === "oauth" ? {
+                isActive: autoPing.connections[conn.id] === true || autoPing.schedules?.[conn.id]?.enabled === true,
+                reactiveOn: autoPing.connections[conn.id] === true,
+                provider: providerId,
+                scheduleOn: autoPing.schedules?.[conn.id]?.enabled === true,
+                scheduleSummary: getScheduleSlotLabels(autoPing.schedules?.[conn.id]).join(" / "),
+                onConfigure: () => setScheduleConnection(conn),
+              } : null}
+              onUpdateProxy={async (proxyPoolId) => {
+                try {
+                  const res = await fetch(`/api/providers/${conn.id}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ proxyPoolId: proxyPoolId || null }),
+                  });
+                  if (res.ok) {
+                    setConnections(prev => prev.map(c =>
+                      c.id === conn.id
+                        ? { ...c, providerSpecificData: { ...c.providerSpecificData, proxyPoolId: proxyPoolId || null } }
+                        : c
+                    ));
+                  }
+                } catch (error) {
+                  console.log("Error updating proxy:", error);
+                }
+              }}
+              onEdit={() => {
+                setSelectedConnection(conn);
+                setShowEditModal(true);
+              }}
+              onDelete={() => handleDelete(conn.id)}
+              oneByOneStatus={oneByOneResults[conn.id] || null}
+            />
+          );
+        })}
+      </div>
+      <Pagination
+        currentPage={safeConnPage}
+        pageSize={connPageSize}
+        totalItems={filteredConnections.length}
+        onPageChange={setConnPage}
+        onPageSizeChange={setConnPageSize}
+        pageSizeOptions={[12, 24, 50, 100]}
+        className="mt-4 border-t border-border/40"
+      />
+    </>
   );
 
   const activePools = proxyPools.filter((p) => p.isActive === true);
@@ -1278,6 +1435,7 @@ export default function ProviderDetailPage() {
           onSetAlias={handleSetAlias}
           onDeleteAlias={handleDeleteAlias}
           onAddCustomModel={(modelId) => handleAddCustomModel(modelId, "llm", providerStorageAlias)}
+          onUpdateCustomModel={handleUpdateCustomModel}
           onDeleteCustomModel={(modelId) => handleDeleteCustomModel(modelId, "llm", providerStorageAlias)}
           connections={connections}
           isAnthropic={isAnthropicCompatible}
@@ -1299,98 +1457,277 @@ export default function ProviderDetailPage() {
       type: "llm",
     });
 
-    return (
-      <div className="flex flex-col gap-5">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start gap-2.5">
-        {customModelRows.map((model) => (
-          <ModelRow
-            key={`${model.source}-${model.fullModel}`}
-            model={{ id: model.id, name: model.name }}
-            fullModel={`${providerDisplayAlias}/${model.id}`}
-            alias={model.alias}
-            copied={copied}
-            onCopy={copy}
-            onSetAlias={() => {}}
-            onDeleteAlias={() => {
-              if (model.source === "custom") {
-                handleDeleteCustomModel(model.id, "llm", providerStorageAlias);
-              } else {
-                handleDeleteAlias(model.alias);
-              }
-            }}
-            testStatus={modelTestResults[model.id] ? (modelTestResults[model.id].ok ? "ok" : "error") : undefined}
-            testResult={modelTestResults[model.id]}
-            onTest={connections.length > 0 || isFreeNoAuth ? () => handleTestModel(model.id) : undefined}
-            isTesting={testingModelIds.has(model.id)}
-            isCustom
-            isFree={false}
-            caps={getCaps(`${providerId}/${model.id}`)}
-            thinkingSuffix={resolveThinkingSuffix(model.id)}
-          />
-        ))}
+    const unifiedRows = [
+      ...customModelRows.map((model) => ({
+        rowKey: `custom:${model.id}`,
+        id: model.id,
+        name: model.name,
+        alias: model.alias || "",
+        source: model.source,
+        isCustom: true,
+        isFree: false,
+        fullModel: `${providerDisplayAlias}/${model.id}`,
+        caps: model.caps || getCaps(`${providerId}/${model.id}`),
+      })),
+      ...displayModels.map((model) => {
+        const fullStorage = `${providerStorageAlias}/${model.id}`;
+        const oldFormatModel = `${providerId}/${model.id}`;
+        const existingAlias = Object.entries(modelAliases).find(
+          ([, m]) => m === fullStorage || m === oldFormatModel
+        )?.[0] || "";
+        return {
+          rowKey: `builtin:${model.id}`,
+          id: model.id,
+          name: model.name,
+          alias: existingAlias,
+          source: "builtin",
+          isCustom: false,
+          isFree: model.isFree,
+          fullModel: `${providerDisplayAlias}/${model.id}`,
+          caps: getCaps(`${providerId}/${model.id}`),
+        };
+      }),
+    ];
 
-        {displayModels.map((model) => {
-          const fullModel = `${providerStorageAlias}/${model.id}`;
-          const oldFormatModel = `${providerId}/${model.id}`;
-          const existingAlias = Object.entries(modelAliases).find(
-            ([, m]) => m === fullModel || m === oldFormatModel
-          )?.[0];
-          return (
+    const mq = modelSearch.trim().toLowerCase();
+    const filteredModelRows = mq
+      ? unifiedRows.filter((r) =>
+          String(r.id || "").toLowerCase().includes(mq) ||
+          String(r.name || "").toLowerCase().includes(mq) ||
+          String(r.alias || "").toLowerCase().includes(mq)
+        )
+      : unifiedRows;
+
+    const modelTotalPages = Math.max(1, Math.ceil(filteredModelRows.length / modelPageSize));
+    const safeModelPage = Math.min(modelPage, modelTotalPages);
+    const paginatedModelRows = filteredModelRows.slice(
+      (safeModelPage - 1) * modelPageSize,
+      safeModelPage * modelPageSize
+    );
+
+    const selectedModelSet = new Set(selectedModelKeys);
+    const selectedModelItems = unifiedRows.filter((r) => selectedModelSet.has(r.rowKey));
+    const modelPageAllSelected = paginatedModelRows.length > 0 && paginatedModelRows.every((r) => selectedModelSet.has(r.rowKey));
+    const modelFilteredAllSelected = filteredModelRows.length > 0 && filteredModelRows.every((r) => selectedModelSet.has(r.rowKey));
+
+    const toggleModelSelect = (rowKey, event) => {
+      const shiftKey = event?.nativeEvent?.shiftKey === true;
+      setSelectedModelKeys((prev) => {
+        if (shiftKey && modelAnchorRef.current) {
+          const idxA = filteredModelRows.findIndex((r) => r.rowKey === modelAnchorRef.current);
+          const idxB = filteredModelRows.findIndex((r) => r.rowKey === rowKey);
+          if (idxA !== -1 && idxB !== -1) {
+            const [start, end] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+            const rangeKeys = filteredModelRows.slice(start, end + 1).map((r) => r.rowKey);
+            return Array.from(new Set([...prev, ...rangeKeys]));
+          }
+        }
+        return prev.includes(rowKey) ? prev.filter((k) => k !== rowKey) : [...prev, rowKey];
+      });
+      modelAnchorRef.current = rowKey;
+    };
+
+    const toggleModelPage = () => {
+      if (modelPageAllSelected) {
+        const pageSet = new Set(paginatedModelRows.map((r) => r.rowKey));
+        setSelectedModelKeys((prev) => prev.filter((k) => !pageSet.has(k)));
+      } else {
+        setSelectedModelKeys((prev) => Array.from(new Set([...prev, ...paginatedModelRows.map((r) => r.rowKey)])));
+      }
+    };
+
+    const toggleModelAllFiltered = () => {
+      setSelectedModelKeys(modelFilteredAllSelected ? [] : filteredModelRows.map((r) => r.rowKey));
+    };
+
+    const handleBulkTestModels = async () => {
+      if (selectedModelItems.length === 0 || bulkModelBusy) return;
+      setBulkModelBusy(true);
+      try {
+        await runPool(selectedModelItems, 4, async (item) => {
+          await handleTestModel(item.id);
+        });
+      } finally {
+        setBulkModelBusy(false);
+      }
+    };
+
+    const handleBulkCopyModels = () => {
+      const text = selectedModelItems.map((r) => {
+        const suffix = resolveThinkingSuffix(r.id);
+        return suffix ? `${r.fullModel}(${suffix})` : r.fullModel;
+      }).join("\n");
+      copy(text, "bulk-models");
+      notify.success(`${translate("Copied")} ${selectedModelItems.length} ${translate("models")}`);
+    };
+
+    const handleBulkRemoveOrDisableModels = async () => {
+      if (selectedModelItems.length === 0 || bulkModelBusy) return;
+      const customItems = selectedModelItems.filter((r) => r.isCustom);
+      const builtInItems = selectedModelItems.filter((r) => !r.isCustom);
+      const ok = await dialog.confirm({
+        title: translate("Update Selected Models"),
+        message: `${customItems.length ? `${translate("Delete")} ${customItems.length} custom` : ""}${customItems.length && builtInItems.length ? " & " : ""}${builtInItems.length ? `${translate("Disable")} ${builtInItems.length} built-in` : ""} ${translate("model(s)")}?`,
+        confirmText: translate("Confirm"),
+        variant: "danger",
+      });
+      if (!ok) return;
+      setBulkModelBusy(true);
+      try {
+        if (customItems.length > 0) {
+          await runPool(customItems, 6, async (item) => {
+            if (item.source === "custom") {
+              await handleDeleteCustomModel(item.id, "llm", providerStorageAlias);
+            } else if (item.alias) {
+              await handleDeleteAlias(item.alias);
+            }
+          });
+        }
+        if (builtInItems.length > 0) {
+          await fetch("/api/models/disabled", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ providerAlias: providerStorageAlias, ids: builtInItems.map((i) => i.id) }),
+          });
+          await fetchDisabledModels();
+        }
+        setSelectedModelKeys([]);
+        notify.success(`${translate("Updated")} ${selectedModelItems.length} ${translate("model(s)")}`);
+      } finally {
+        setBulkModelBusy(false);
+      }
+    };
+
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-3 border-b border-border/45 pb-3">
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <span className="material-symbols-outlined pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-text-muted">search</span>
+            <input
+              type="text"
+              value={modelSearch}
+              onChange={(e) => { setModelSearch(e.target.value); setModelPage(1); }}
+              placeholder={translate("Search models...")}
+              className="w-full h-8 pl-8 pr-7 text-xs glass-input rounded-lg focus:outline-none"
+            />
+            {modelSearch && (
+              <button
+                type="button"
+                onClick={() => { setModelSearch(""); setModelPage(1); }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-main cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[14px]">close</span>
+              </button>
+            )}
+          </div>
+
+          {paginatedModelRows.length > 0 && (
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-text-muted hover:text-primary select-none">
+              <Checkbox checked={modelPageAllSelected} onChange={toggleModelPage} disabled={bulkModelBusy} />
+              <span>{translate("Select page")} ({paginatedModelRows.length})</span>
+            </label>
+          )}
+
+          {filteredModelRows.length > paginatedModelRows.length && (
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-text-muted hover:text-primary select-none">
+              <Checkbox checked={modelFilteredAllSelected} onChange={toggleModelAllFiltered} disabled={bulkModelBusy} />
+              <span>{translate("Select all")} ({filteredModelRows.length})</span>
+            </label>
+          )}
+
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            <Button size="xs" variant="secondary" icon="add" onClick={() => setShowAddCustomModel(true)}>
+              {translate("Add Model")}
+            </Button>
+            {(providerId === "qoder" || providerId === "qoder-cn") && connections.some((conn) => conn.isActive !== false) && (
+              <Button size="xs" variant="secondary" icon="download" onClick={handleImportQoderModels} disabled={importingQoderModels}>
+                {importingQoderModels ? translate("Fetching...") : translate("Fetch Qoder Models")}
+              </Button>
+            )}
+            {(providerId === "cline" || providerId === "clinepass") && connections.some((conn) => conn.isActive !== false) && (
+              <Button size="xs" variant="secondary" icon="download" onClick={handleImportClineModels} disabled={importingClineModels}>
+                {importingClineModels ? translate("Fetching...") : translate("Import from /models")}
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {selectedModelItems.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2">
+            <span className="text-xs font-semibold text-primary">
+              {selectedModelItems.length} {translate("selected")}
+            </span>
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              {(connections.length > 0 || isFreeNoAuth) && (
+                <Button size="xs" variant="secondary" icon="science" onClick={handleBulkTestModels} disabled={bulkModelBusy}>
+                  {translate("Test Selected")}
+                </Button>
+              )}
+              <Button size="xs" variant="secondary" icon="content_copy" onClick={handleBulkCopyModels} disabled={bulkModelBusy}>
+                {translate("Copy IDs")}
+              </Button>
+              <Button size="xs" variant="danger" icon="delete" onClick={handleBulkRemoveOrDisableModels} disabled={bulkModelBusy}>
+                {translate("Remove / Disable")}
+              </Button>
+              <Button size="xs" variant="ghost" onClick={() => setSelectedModelKeys([])} disabled={bulkModelBusy}>
+                {translate("Clear")}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start gap-2.5">
+          {paginatedModelRows.map((item) => (
             <ModelRow
-              key={model.id}
-              model={model}
-              fullModel={`${providerDisplayAlias}/${model.id}`}
-              alias={existingAlias}
+              key={item.rowKey}
+              model={{ id: item.id, name: item.name }}
+              fullModel={item.fullModel}
+              alias={item.alias}
               copied={copied}
               onCopy={copy}
-              onSetAlias={(alias) => handleSetAlias(model.id, alias, providerStorageAlias)}
-              onDeleteAlias={() => handleDeleteAlias(existingAlias)}
-              testStatus={modelTestResults[model.id] ? (modelTestResults[model.id].ok ? "ok" : "error") : undefined}
-              testResult={modelTestResults[model.id]}
-              onTest={connections.length > 0 || isFreeNoAuth ? () => handleTestModel(model.id) : undefined}
-              isTesting={testingModelIds.has(model.id)}
-              isFree={model.isFree}
-              onDisable={() => handleDisableModel(model.id)}
-              caps={getCaps(`${providerId}/${model.id}`)}
-              thinkingSuffix={resolveThinkingSuffix(model.id)}
+              selected={selectedModelSet.has(item.rowKey)}
+              onToggleSelect={(e) => toggleModelSelect(item.rowKey, e)}
+              onEdit={() => setEditingModel({
+                id: item.id,
+                name: item.name,
+                alias: item.alias,
+                isCustom: item.isCustom,
+                caps: item.caps,
+                type: "llm",
+              })}
+              onDeleteAlias={() => {
+                if (item.source === "custom") {
+                  handleDeleteCustomModel(item.id, "llm", providerStorageAlias);
+                } else if (item.alias) {
+                  handleDeleteAlias(item.alias);
+                }
+              }}
+              testStatus={modelTestResults[item.id] ? (modelTestResults[item.id].ok ? "ok" : "error") : undefined}
+              testResult={modelTestResults[item.id]}
+              onTest={connections.length > 0 || isFreeNoAuth ? () => handleTestModel(item.id) : undefined}
+              onCustomTest={connections.length > 0 || isFreeNoAuth ? () => setCustomTestModel({
+                id: item.id,
+                fullModel: item.fullModel,
+                thinkingSuffix: resolveThinkingSuffix(item.id),
+              }) : undefined}
+              isTesting={testingModelIds.has(item.id)}
+              isCustom={item.isCustom}
+              onDisable={!item.isCustom ? () => handleDisableModel(item.id) : undefined}
+              caps={item.caps}
+              thinkingSuffix={resolveThinkingSuffix(item.id)}
             />
-          );
-        })}
-
-        <button
-          onClick={() => setShowAddCustomModel(true)}
-          className="flex min-h-[92px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-primary/40 bg-bg/40 px-3 py-3 text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-primary/5 cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[16px]">add</span>
-          Add Model
-        </button>
-
-        {(providerId === "qoder" || providerId === "qoder-cn") && connections.some((conn) => conn.isActive !== false) && (
-          <button
-            onClick={handleImportQoderModels}
-            disabled={importingQoderModels}
-            className="flex min-h-[92px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-blue-500/40 bg-bg/40 px-3 py-3 text-xs font-medium text-blue-600 dark:text-blue-400 transition-colors hover:border-blue-500 hover:bg-blue-500/5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[16px]" style={importingQoderModels ? { animation: "spin 1s linear infinite" } : undefined}>
-              {importingQoderModels ? "progress_activity" : "download"}
-            </span>
-            {importingQoderModels ? translate("Fetching...") : translate("Fetch Qoder Models")}
-          </button>
-        )}
-
-        {(providerId === "cline" || providerId === "clinepass") && connections.some((conn) => conn.isActive !== false) && (
-          <button
-            onClick={handleImportClineModels}
-            disabled={importingClineModels}
-            className="flex min-h-[92px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-blue-500/40 bg-bg/40 px-3 py-3 text-xs font-medium text-blue-600 dark:text-blue-400 transition-colors hover:border-blue-500 hover:bg-blue-500/5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[16px]" style={importingClineModels ? { animation: "spin 1s linear infinite" } : undefined}>
-              {importingClineModels ? "progress_activity" : "download"}
-            </span>
-            {importingClineModels ? translate("Fetching...") : translate("Import from /models")}
-          </button>
-        )}
+          ))}
         </div>
+
+        <Pagination
+          currentPage={safeModelPage}
+          pageSize={modelPageSize}
+          totalItems={filteredModelRows.length}
+          onPageChange={setModelPage}
+          onPageSizeChange={(sz) => { setModelPageSize(sz); setModelPage(1); }}
+          pageSizeOptions={[12, 24, 50, 100]}
+          className="border-t border-border/40"
+        />
 
         {suggestedModels.length > 0 && (() => {
           const addedFullModels = new Set([
@@ -1475,15 +1812,12 @@ export default function ProviderDetailPage() {
           <div className="flex min-w-0 items-center gap-3.5">
             <Link
               href="/dashboard/providers"
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl glass-pill text-text-muted hover:text-primary hover:border-primary/40 transition-colors"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-text-muted hover:text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors"
               title="Back to Providers"
             >
-              <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+              <span className="material-symbols-outlined text-[20px]">arrow_back</span>
             </Link>
-            <div
-              className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border/50 overflow-hidden"
-              style={{ backgroundColor: `${providerInfo.color}15` }}
-            >
+            <div className="flex shrink-0 items-center justify-center">
               <ProviderIcon
                 src={getHeaderIconPath()}
                 fallbackSrc={isCompatible ? CUSTOM_PROVIDER_FALLBACK_ICON : null}
@@ -1612,9 +1946,7 @@ export default function ProviderDetailPage() {
         <Card>
           <div className="mb-4 pb-3 border-b border-border/60 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[18px]">hub</span>
-              </div>
+              <span className="material-symbols-outlined text-[20px] text-primary shrink-0">hub</span>
               <div className="flex items-center gap-2 min-w-0">
                 <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Connections</h2>
                 {connections.length > 0 && (
@@ -1696,9 +2028,7 @@ export default function ProviderDetailPage() {
           {connections.length === 0 ? (
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-primary/10 text-primary shrink-0">
-                  <span className="material-symbols-outlined text-[18px]">{isOAuth ? "lock" : "key"}</span>
-                </div>
+                <span className="material-symbols-outlined text-[22px] text-primary shrink-0">{isOAuth ? "lock" : "key"}</span>
                 <div className="min-w-0">
                   <p className="text-sm text-text-muted">No connections yet</p>
                   {hasDualAuthModes && (
@@ -1771,19 +2101,58 @@ export default function ProviderDetailPage() {
                 </div>
               )}
               {connections.length > 0 && (
-                <div className="mb-3 flex items-center justify-between gap-2 border-b border-border/45 pb-2.5">
-                  <label className="flex cursor-pointer items-center gap-2.5 text-xs text-text-muted hover:text-primary select-none">
-                    <Checkbox
-                      checked={allSelected}
-                      onChange={toggleSelectAllConnections}
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 border-b border-border/45 pb-3">
+                  <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[220px]">
+                    <div className="relative flex-1 min-w-[180px] max-w-xs">
+                      <span className="material-symbols-outlined pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-text-muted">search</span>
+                      <input
+                        type="text"
+                        value={connSearch}
+                        onChange={(e) => setConnSearch(e.target.value)}
+                        placeholder={translate("Search connections or API keys...")}
+                        className="w-full h-8 pl-8 pr-7 text-xs glass-input rounded-lg focus:outline-none"
+                      />
+                      {connSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setConnSearch("")}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-main cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">close</span>
+                        </button>
+                      )}
+                    </div>
+                    <Select
+                      size="xs"
+                      searchable={false}
+                      value={connStatusFilter}
+                      onChange={(e) => setConnStatusFilter(e.target.value)}
+                      options={[
+                        { value: "all", label: translate("All") },
+                        { value: "active", label: translate("Active") },
+                        { value: "inactive", label: translate("Inactive") },
+                        { value: "error", label: translate("Error") },
+                      ]}
+                      className="w-28"
                     />
-                    <span className="font-medium">Select All ({connections.length})</span>
-                  </label>
-                  {selectedConnectionIds.length > 0 && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-primary/12 text-primary text-[11px] font-semibold">
-                      {selectedConnectionIds.length} selected
-                    </span>
-                  )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {paginatedConnections.length > 0 && (
+                      <label className="flex cursor-pointer items-center gap-1.5 text-xs text-text-muted hover:text-primary select-none">
+                        <Checkbox checked={connPageAllSelected} onChange={toggleSelectConnectionPage} />
+                        <span>{translate("Select page")} ({paginatedConnections.length})</span>
+                      </label>
+                    )}
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs text-text-muted hover:text-primary select-none">
+                      <Checkbox checked={allSelected} onChange={toggleSelectAllConnections} />
+                      <span className="font-medium">{translate("Select All")} ({connections.length})</span>
+                    </label>
+                    {selectedConnectionIds.length > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-primary/12 text-primary text-[11px] font-semibold">
+                        {selectedConnectionIds.length} {translate("selected")}
+                      </span>
+                    )}
+                  </div>
                 </div>
               )}
               {connectionsList}
@@ -1873,9 +2242,7 @@ export default function ProviderDetailPage() {
       <Card>
         <div className="mb-4 pb-3 border-b border-border/60 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px]">smart_toy</span>
-            </div>
+            <span className="material-symbols-outlined text-[20px] text-primary shrink-0">smart_toy</span>
             <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">
               {"Available Models"}
             </h2>
@@ -2042,12 +2409,39 @@ export default function ProviderDetailPage() {
           isOpen={showAddCustomModel}
           providerAlias={providerStorageAlias}
           providerDisplayAlias={providerDisplayAlias}
-          onSave={async (modelId, caps, transport) => {
-            await handleAddCustomModel(modelId, caps?.stt ? "stt" : "llm", providerStorageAlias, caps, transport);
+          onSave={async (modelId, modelType, caps, transport) => {
+            await handleAddCustomModel(modelId, modelType || "llm", providerStorageAlias, caps, transport);
             setShowAddCustomModel(false);
           }}
           onClose={() => setShowAddCustomModel(false)}
         />
+      )}
+
+      {!isCompatible && (
+        <>
+          <EditModelModal
+            isOpen={!!editingModel}
+            model={editingModel}
+            providerAlias={providerStorageAlias}
+            providerDisplayAlias={providerDisplayAlias}
+            onSave={handleUpdateCustomModel}
+            onClose={() => setEditingModel(null)}
+          />
+          <CustomModelTestModal
+            isOpen={!!customTestModel}
+            modelTarget={customTestModel ? `${providerStorageAlias}/${customTestModel.id}` : ""}
+            modelLabel={customTestModel ? customTestModel.fullModel : ""}
+            connections={connections}
+            thinkingLevels={providerThinkingLevels}
+            defaultThinking={customTestModel?.thinkingSuffix || ""}
+            onResult={(entry) => {
+              if (customTestModel) {
+                setModelTestResults((prev) => ({ ...prev, [customTestModel.id]: entry }));
+              }
+            }}
+            onClose={() => setCustomTestModel(null)}
+          />
+        </>
       )}
 
       {providerId === "codex" && (

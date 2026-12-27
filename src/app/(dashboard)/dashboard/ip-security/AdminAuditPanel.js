@@ -109,7 +109,7 @@ export default function AdminAuditPanel({ embedded = false }) {
             const Icon = meta.icon;
             return (
               <div key={entry.id} className="rounded-2xl glass-subcard p-3.5 flex items-start gap-3">
-                <div className={`size-8 rounded-xl bg-black/[0.04] dark:bg-white/[0.06] flex items-center justify-center shrink-0 ${meta.cls}`}>
+                <div className={`size-8 rounded-xl flex items-center justify-center shrink-0 ${meta.cls}`}>
                   <Icon className="size-4" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -145,7 +145,7 @@ export default function AdminAuditPanel({ embedded = false }) {
   return (
     <Card>
       <div className="flex items-center gap-2.5 mb-4 pb-3 border-b border-border/60">
-        <div className="size-9 rounded-2xl bg-amber-500/12 text-amber-500 ring-1 ring-amber-500/20 flex items-center justify-center shrink-0">
+        <div className="size-9 rounded-2xl text-amber-500 flex items-center justify-center shrink-0">
           <ShieldCheck className="size-4" />
         </div>
         <div className="min-w-0">

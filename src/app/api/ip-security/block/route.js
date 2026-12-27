@@ -4,6 +4,9 @@ import {
   normalizeIpOrCidr,
   invalidateBlockedIpCache,
   lookupIpGeo,
+  extractRequestIp,
+  isProtectedSelfIp,
+  refreshServerPublicIpBackground,
 } from "@/lib/ipSecurity";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +19,15 @@ export async function POST(request) {
     const normalized = normalizeIpOrCidr(body?.ip);
     if (!normalized) {
       return NextResponse.json({ error: "Invalid IP address or CIDR range" }, { status: 400 });
+    }
+
+    await refreshServerPublicIpBackground();
+    const currentClientIp = extractRequestIp(request);
+    if (isProtectedSelfIp(normalized, currentClientIp)) {
+      return NextResponse.json(
+        { error: "Cannot block server's own IP, loopback, or your current IP address" },
+        { status: 400 }
+      );
     }
 
     const scope = ALLOWED_SCOPES.has(body?.scope) ? body.scope : "api";

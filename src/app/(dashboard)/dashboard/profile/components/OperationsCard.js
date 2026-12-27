@@ -135,7 +135,7 @@ export default function OperationsCard() {
       <Card className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="size-9 rounded-xl bg-amber-500/12 text-amber-500 flex items-center justify-center shrink-0">
+            <div className="size-9 rounded-xl text-amber-500 flex items-center justify-center shrink-0">
               <Wallet className="size-4.5" />
             </div>
             <div>
@@ -211,7 +211,7 @@ export default function OperationsCard() {
       <Card className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="size-9 rounded-xl bg-sky-500/12 text-sky-500 flex items-center justify-center shrink-0">
+            <div className="size-9 rounded-xl text-sky-500 flex items-center justify-center shrink-0">
               <Database className="size-4.5" />
             </div>
             <div>

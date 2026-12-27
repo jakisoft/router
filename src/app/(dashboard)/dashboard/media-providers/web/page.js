@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, Badge, Button } from "@/shared/components";
+import { dialog } from "@/store/dialogStore";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { AI_PROVIDERS, getProvidersByKind } from "@/shared/constants/providers";
 
@@ -40,10 +41,7 @@ function ProviderCard({ provider, kind, connections }) {
     <Link href={`/dashboard/media-providers/${kind}/${provider.id}`} className="group min-w-0 block">
       <div className={`h-full rounded-2xl border border-border/70 bg-surface p-3.5 sm:p-4 shadow-2xs transition-all cursor-pointer hover:border-primary/50 hover:shadow-xs ${allDisabled ? "opacity-50" : ""}`}>
         <div className="flex min-w-0 items-center gap-3">
-          <div
-            className="size-9 rounded-xl flex items-center justify-center shrink-0 border border-black/5 dark:border-white/5"
-            style={{ backgroundColor: `${provider.color?.length > 7 ? provider.color : (provider.color ?? "#888") + "15"}` }}
-          >
+          <div className="flex items-center justify-center shrink-0">
             <ProviderIcon
               src={`/providers/${provider.id}.png`}
               alt={provider.name}
@@ -178,7 +176,7 @@ export default function WebProvidersPage() {
       router.push(`/dashboard/media-providers/combo/${created.id}`);
     } else {
       const err = await res.json();
-      alert(err.error || "Failed to create combo");
+      await dialog.alert({ title: "Error", message: err.error || "Failed to create combo", variant: "danger" });
     }
   };
 

@@ -727,12 +727,7 @@ function ProviderCard({ providerId, provider, stats, authType, onToggle }) {
       >
         <div className="flex items-center justify-between gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0 flex-1">
-            <div
-              className="size-10 shrink-0 rounded-xl flex items-center justify-center p-1.5 border border-black/5 dark:border-white/10"
-              style={{
-                backgroundColor: `${provider.color?.length > 7 ? provider.color : provider.color + "18"}`,
-              }}
-            >
+            <div className="shrink-0 flex items-center justify-center">
               <ProviderIcon
                 src={`/providers/${provider.id}.png`}
                 alt={provider.name}
@@ -848,12 +843,7 @@ function ApiKeyProviderCard({
       >
         <div className="flex items-center justify-between gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0 flex-1">
-            <div
-              className="size-10 shrink-0 rounded-xl flex items-center justify-center p-1.5 border border-black/5 dark:border-white/10 overflow-hidden"
-              style={{
-                backgroundColor: `${provider.color?.length > 7 ? provider.color : provider.color + "18"}`,
-              }}
-            >
+            <div className="shrink-0 flex items-center justify-center">
               <ProviderIcon
                 src={getIconPath()}
                 fallbackSrc={isCustomNode ? CUSTOM_PROVIDER_FALLBACK_ICON : null}

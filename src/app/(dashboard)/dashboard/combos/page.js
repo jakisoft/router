@@ -6,6 +6,7 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import { restrictToVerticalAxis, restrictToParentElement } from "@dnd-kit/modifiers";
 import { Card, Button, Modal, Input, CombosPageSkeleton, ModelSelectModal, ConfirmModal, CapacityBadges, Select, Toggle, Checkbox, Badge, SmartPolicyModal } from "@/shared/components";
+import { dialog } from "@/store/dialogStore";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { useModelCaps } from "@/shared/hooks/useModelCaps";
 import { aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
@@ -118,7 +119,7 @@ export default function CombosPage() {
       const previewRes = await fetch(`/api/combos/presets?source=${source}`);
       const preview = await previewRes.json();
       if (!previewRes.ok) {
-        alert(preview.error || `Failed to preview ${label}`);
+        await dialog.alert({ title: "Error", message: preview.error || `Failed to preview ${label}`, variant: "danger" });
         return;
       }
 
@@ -127,12 +128,12 @@ export default function CombosPage() {
       const total = (preview.items || []).length;
 
       if (total === 0) {
-        alert(`No ${label} models available to generate.`);
+        await dialog.alert({ title: "Notice", message: `No ${label} models available to generate.` });
         return;
       }
 
       if (toCreate === 0) {
-        alert(`All ${total} ${label} combos already exist. Nothing to create.`);
+        await dialog.alert({ title: "Notice", message: `All ${total} ${label} combos already exist. Nothing to create.` });
         return;
       }
 
@@ -151,21 +152,21 @@ export default function CombosPage() {
             });
             const data = await res.json();
             if (!res.ok) {
-              alert(data.error || `Failed to generate ${label}`);
+              await dialog.alert({ title: "Error", message: data.error || `Failed to generate ${label}`, variant: "danger" });
               return;
             }
             await fetchData();
             setConfirmState(null);
           } catch (error) {
             console.log(`Error generating ${label}:`, error);
-            alert(`Failed to generate ${label}`);
+            await dialog.alert({ title: "Error", message: `Failed to generate ${label}`, variant: "danger" });
             setConfirmState((prev) => prev ? { ...prev, loading: false } : null);
           }
         },
       });
     } catch (error) {
       console.log(`Error previewing ${label}:`, error);
-      alert(`Failed to preview ${label}`);
+      await dialog.alert({ title: "Error", message: `Failed to preview ${label}`, variant: "danger" });
     } finally {
       setPresetLoading(null);
     }
@@ -225,7 +226,7 @@ export default function CombosPage() {
         setShowCreateModal(false);
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to create combo");
+        await dialog.alert({ title: "Error", message: err.error || "Failed to create combo", variant: "danger" });
       }
     } catch (error) {
       console.log("Error creating combo:", error);
@@ -244,7 +245,7 @@ export default function CombosPage() {
         setEditingCombo(null);
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to update combo");
+        await dialog.alert({ title: "Error", message: err.error || "Failed to update combo", variant: "danger" });
       }
     } catch (error) {
       console.log("Error updating combo:", error);
@@ -313,10 +314,10 @@ export default function CombosPage() {
           setCombos((prev) => prev.filter((c) => !ids.includes(c.id)));
           clearSelection();
           setConfirmState(null);
-          if (failed > 0) alert(`Deleted with ${failed} failure${failed === 1 ? "" : "s"}.`);
+          if (failed > 0) await dialog.alert({ title: "Warning", message: `Deleted with ${failed} failure${failed === 1 ? "" : "s"}.`, variant: "danger" });
         } catch (error) {
           console.log("Error bulk deleting combos:", error);
-          alert("Failed to delete selected combos");
+          await dialog.alert({ title: "Error", message: "Failed to delete selected combos", variant: "danger" });
           setConfirmState((prev) => prev ? { ...prev, loading: false } : null);
         } finally {
           setBulkBusy(false);
@@ -359,7 +360,7 @@ export default function CombosPage() {
       await persistComboStrategies(updated);
     } catch (error) {
       console.log("Error bulk updating combo strategy:", error);
-      alert("Failed to update strategy for selected combos");
+      await dialog.alert({ title: "Error", message: "Failed to update strategy for selected combos", variant: "danger" });
     } finally {
       setBulkBusy(false);
     }
@@ -375,7 +376,7 @@ export default function CombosPage() {
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2.5 mb-2">
-              <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <div className="size-8 rounded-xl text-primary flex items-center justify-center shrink-0">
                 <Layers className="size-4" />
               </div>
               <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Model Combos & Routing</h2>
@@ -625,7 +626,7 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
               aria-label={`Select ${combo.name}`}
             />
           </label>
-          <div className="size-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+          <div className="size-8 rounded-lg flex items-center justify-center shrink-0">
             <Layers className="w-4 h-4 text-primary" />
           </div>
           <div className="min-w-0 flex-1">
@@ -874,7 +875,7 @@ function CapacityAdapterCap({ cap, entry, onChange, activeProviders, getCaps }) 
             onChange={(v) => patch({ enabled: v })}
             aria-label={`Enable ${cap.label} adapter`}
           />
-          <div className="size-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+          <div className="size-8 rounded-lg flex items-center justify-center shrink-0">
             {cap.key === "audioInput" ? (
               <Mic className="w-4 h-4 text-primary" />
             ) : (

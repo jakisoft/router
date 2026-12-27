@@ -17,6 +17,8 @@ import {
   lookupIpGeo,
   parseClientAgent,
   extractRequestIp,
+  getServerSelfIps,
+  refreshServerPublicIpBackground,
 } from "@/lib/ipSecurity";
 
 export const dynamic = "force-dynamic";
@@ -157,6 +159,10 @@ export async function GET(request) {
       geo: resolveGeoWithFallback(rule.ip, geoMap, null),
     }));
 
+    await refreshServerPublicIpBackground();
+    const currentClientIp = extractRequestIp(request);
+    const protectedIps = Array.from(new Set([...getServerSelfIps(), currentClientIp].filter(Boolean)));
+
     return NextResponse.json({
       stats,
       requestIps,
@@ -165,7 +171,8 @@ export async function GET(request) {
       securityThreats,
       blockedIps,
       securityConfig,
-      currentClientIp: extractRequestIp(request),
+      currentClientIp,
+      protectedIps,
     });
   } catch (error) {
     console.log("Error fetching IP security data:", error);

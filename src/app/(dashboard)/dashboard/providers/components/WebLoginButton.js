@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { Button, Modal } from "@/shared/components";
 import { translate } from "@/i18n/runtime";
+import { dialog } from "@/store/dialogStore";
 import { Plus, User, Zap, Briefcase, Home, Folder, CheckCircle2, AlertCircle, ExternalLink, Clock, Save } from "lucide-react";
 
 export const WEB_LOGIN_PROVIDERS = new Set([
@@ -142,8 +143,13 @@ export default function WebLoginButton({ providerId, onConnected, size = "sm" })
     setMessage("");
   }, [providerId, stopPolling]);
 
-  const handleNewProfile = useCallback(() => {
-    const name = window.prompt(translate("New browser profile name (e.g. work, personal):"), "");
+  const handleNewProfile = useCallback(async () => {
+    const name = await dialog.prompt({
+      title: "New Browser Profile",
+      message: translate("New browser profile name (e.g. work, personal):"),
+      defaultValue: "",
+      placeholder: "work",
+    });
     if (!name) return;
     const cleaned = name.trim().replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 40);
     if (!cleaned) return;

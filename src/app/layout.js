@@ -7,6 +7,7 @@ import "@/lib/network/initOutboundProxy";
 import "@/shared/services/bootstrap";
 import { initConsoleLogCapture } from "@/lib/consoleLogBuffer";
 import { RuntimeI18nProvider } from "@/i18n/RuntimeI18nProvider";
+import GlobalDialogHost from "@/shared/components/GlobalDialogHost";
 
 initConsoleLogCapture();
 
@@ -76,6 +77,7 @@ export default function RootLayout({ children }) {
         <ThemeProvider>
           <RuntimeI18nProvider>
             {children}
+            <GlobalDialogHost />
           </RuntimeI18nProvider>
         </ThemeProvider>
         {process.env.NEXT_PUBLIC_GA_ID ? <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID} /> : null}

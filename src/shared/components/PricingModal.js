@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { getDefaultPricing, formatCost } from "open-sse/providers/pricing.js";
+import { dialog } from "@/store/dialogStore";
 
 export default function PricingModal({ isOpen, onClose, onSave }) {
   const [pricingData, setPricingData] = useState({});
@@ -61,18 +62,24 @@ export default function PricingModal({ isOpen, onClose, onSave }) {
         onClose();
       } else {
         const error = await response.json();
-        alert(`Failed to save pricing: ${error.error}`);
+        await dialog.alert({ title: "Error", message: `Failed to save pricing: ${error.error}`, variant: "danger" });
       }
     } catch (error) {
       console.error("Failed to save pricing:", error);
-      alert("Failed to save pricing");
+      await dialog.alert({ title: "Error", message: "Failed to save pricing", variant: "danger" });
     } finally {
       setSaving(false);
     }
   };
 
   const handleReset = async () => {
-    if (!confirm("Reset all pricing to defaults? This cannot be undone.")) return;
+    const ok = await dialog.confirm({
+      title: "Reset Pricing",
+      message: "Reset all pricing to defaults? This cannot be undone.",
+      confirmText: "Reset",
+      variant: "danger",
+    });
+    if (!ok) return;
 
     try {
       const response = await fetch("/api/pricing", { method: "DELETE" });
@@ -82,7 +89,7 @@ export default function PricingModal({ isOpen, onClose, onSave }) {
       }
     } catch (error) {
       console.error("Failed to reset pricing:", error);
-      alert("Failed to reset pricing");
+      await dialog.alert({ title: "Error", message: "Failed to reset pricing", variant: "danger" });
     }
   };
 

@@ -541,7 +541,7 @@ default_subagent_model = "${effectiveSubagentModel}"
                           className="flex items-center justify-between gap-2 p-2.5 bg-surface/50 border border-border hover:border-border-hover rounded-lg transition-colors group"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="size-6 flex items-center justify-center shrink-0 rounded bg-black/5 dark:bg-white/5 p-0.5">
+                            <div className="size-6 flex items-center justify-center shrink-0 rounded p-0.5">
                               <ProviderIcon providerId={providerId} size={18} fallbackText={p.name.slice(0, 2).toUpperCase()} />
                             </div>
                             <div className="min-w-0 flex flex-col">

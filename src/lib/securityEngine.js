@@ -10,6 +10,7 @@ import {
 import {
   normalizeIp,
   classifyLocalIp,
+  isProtectedSelfIp,
   invalidateBlockedIpCache,
   ensureGeoBackground,
   lookupIpGeo,
@@ -164,7 +165,7 @@ export function sendTelegramSecurityAlert({ title, ip, category, detail, action 
 
 async function autoBanIp({ ip, scope = "api", durationMinutes = 1440, reason = "" }) {
   const norm = normalizeIp(ip);
-  if (!norm || classifyLocalIp(norm)) return null;
+  if (!norm || classifyLocalIp(norm) || isProtectedSelfIp(norm)) return null;
   const expiresAt =
     durationMinutes > 0
       ? new Date(Date.now() + durationMinutes * 60 * 1000).toISOString()
@@ -203,7 +204,7 @@ export async function inspectSecurityThreat(request, ip, pathname, isApiTraffic)
   const cfg = await getSecurityConfigCached().catch(() => null);
   if (!cfg) return null;
 
-  const isLocal = Boolean(classifyLocalIp(normIp));
+  const isLocal = Boolean(classifyLocalIp(normIp)) || isProtectedSelfIp(normIp);
   const method = request?.method || "GET";
   const userAgent = request?.headers?.get?.("user-agent") || "";
   const cfCountryRaw = request?.headers?.get?.("cf-ipcountry") || "";

@@ -30,7 +30,10 @@ export default function HealthCircuitStrip() {
 
   useEffect(() => {
     load();
-    const timer = setInterval(load, 20000);
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      load();
+    }, 20000);
     return () => clearInterval(timer);
   }, [load]);
 
@@ -45,7 +48,7 @@ export default function HealthCircuitStrip() {
     <div className="glass-card rounded-3xl p-4 sm:p-5 flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/50">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="size-9 rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
+          <div className="size-9 rounded-2xl text-primary flex items-center justify-center shrink-0">
             <Activity className="size-4" />
           </div>
           <div className="min-w-0">

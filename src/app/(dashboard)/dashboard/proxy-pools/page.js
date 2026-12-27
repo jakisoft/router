@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useRef } from "react";
-import { Badge, Button, Card, ProxyPoolsSkeleton, Input, Modal, Select, Toggle, Checkbox, ConfirmModal } from "@/shared/components";
+import { memo, useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { Badge, Button, Card, ProxyPoolsSkeleton, Input, Modal, Select, Toggle, Checkbox, ConfirmModal, Pagination } from "@/shared/components";
 import { useNotificationStore } from "@/store/notificationStore";
+import { useTranslate } from "@/i18n/useTranslate";
 import { filterProxyPools, getVisibleProxyPoolSelection, updateProxyPoolSelection } from "@/shared/utils/proxyPoolSelection";
 import { parseProxyBatchInput } from "@/shared/utils/proxyImport";
-import { ChevronUp, ChevronDown, Cloud, UploadCloud, Terminal, Cpu, CheckSquare, FlaskConical, Pencil, Trash2, Upload, FileText, X } from "lucide-react";
+import { ChevronUp, ChevronDown, Cloud, UploadCloud, Terminal, Cpu, CheckSquare, FlaskConical, Pencil, Trash2, Upload, FileText, X, Search, LayoutGrid, List } from "lucide-react";
 
 function getStatusVariant(status) {
   if (status === "active") return "success";
@@ -30,7 +31,178 @@ function normalizeFormData(data = {}) {
   };
 }
 
+const ProxyPoolItem = memo(function ProxyPoolItem({
+  pool,
+  compact,
+  selected,
+  disabled,
+  isTesting,
+  onToggleSelect,
+  onToggleActive,
+  onTest,
+  onEdit,
+  onDelete,
+  t,
+}) {
+  if (compact) {
+    return (
+      <div className="list-virtual-item glass-subcard flex items-center gap-3 rounded-xl px-3.5 py-2.5 transition-colors hover:border-border">
+        <Checkbox
+          checked={selected}
+          onChange={(event) => onToggleSelect(pool.id, event.target.checked, event.nativeEvent.shiftKey === true)}
+          disabled={disabled}
+          aria-label={`Select ${pool.name}`}
+        />
+        <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+          <div className="flex items-center gap-2 min-w-0 sm:w-52 shrink-0">
+            <p className="truncate text-xs font-semibold text-text-main" title={pool.name}>{pool.name}</p>
+            <Badge variant={getStatusVariant(pool.testStatus)} size="sm" dot>
+              {pool.testStatus || "unknown"}
+            </Badge>
+          </div>
+          <p className="min-w-0 flex-1 truncate text-xs font-mono text-text-muted" title={pool.proxyUrl}>
+            {pool.proxyUrl}
+          </p>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {pool.type && ["vercel", "cloudflare", "deno", "netlify"].includes(pool.type) && (
+              <Badge variant="default" size="sm">{pool.type}</Badge>
+            )}
+            <Badge variant="default" size="sm">{pool.boundConnectionCount || 0} {t("bound")}</Badge>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Toggle
+            size="sm"
+            checked={pool.isActive === true}
+            onChange={() => onToggleActive(pool)}
+            title={pool.isActive ? t("Disable") : t("Enable")}
+          />
+          <button
+            type="button"
+            onClick={() => onTest(pool.id)}
+            className="inline-flex size-7 items-center justify-center rounded-lg text-text-muted hover:text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors cursor-pointer disabled:opacity-50"
+            title={t("Test proxy")}
+            disabled={isTesting}
+          >
+            <FlaskConical className={`w-3.5 h-3.5 ${isTesting ? "animate-spin" : ""}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onEdit(pool)}
+            className="inline-flex size-7 items-center justify-center rounded-lg text-text-muted hover:text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
+            title={t("Edit")}
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(pool)}
+            className="inline-flex size-7 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+            title={t("Delete")}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="list-virtual-item glass-subcard flex flex-col justify-between gap-4 rounded-2xl p-4 sm:p-5 transition-colors hover:border-border">
+      <div className="flex items-start gap-3 min-w-0">
+        <Checkbox
+          checked={selected}
+          onChange={(event) => onToggleSelect(pool.id, event.target.checked, event.nativeEvent.shiftKey === true)}
+          disabled={disabled}
+          aria-label={`Select ${pool.name}`}
+          className="mt-1"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="min-w-0 max-w-full truncate text-sm font-semibold text-text-main">{pool.name}</p>
+            <Badge variant={getStatusVariant(pool.testStatus)} size="sm" dot>
+              {pool.testStatus || "unknown"}
+            </Badge>
+            <Badge variant={pool.isActive ? "success" : "default"} size="sm">
+              {pool.isActive ? t("active") : t("inactive")}
+            </Badge>
+            {pool.type === "vercel" && <Badge variant="default" size="sm">vercel relay</Badge>}
+            {pool.type === "cloudflare" && <Badge variant="default" size="sm">cloudflare relay</Badge>}
+            {pool.type === "deno" && <Badge variant="default" size="sm">deno relay</Badge>}
+            {pool.type === "netlify" && <Badge variant="default" size="sm">netlify relay</Badge>}
+            <Badge variant="default" size="sm">
+              {pool.boundConnectionCount || 0} {t("bound")}
+            </Badge>
+          </div>
+          <p className="text-xs font-mono text-text-muted truncate mt-1.5" title={pool.proxyUrl}>{pool.proxyUrl}</p>
+          {pool.noProxy ? (
+            <p className="text-xs text-text-muted truncate mt-0.5">{t("No proxy")}: {pool.noProxy}</p>
+          ) : null}
+          <p className="text-[11px] text-text-muted mt-1.5 break-words">
+            {t("Last tested")}: {formatDateTime(pool.lastTestedAt)}
+            {pool.lastError ? ` · ${pool.lastError}` : ""}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 pt-3 border-t border-border/40">
+        <Toggle
+          size="sm"
+          checked={pool.isActive === true}
+          onChange={() => onToggleActive(pool)}
+          title={pool.isActive ? t("Disable") : t("Enable")}
+        />
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onTest(pool.id)}
+            className="inline-flex size-8 items-center justify-center rounded-lg text-text-muted hover:text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors cursor-pointer disabled:opacity-50"
+            title={t("Test proxy")}
+            disabled={isTesting}
+          >
+            <FlaskConical className={`w-4 h-4 ${isTesting ? "animate-spin" : ""}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onEdit(pool)}
+            className="inline-flex size-8 items-center justify-center rounded-lg text-text-muted hover:text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
+            title={t("Edit")}
+          >
+            <Pencil className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(pool)}
+            className="inline-flex size-8 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+            title={t("Delete")}
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+async function runWithConcurrency(items, concurrency, task, onProgress) {
+  let done = 0;
+  const queue = [...items];
+  const workerCount = Math.min(concurrency, Math.max(1, queue.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (queue.length > 0) {
+        const item = queue.shift();
+        if (item === undefined) break;
+        await task(item);
+        done += 1;
+        if (onProgress) onProgress(done, items.length);
+      }
+    })
+  );
+}
+
 export default function ProxyPoolsPage() {
+  const { t } = useTranslate();
   const [proxyPools, setProxyPools] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showFormModal, setShowFormModal] = useState(false);
@@ -58,17 +230,55 @@ export default function ProxyPoolsPage() {
   const [testingId, setTestingId] = useState(null);
   const [selectedPoolIds, setSelectedIds] = useState([]);
   const [statusFilter, setStatusFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [viewMode, setViewMode] = useState("grid");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(24);
   const [healthChecking, setHealthChecking] = useState(false);
   const [healthProgress, setHealthProgress] = useState({ current: 0, total: 0 });
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState({ current: 0, total: 0, label: "" });
   const [confirmState, setConfirmState] = useState(null);
   const relayMenuRef = useRef(null);
   const selectionAnchorRef = useRef(null);
   const notify = useNotificationStore();
-  const visiblePools = useMemo(() => filterProxyPools(proxyPools, statusFilter), [proxyPools, statusFilter]);
-  const selectedIds = getVisibleProxyPoolSelection(visiblePools, selectedPoolIds);
+
+  const visiblePools = useMemo(() => {
+    const byStatus = statusFilter === "error"
+      ? proxyPools.filter((p) => p.testStatus === "error")
+      : filterProxyPools(proxyPools, statusFilter);
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return byStatus;
+    return byStatus.filter((p) =>
+      String(p.name || "").toLowerCase().includes(q) ||
+      String(p.proxyUrl || "").toLowerCase().includes(q) ||
+      String(p.type || "").toLowerCase().includes(q) ||
+      String(p.lastError || "").toLowerCase().includes(q)
+    );
+  }, [proxyPools, statusFilter, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(visiblePools.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedPools = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return visiblePools.slice(start, start + pageSize);
+  }, [visiblePools, safePage, pageSize]);
+
+  const selectedIds = useMemo(
+    () => getVisibleProxyPoolSelection(visiblePools, selectedPoolIds),
+    [visiblePools, selectedPoolIds]
+  );
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const visiblePoolsRef = useRef([]);
   useEffect(() => { visiblePoolsRef.current = visiblePools; }, [visiblePools]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, searchQuery, pageSize]);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -110,11 +320,11 @@ export default function ProxyPoolsPage() {
     setShowFormModal(true);
   };
 
-  const openEditModal = (proxyPool) => {
+  const openEditModal = useCallback((proxyPool) => {
     setEditingProxyPool(proxyPool);
     setFormData(normalizeFormData(proxyPool));
     setShowFormModal(true);
-  };
+  }, []);
 
   const closeFormModal = () => {
     setShowFormModal(false);
@@ -144,10 +354,10 @@ export default function ProxyPoolsPage() {
       if (res.ok) {
         await fetchProxyPools();
         closeFormModal();
-        notify.success(editingProxyPool ? "Proxy pool updated" : "Proxy pool created");
+        notify.success(editingProxyPool ? t("Proxy pool updated") : t("Proxy pool created"));
       } else {
         const data = await res.json();
-        notify.error(data.error || "Failed to save proxy pool");
+        notify.error(data.error || t("Failed to save proxy pool"));
       }
     } catch (error) {
       console.log("Error saving proxy pool:", error);
@@ -156,58 +366,58 @@ export default function ProxyPoolsPage() {
     }
   };
 
-  const handleDelete = async (proxyPool) => {
+  const handleDelete = useCallback((proxyPool) => {
     setConfirmState({
-      title: "Delete Proxy Pool",
-      message: `Delete proxy pool "${proxyPool.name}"?`,
+      title: t("Delete Proxy Pool"),
+      message: `${t("Delete proxy pool")} "${proxyPool.name}"?`,
       onConfirm: async () => {
         setConfirmState(null);
         try {
           const res = await fetch(`/api/proxy-pools/${proxyPool.id}`, { method: "DELETE" });
           if (res.ok) {
             setProxyPools((prev) => prev.filter((item) => item.id !== proxyPool.id));
-            notify.success("Proxy pool deleted");
+            notify.success(t("Proxy pool deleted"));
             return;
           }
 
           const data = await res.json();
           if (res.status === 409) {
-            notify.warning(`Cannot delete: ${data.boundConnectionCount || 0} connection(s) are still using this pool.`);
+            notify.warning(t("Cannot delete: {count} connection(s) are still using this pool.", { count: data.boundConnectionCount || 0 }));
           } else {
-            notify.error(data.error || "Failed to delete proxy pool");
+            notify.error(data.error || t("Failed to delete proxy pool"));
           }
         } catch (error) {
           console.log("Error deleting proxy pool:", error);
-          notify.error("Failed to delete proxy pool");
+          notify.error(t("Failed to delete proxy pool"));
         }
-      }
+      },
     });
-  };
+  }, [notify, t]);
 
-  const handleTest = async (proxyPoolId) => {
+  const handleTest = useCallback(async (proxyPoolId) => {
     setTestingId(proxyPoolId);
     try {
       const res = await fetch(`/api/proxy-pools/${proxyPoolId}/test`, { method: "POST" });
       const data = await res.json();
 
       if (!res.ok) {
-        notify.error(data.error || "Failed to test proxy");
+        notify.error(data.error || t("Failed to test proxy"));
         return;
       }
 
       await fetchProxyPools();
-      notify.success(data.ok ? "Proxy test passed" : "Proxy test failed");
+      notify.success(data.ok ? t("Proxy test passed") : t("Proxy test failed"));
     } catch (error) {
       console.log("Error testing proxy pool:", error);
-      notify.error("Failed to test proxy");
+      notify.error(t("Failed to test proxy"));
     } finally {
       setTestingId(null);
     }
-  };
+  }, [fetchProxyPools, notify, t]);
 
-  const handleToggleActive = async (pool) => {
+  const handleToggleActive = useCallback(async (pool) => {
     const next = !pool.isActive;
-    setProxyPools((prev) => prev.map((p) => p.id === pool.id ? { ...p, isActive: next } : p));
+    setProxyPools((prev) => prev.map((p) => (p.id === pool.id ? { ...p, isActive: next } : p)));
     try {
       const res = await fetch(`/api/proxy-pools/${pool.id}`, {
         method: "PUT",
@@ -215,25 +425,39 @@ export default function ProxyPoolsPage() {
         body: JSON.stringify({ isActive: next }),
       });
       if (!res.ok) {
-        setProxyPools((prev) => prev.map((p) => p.id === pool.id ? { ...p, isActive: pool.isActive } : p));
-        notify.error("Failed to update active state");
+        setProxyPools((prev) => prev.map((p) => (p.id === pool.id ? { ...p, isActive: pool.isActive } : p)));
+        notify.error(t("Failed to update active state"));
       }
     } catch (error) {
       console.log("Error toggling active:", error);
-      setProxyPools((prev) => prev.map((p) => p.id === pool.id ? { ...p, isActive: pool.isActive } : p));
+      setProxyPools((prev) => prev.map((p) => (p.id === pool.id ? { ...p, isActive: pool.isActive } : p)));
     }
-  };
+  }, [notify, t]);
 
   const allSelected = visiblePools.length > 0 && selectedIds.length === visiblePools.length;
-  const toggleSelect = (id, checked, shiftKey) => {
+  const pageAllSelected = paginatedPools.length > 0 && paginatedPools.every((p) => selectedSet.has(p.id));
+
+  const toggleSelect = useCallback((id, checked, shiftKey) => {
     const anchorId = selectionAnchorRef.current;
-    setSelectedIds(prev => updateProxyPoolSelection(visiblePools, prev, { id, checked, shiftKey, anchorId }));
+    setSelectedIds((prev) => updateProxyPoolSelection(visiblePoolsRef.current, prev, { id, checked, shiftKey, anchorId }));
     selectionAnchorRef.current = id;
-  };
-  const toggleSelectAll = () => {
-    setSelectedIds(allSelected ? [] : visiblePools.map(pool => pool.id));
+  }, []);
+
+  const toggleSelectPage = () => {
+    if (pageAllSelected) {
+      const pageIdSet = new Set(paginatedPools.map((p) => p.id));
+      setSelectedIds((prev) => prev.filter((id) => !pageIdSet.has(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...paginatedPools.map((p) => p.id)])));
+    }
     selectionAnchorRef.current = null;
   };
+
+  const toggleSelectAll = () => {
+    setSelectedIds(allSelected ? [] : visiblePools.map((pool) => pool.id));
+    selectionAnchorRef.current = null;
+  };
+
   const clearSelection = () => {
     setSelectedIds([]);
     selectionAnchorRef.current = null;
@@ -243,97 +467,115 @@ export default function ProxyPoolsPage() {
     const targets = selectedIds.length > 0 ? selectedIds : visiblePools.map((p) => p.id);
     if (targets.length === 0) return;
     setBulkBusy(true);
+    setBulkProgress({ current: 0, total: targets.length, label: isActive ? t("Activating") : t("Deactivating") });
     try {
-      let ok = 0; let failed = 0;
-      for (const id of targets) {
-        try {
-          const res = await fetch(`/api/proxy-pools/${id}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ isActive }),
-          });
-          if (res.ok) ok += 1; else failed += 1;
-        } catch { failed += 1; }
-      }
+      let ok = 0;
+      let failed = 0;
+      await runWithConcurrency(
+        targets,
+        8,
+        async (id) => {
+          try {
+            const res = await fetch(`/api/proxy-pools/${id}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ isActive }),
+            });
+            if (res.ok) ok += 1;
+            else failed += 1;
+          } catch {
+            failed += 1;
+          }
+        },
+        (current, total) => setBulkProgress({ current, total, label: isActive ? t("Activating") : t("Deactivating") })
+      );
       await fetchProxyPools();
-      notify.success(`${isActive ? "Activated" : "Deactivated"} ${ok}${failed ? `, failed ${failed}` : ""}`);
+      notify.success(`${isActive ? t("Activated") : t("Deactivated")} ${ok}${failed ? `, ${t("failed")} ${failed}` : ""}`);
     } finally {
       setBulkBusy(false);
+      setBulkProgress({ current: 0, total: 0, label: "" });
     }
   };
 
   const bulkDelete = async () => {
     if (selectedIds.length === 0) return;
     setConfirmState({
-      title: "Delete Proxy Pools",
-      message: `Delete ${selectedIds.length} proxy pool(s)?`,
+      title: t("Delete Proxy Pools"),
+      message: t("Delete {count} proxy pool(s)?", { count: selectedIds.length }),
       onConfirm: async () => {
         const targets = getVisibleProxyPoolSelection(visiblePoolsRef.current, selectedIds);
         setConfirmState(null);
         setBulkBusy(true);
+        setBulkProgress({ current: 0, total: targets.length, label: t("Deleting") });
         try {
-          let ok = 0; let blocked = 0; let failed = 0;
-          for (const id of targets) {
-            try {
-              const res = await fetch(`/api/proxy-pools/${id}`, { method: "DELETE" });
-              if (res.ok) ok += 1;
-              else if (res.status === 409) blocked += 1;
-              else failed += 1;
-            } catch { failed += 1; }
-          }
+          let ok = 0;
+          let blocked = 0;
+          let failed = 0;
+          await runWithConcurrency(
+            targets,
+            8,
+            async (id) => {
+              try {
+                const res = await fetch(`/api/proxy-pools/${id}`, { method: "DELETE" });
+                if (res.ok) ok += 1;
+                else if (res.status === 409) blocked += 1;
+                else failed += 1;
+              } catch {
+                failed += 1;
+              }
+            },
+            (current, total) => setBulkProgress({ current, total, label: t("Deleting") })
+          );
           await fetchProxyPools();
           clearSelection();
-          notify.success(`Deleted ${ok}${blocked ? `, ${blocked} bound` : ""}${failed ? `, ${failed} failed` : ""}`);
+          notify.success(`${t("Deleted")} ${ok}${blocked ? `, ${blocked} ${t("bound")}` : ""}${failed ? `, ${failed} ${t("failed")}` : ""}`);
         } finally {
           setBulkBusy(false);
+          setBulkProgress({ current: 0, total: 0, label: "" });
         }
-      }
+      },
     });
   };
 
   const handleHealthCheck = async () => {
     const targets = selectedIds.length > 0
-      ? visiblePools.filter((p) => selectedIds.includes(p.id))
+      ? visiblePools.filter((p) => selectedSet.has(p.id))
       : visiblePools;
     if (targets.length === 0) return;
     setHealthChecking(true);
     setHealthProgress({ current: 0, total: targets.length });
-    let alive = 0; const deadIds = [];
-    let done = 0;
-    const CONCURRENCY = 10;
-    const queue = [...targets];
+    let alive = 0;
+    const deadIds = [];
 
-    const worker = async () => {
-      while (queue.length > 0) {
-        const pool = queue.shift();
-        if (!pool) break;
+    await runWithConcurrency(
+      targets,
+      10,
+      async (pool) => {
         try {
           const res = await fetch(`/api/proxy-pools/${pool.id}/test`, { method: "POST" });
           const data = await res.json();
-          if (res.ok && data.ok) alive += 1; else deadIds.push(pool.id);
+          if (res.ok && data.ok) alive += 1;
+          else deadIds.push(pool.id);
         } catch {
           deadIds.push(pool.id);
-        } finally {
-          done += 1;
-          setHealthProgress({ current: done, total: targets.length });
         }
-      }
-    };
+      },
+      (current, total) => setHealthProgress({ current, total })
+    );
 
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, targets.length) }, worker));
     await fetchProxyPools();
     setHealthChecking(false);
     setHealthProgress({ current: 0, total: 0 });
 
     if (deadIds.length > 0) {
       setConfirmState({
-        title: "Disable Dead Proxies",
-        message: `Alive: ${alive}, Dead: ${deadIds.length}.\n\nDisable ${deadIds.length} dead proxies?`,
+        title: t("Disable Dead Proxies"),
+        message: `${t("Alive")}: ${alive}, ${t("Dead")}: ${deadIds.length}.\n\n${t("Disable {count} dead proxies?", { count: deadIds.length })}`,
         onConfirm: async () => {
           setConfirmState(null);
           setBulkBusy(true);
           try {
-            for (const id of deadIds) {
+            await runWithConcurrency(deadIds, 8, async (id) => {
               try {
                 await fetch(`/api/proxy-pools/${id}`, {
                   method: "PUT",
@@ -341,16 +583,16 @@ export default function ProxyPoolsPage() {
                   body: JSON.stringify({ isActive: false }),
                 });
               } catch {}
-            }
+            });
             await fetchProxyPools();
-            notify.success(`Disabled ${deadIds.length} dead proxies`);
+            notify.success(t("Disabled {count} dead proxies", { count: deadIds.length }));
           } finally {
             setBulkBusy(false);
           }
-        }
+        },
       });
     } else {
-      notify.success(`Health check done. Alive: ${alive}, Dead: ${deadIds.length}`);
+      notify.success(`${t("Health check done")}. ${t("Alive")}: ${alive}, ${t("Dead")}: ${deadIds.length}`);
     }
   };
 
@@ -374,14 +616,14 @@ export default function ProxyPoolsPage() {
   const handleBatchFileLoad = (file) => {
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) {
-      notify.error("File size exceeds 2 MB limit");
+      notify.error(t("File size exceeds 2 MB limit"));
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       const content = typeof reader.result === "string" ? reader.result : "";
       if (!content.trim()) {
-        notify.warning("Selected file is empty");
+        notify.warning(t("Selected file is empty"));
         return;
       }
       setBatchImportText((prev) => {
@@ -392,7 +634,7 @@ export default function ProxyPoolsPage() {
       });
       setBatchFileInfo({ name: file.name, size: file.size });
     };
-    reader.onerror = () => notify.error("Failed to read file");
+    reader.onerror = () => notify.error(t("Failed to read file"));
     reader.readAsText(file);
   };
 
@@ -449,13 +691,13 @@ export default function ProxyPoolsPage() {
       if (res.ok) {
         await fetchProxyPools();
         closeVercelModal();
-        notify.success(`Deployed: ${data.deployUrl}`);
+        notify.success(`${t("Deployed")}: ${data.deployUrl}`);
       } else {
-        notify.error(data.error || "Deploy failed");
+        notify.error(data.error || t("Deploy failed"));
       }
     } catch (error) {
       console.log("Error deploying Vercel relay:", error);
-      notify.error("Deploy failed");
+      notify.error(t("Deploy failed"));
     } finally {
       setDeploying(false);
     }
@@ -474,13 +716,13 @@ export default function ProxyPoolsPage() {
       if (res.ok) {
         await fetchProxyPools();
         closeCloudflareModal();
-        notify.success(`Deployed: ${data.deployUrl}`);
+        notify.success(`${t("Deployed")}: ${data.deployUrl}`);
       } else {
-        notify.error(data.error || "Deploy failed");
+        notify.error(data.error || t("Deploy failed"));
       }
     } catch (error) {
       console.log("Error deploying Cloudflare relay:", error);
-      notify.error("Deploy failed");
+      notify.error(t("Deploy failed"));
     } finally {
       setDeploying(false);
     }
@@ -499,13 +741,13 @@ export default function ProxyPoolsPage() {
       if (res.ok) {
         await fetchProxyPools();
         closeDenoModal();
-        notify.success(`Deployed: ${data.deployUrl}`);
+        notify.success(`${t("Deployed")}: ${data.deployUrl}`);
       } else {
-        notify.error(data.error || "Deploy failed");
+        notify.error(data.error || t("Deploy failed"));
       }
     } catch (error) {
       console.log("Error deploying Deno relay:", error);
-      notify.error("Deploy failed");
+      notify.error(t("Deploy failed"));
     } finally {
       setDeploying(false);
     }
@@ -524,13 +766,13 @@ export default function ProxyPoolsPage() {
       if (res.ok) {
         await fetchProxyPools();
         closeNetlifyModal();
-        notify.success(`Deployed: ${data.deployUrl}`);
+        notify.success(`${t("Deployed")}: ${data.deployUrl}`);
       } else {
-        notify.error(data.error || "Deploy failed");
+        notify.error(data.error || t("Deploy failed"));
       }
     } catch (error) {
       console.log("Error deploying Netlify relay:", error);
-      notify.error("Deploy failed");
+      notify.error(t("Deploy failed"));
     } finally {
       setDeploying(false);
     }
@@ -543,18 +785,18 @@ export default function ProxyPoolsPage() {
 
   const handleBatchImport = async () => {
     if (!batchImportText.trim()) {
-      notify.warning("Please paste or upload at least one proxy line.");
+      notify.warning(t("Please paste or upload at least one proxy line."));
       return;
     }
 
     const { entries, duplicates, invalidLines } = batchPreview;
     if (entries.length === 0) {
       if (invalidLines.length > 0) {
-        notify.error(`No valid proxies found (${invalidLines.length} invalid line(s)).`);
+        notify.error(t("No valid proxies found ({count} invalid line(s)).", { count: invalidLines.length }));
       } else if (duplicates.length > 0) {
-        notify.warning(`All ${duplicates.length} proxy entries already exist.`);
+        notify.warning(t("All {count} proxy entries already exist.", { count: duplicates.length }));
       } else {
-        notify.warning("No valid proxies to import.");
+        notify.warning(t("No valid proxies to import."));
       }
       return;
     }
@@ -564,14 +806,10 @@ export default function ProxyPoolsPage() {
     try {
       let created = 0;
       let failed = 0;
-      let done = 0;
-      const queue = [...entries];
-      const concurrency = Math.min(5, queue.length);
-
-      const worker = async () => {
-        while (queue.length > 0) {
-          const entry = queue.shift();
-          if (!entry) break;
+      await runWithConcurrency(
+        entries,
+        6,
+        async (entry) => {
           try {
             const res = await fetch("/api/proxy-pools", {
               method: "POST",
@@ -587,23 +825,20 @@ export default function ProxyPoolsPage() {
             else failed += 1;
           } catch {
             failed += 1;
-          } finally {
-            done += 1;
-            setBatchProgress({ current: done, total: entries.length });
           }
-        }
-      };
+        },
+        (current, total) => setBatchProgress({ current, total })
+      );
 
-      await Promise.all(Array.from({ length: concurrency }, worker));
       await fetchProxyPools();
       setShowBatchImportModal(false);
       setBatchFileInfo(null);
       notify.success(
-        `Batch import done: ${created} created${duplicates.length ? `, ${duplicates.length} duplicate skipped` : ""}${invalidLines.length ? `, ${invalidLines.length} invalid skipped` : ""}${failed ? `, ${failed} failed` : ""}`
+        `${t("Batch import done")}: ${created} ${t("created")}${duplicates.length ? `, ${duplicates.length} ${t("duplicate skipped")}` : ""}${invalidLines.length ? `, ${invalidLines.length} ${t("invalid skipped")}` : ""}${failed ? `, ${failed} ${t("failed")}` : ""}`
       );
     } catch (error) {
       console.log("Error batch importing proxies:", error);
-      notify.error("Batch import failed");
+      notify.error(t("Batch import failed"));
     } finally {
       setImporting(false);
       setBatchProgress({ current: 0, total: 0 });
@@ -624,119 +859,194 @@ export default function ProxyPoolsPage() {
       <Card padding="sm">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">Proxy Pools & Edge Relays</h2>
-            <p className="text-xs text-text-muted mt-0.5">Manage proxy servers and edge relays for provider connections.</p>
+            <h2 className="text-sm font-semibold text-text-main uppercase tracking-wide">{t("Proxy Pools & Edge Relays")}</h2>
+            <p className="text-xs text-text-muted mt-0.5">{t("Manage proxy servers and edge relays for provider connections.")}</p>
           </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:flex sm:items-center shrink-0">
-          <div className="relative" ref={relayMenuRef}>
-            <Button
-              size="sm"
-              variant="secondary"
-              icon="rocket_launch"
-              onClick={() => setShowRelayMenu(!showRelayMenu)}
-              className="w-full sm:w-auto"
-            >
-              Deploy Relay
-              {showRelayMenu ? (
-                <ChevronUp className="ml-1 inline w-4 h-4" />
-              ) : (
-                <ChevronDown className="ml-1 inline w-4 h-4" />
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:items-center shrink-0">
+            <div className="relative" ref={relayMenuRef}>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon="rocket_launch"
+                onClick={() => setShowRelayMenu(!showRelayMenu)}
+                className="w-full sm:w-auto"
+              >
+                {t("Deploy Relay")}
+                {showRelayMenu ? (
+                  <ChevronUp className="ml-1 inline w-4 h-4" />
+                ) : (
+                  <ChevronDown className="ml-1 inline w-4 h-4" />
+                )}
+              </Button>
+
+              {showRelayMenu && (
+                <div className="glass-menu absolute left-0 top-full z-50 mt-2 w-52 rounded-2xl p-1.5 sm:left-auto sm:right-0">
+                  <button
+                    onClick={() => {
+                      openCloudflareModal();
+                      setShowRelayMenu(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <Cloud className="w-4 h-4 text-orange-500" />
+                    Cloudflare Relay
+                  </button>
+                  <button
+                    onClick={() => {
+                      openVercelModal();
+                      setShowRelayMenu(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <UploadCloud className="w-4 h-4 text-blue-500" />
+                    Vercel Relay
+                  </button>
+                  <button
+                    onClick={() => {
+                      openDenoModal();
+                      setShowRelayMenu(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <Terminal className="w-4 h-4 text-green-500" />
+                    Deno Relay
+                  </button>
+                  <button
+                    onClick={() => {
+                      openNetlifyModal();
+                      setShowRelayMenu(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <Cpu className="w-4 h-4 text-teal-500" />
+                    Netlify Relay
+                  </button>
+                </div>
               )}
+            </div>
+
+            <Button size="sm" variant="secondary" icon="upload" onClick={openBatchImportModal}>
+              {t("Batch Import")}
             </Button>
-
-            {showRelayMenu && (
-              <div className="glass-menu absolute left-0 top-full z-50 mt-2 w-52 rounded-2xl p-1.5 sm:left-auto sm:right-0">
-                <button
-                  onClick={() => {
-                    openCloudflareModal();
-                    setShowRelayMenu(false);
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
-                >
-                  <Cloud className="w-4 h-4 text-orange-500" />
-                  Cloudflare Relay
-                </button>
-                <button
-                  onClick={() => {
-                    openVercelModal();
-                    setShowRelayMenu(false);
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
-                >
-                  <UploadCloud className="w-4 h-4 text-blue-500" />
-                  Vercel Relay
-                </button>
-                <button
-                  onClick={() => {
-                    openDenoModal();
-                    setShowRelayMenu(false);
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
-                >
-                  <Terminal className="w-4 h-4 text-green-500" />
-                  Deno Relay
-                </button>
-                <button
-                  onClick={() => {
-                    openNetlifyModal();
-                    setShowRelayMenu(false);
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-text-main transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer"
-                >
-                  <Cpu className="w-4 h-4 text-teal-500" />
-                  Netlify Relay
-                </button>
-              </div>
-            )}
+            <Button size="sm" icon="add" onClick={openCreateModal}>
+              {t("Add Proxy Pool")}
+            </Button>
           </div>
-
-          <Button size="sm" variant="secondary" icon="upload" onClick={openBatchImportModal}>
-            Batch Import
-          </Button>
-          <Button size="sm" icon="add" onClick={openCreateModal}>Add Proxy Pool</Button>
-        </div>
         </div>
       </Card>
 
       <Card>
-        <div className="mb-5 flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 text-xs text-text-muted">
-            <span>Status</span>
-            <Select
-              size="sm"
-              searchable={false}
-              value={statusFilter}
-              disabled={bulkBusy || healthChecking}
-              onChange={(event) => { setStatusFilter(event.target.value); clearSelection(); }}
-              options={[
-                { value: "all", label: "All" },
-                { value: "enabled", label: "Enabled" },
-                { value: "disabled", label: "Disabled" },
-              ]}
-              className="w-28"
-            />
-          </div>
-          {visiblePools.length > 0 && (
-            <label className="flex items-center gap-1.5 text-xs text-text-muted cursor-pointer">
-              <Checkbox
-                checked={allSelected}
-                onChange={toggleSelectAll}
-                disabled={bulkBusy || healthChecking}
+        <div className="mb-4 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px] max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-text-muted" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t("Search proxy name or URL...")}
+                className="w-full h-9 pl-8.5 pr-8 text-xs text-text-main glass-input rounded-xl focus:outline-none"
               />
-              {allSelected ? "Unselect visible" : "Select all visible"}
-            </label>
-          )}
-          <Badge variant="default">Total: {proxyPools.length}</Badge>
-          <Badge variant="success">Active: {activeCount}</Badge>
-          <span className="text-xs text-text-muted">Showing {visiblePools.length} · Shift+click to select a range</span>
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-main cursor-pointer"
+                  aria-label={t("Clear search")}
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 text-xs text-text-muted">
+              <span>{t("Status")}</span>
+              <Select
+                size="sm"
+                searchable={false}
+                value={statusFilter}
+                disabled={bulkBusy || healthChecking}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value);
+                  clearSelection();
+                }}
+                options={[
+                  { value: "all", label: t("All") },
+                  { value: "enabled", label: t("Enabled") },
+                  { value: "disabled", label: t("Disabled") },
+                  { value: "error", label: t("Error") },
+                ]}
+                className="w-28"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 ml-auto">
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                className={`inline-flex size-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                  viewMode === "grid"
+                    ? "text-primary bg-primary/10"
+                    : "text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
+                }`}
+                title={t("Grid view")}
+              >
+                <LayoutGrid className="size-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("compact")}
+                className={`inline-flex size-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                  viewMode === "compact"
+                    ? "text-primary bg-primary/10"
+                    : "text-text-muted hover:text-text-main hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
+                }`}
+                title={t("Compact view")}
+              >
+                <List className="size-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {paginatedPools.length > 0 && (
+              <label className="flex items-center gap-1.5 text-text-muted hover:text-primary cursor-pointer select-none">
+                <Checkbox
+                  checked={pageAllSelected}
+                  onChange={toggleSelectPage}
+                  disabled={bulkBusy || healthChecking}
+                />
+                <span>{t("Select page")} ({paginatedPools.length})</span>
+              </label>
+            )}
+            {visiblePools.length > paginatedPools.length && (
+              <label className="flex items-center gap-1.5 text-text-muted hover:text-primary cursor-pointer select-none">
+                <Checkbox
+                  checked={allSelected}
+                  onChange={toggleSelectAll}
+                  disabled={bulkBusy || healthChecking}
+                />
+                <span>{allSelected ? t("Unselect all") : `${t("Select all")} (${visiblePools.length})`}</span>
+              </label>
+            )}
+            <Badge variant="default">{t("Total")}: {proxyPools.length}</Badge>
+            <Badge variant="success">{t("Active")}: {activeCount}</Badge>
+            <span className="text-text-muted">
+              {t("Showing")} {paginatedPools.length}/{visiblePools.length} · {t("Shift+click to select a range")}
+            </span>
+          </div>
         </div>
 
-        {(selectedIds.length > 0 || healthChecking) && (
-          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2">
+        {(selectedIds.length > 0 || healthChecking || bulkBusy) && (
+          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2">
             <CheckSquare className="w-4 h-4 text-primary" />
             <span className="text-xs font-medium text-primary">
-              {selectedIds.length > 0 ? `${selectedIds.length} selected` : "Visible pools"}
+              {bulkBusy && bulkProgress.total > 0
+                ? `${bulkProgress.label} ${bulkProgress.current}/${bulkProgress.total}...`
+                : selectedIds.length > 0
+                ? `${selectedIds.length} ${t("selected")}`
+                : t("Visible pools")}
             </span>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <Button
@@ -745,21 +1055,21 @@ export default function ProxyPoolsPage() {
                 onClick={handleHealthCheck}
                 disabled={healthChecking || bulkBusy || visiblePools.length === 0}
               >
-                {healthChecking ? `Checking ${healthProgress.current}/${healthProgress.total}` : "Health Check"}
+                {healthChecking ? `${t("Checking")} ${healthProgress.current}/${healthProgress.total}` : t("Health Check")}
               </Button>
               {selectedIds.length > 0 && (
                 <>
                   <Button size="sm" variant="secondary" icon="toggle_on" onClick={() => bulkSetActive(true)} disabled={bulkBusy || healthChecking}>
-                    Activate
+                    {t("Activate")}
                   </Button>
                   <Button size="sm" variant="secondary" icon="toggle_off" onClick={() => bulkSetActive(false)} disabled={bulkBusy || healthChecking}>
-                    Deactivate
+                    {t("Deactivate")}
                   </Button>
                   <Button size="sm" variant="secondary" icon="delete" onClick={bulkDelete} disabled={bulkBusy || healthChecking}>
-                    Delete
+                    {t("Delete")}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={clearSelection} disabled={bulkBusy || healthChecking}>
-                    Clear
+                    {t("Clear")}
                   </Button>
                 </>
               )}
@@ -769,110 +1079,57 @@ export default function ProxyPoolsPage() {
 
         {proxyPools.length === 0 ? (
           <div className="text-center py-10">
-            <p className="text-text-main font-medium mb-1">No proxy pool entries yet</p>
+            <p className="text-text-main font-medium mb-1">{t("No proxy pool entries yet")}</p>
             <p className="text-sm text-text-muted mb-4">
-              Create a proxy pool entry, then assign it to connections.
+              {t("Create a proxy pool entry, then assign it to connections.")}
             </p>
-            <Button icon="add" onClick={openCreateModal}>Add Proxy Pool</Button>
+            <Button icon="add" onClick={openCreateModal}>{t("Add Proxy Pool")}</Button>
           </div>
         ) : visiblePools.length === 0 ? (
-          <p className="py-10 text-center text-sm text-text-muted">No proxy pools match this status.</p>
+          <p className="py-10 text-center text-sm text-text-muted">{t("No proxy pools match this filter.")}</p>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {visiblePools.map((pool) => (
-              <div key={pool.id} className="glass-subcard flex flex-col justify-between gap-4 rounded-2xl p-4 sm:p-5 transition-all hover:border-border">
-                <div className="flex items-start gap-3 min-w-0">
-                  <Checkbox
-                    checked={selectedIds.includes(pool.id)}
-                    onChange={(event) => toggleSelect(pool.id, event.target.checked, event.nativeEvent.shiftKey === true)}
-                    disabled={bulkBusy || healthChecking}
-                    aria-label={`Select ${pool.name}`}
-                    className="mt-1"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="min-w-0 max-w-full truncate text-sm font-semibold text-text-main">{pool.name}</p>
-                      <Badge variant={getStatusVariant(pool.testStatus)} size="sm" dot>
-                        {pool.testStatus || "unknown"}
-                      </Badge>
-                      <Badge variant={pool.isActive ? "success" : "default"} size="sm">
-                        {pool.isActive ? "active" : "inactive"}
-                      </Badge>
-                      {pool.type === "vercel" && (
-                        <Badge variant="default" size="sm">vercel relay</Badge>
-                      )}
-                      {pool.type === "cloudflare" && (
-                        <Badge variant="default" size="sm">cloudflare relay</Badge>
-                      )}
-                      {pool.type === "deno" && (
-                        <Badge variant="default" size="sm">deno relay</Badge>
-                      )}
-                      {pool.type === "netlify" && (
-                        <Badge variant="default" size="sm">netlify relay</Badge>
-                      )}
-                      <Badge variant="default" size="sm">
-                        {pool.boundConnectionCount || 0} bound
-                      </Badge>
-                    </div>
-                    <p className="text-xs font-mono text-text-muted truncate mt-1.5">{pool.proxyUrl}</p>
-                    {pool.noProxy ? (
-                      <p className="text-xs text-text-muted truncate mt-0.5">No proxy: {pool.noProxy}</p>
-                    ) : null}
-                    <p className="text-[11px] text-text-muted mt-1.5 break-words">
-                      Last tested: {formatDateTime(pool.lastTestedAt)}
-                      {pool.lastError ? ` · ${pool.lastError}` : ""}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-border/40">
-                  <Toggle
-                    size="sm"
-                    checked={pool.isActive === true}
-                    onChange={() => handleToggleActive(pool)}
-                    title={pool.isActive ? "Disable" : "Enable"}
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleTest(pool.id)}
-                      className="inline-flex size-8 items-center justify-center rounded-xl border border-border/70 bg-surface/80 hover:bg-surface-2 text-text-muted hover:text-primary transition-colors cursor-pointer"
-                      title="Test proxy"
-                      disabled={testingId === pool.id}
-                    >
-                      <FlaskConical className={`w-3.5 h-3.5 ${testingId === pool.id ? "animate-spin" : ""}`} />
-                    </button>
-                    <button
-                      onClick={() => openEditModal(pool)}
-                      className="inline-flex size-8 items-center justify-center rounded-xl border border-border/70 bg-surface/80 hover:bg-surface-2 text-text-muted hover:text-primary transition-colors cursor-pointer"
-                      title="Edit"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(pool)}
-                      className="inline-flex size-8 items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 hover:bg-red-500/20 text-red-500 transition-colors cursor-pointer"
-                      title="Delete"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+          <>
+            <div className={viewMode === "compact" ? "flex flex-col gap-2" : "grid grid-cols-1 md:grid-cols-2 gap-3.5"}>
+              {paginatedPools.map((pool) => (
+                <ProxyPoolItem
+                  key={pool.id}
+                  pool={pool}
+                  compact={viewMode === "compact"}
+                  selected={selectedSet.has(pool.id)}
+                  disabled={bulkBusy || healthChecking}
+                  isTesting={testingId === pool.id}
+                  onToggleSelect={toggleSelect}
+                  onToggleActive={handleToggleActive}
+                  onTest={handleTest}
+                  onEdit={openEditModal}
+                  onDelete={handleDelete}
+                  t={t}
+                />
+              ))}
+            </div>
+            <Pagination
+              currentPage={safePage}
+              pageSize={pageSize}
+              totalItems={visiblePools.length}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[12, 24, 50, 100]}
+              className="mt-4 border-t border-border/40"
+            />
+          </>
         )}
       </Card>
 
       <Modal
         isOpen={showBatchImportModal}
-        title="Batch Import Proxies"
+        title={t("Batch Import Proxies")}
         onClose={closeBatchImportModal}
         size="lg"
       >
         <div className="flex flex-col gap-4">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-sm font-medium text-text-main">Proxy List or File Upload</label>
+              <label className="text-sm font-medium text-text-main">{t("Proxy List or File Upload")}</label>
               <div className="flex flex-wrap items-center gap-1.5">
                 <input
                   ref={batchFileInputRef}
@@ -892,8 +1149,8 @@ export default function ProxyPoolsPage() {
                   onChange={(e) => setBatchUploadMode(e.target.value)}
                   disabled={importing}
                   options={[
-                    { value: "replace", label: "File: Replace" },
-                    { value: "append", label: "File: Append" },
+                    { value: "replace", label: t("File: Replace") },
+                    { value: "append", label: t("File: Append") },
                   ]}
                   className="w-28"
                 />
@@ -901,10 +1158,10 @@ export default function ProxyPoolsPage() {
                   type="button"
                   disabled={importing}
                   onClick={() => batchFileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg glass-pill text-text-main text-[11px] font-medium hover:border-primary/40 transition-colors cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-text-main text-[11px] font-medium hover:text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  <Upload className="size-3" />
-                  <span>Upload .txt / .csv / .json</span>
+                  <Upload className="size-3.5" />
+                  <span>{t("Upload .txt / .csv / .json")}</span>
                 </button>
               </div>
             </div>
@@ -948,20 +1205,20 @@ export default function ProxyPoolsPage() {
             />
 
             <p className="text-[11px] text-text-muted leading-relaxed">
-              Supports <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">protocol://user:pass@host:port</code>,{" "}
+              {t("Supports")} <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">{"protocol://user:pass@host:port"}</code>,{" "}
               <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">host:port:user:pass</code>,{" "}
               <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">host:port</code>,{" "}
-              <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">name|proxyUrl</code>, CSV &amp; JSON. Lines starting with <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">#</code> are ignored.
+              <code className="px-1 py-0.5 rounded bg-surface-2 font-mono">name|proxyUrl</code>, CSV &amp; JSON.
             </p>
 
             {batchImportText.trim() && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Badge variant="success">Ready: {batchPreview.entries.length}</Badge>
+                <Badge variant="success">{t("Ready")}: {batchPreview.entries.length}</Badge>
                 {batchPreview.duplicates.length > 0 && (
-                  <Badge variant="default">Duplicates skipped: {batchPreview.duplicates.length}</Badge>
+                  <Badge variant="default">{t("Duplicates skipped")}: {batchPreview.duplicates.length}</Badge>
                 )}
                 {batchPreview.invalidLines.length > 0 && (
-                  <Badge variant="error">Invalid lines: {batchPreview.invalidLines.length}</Badge>
+                  <Badge variant="error">{t("Invalid lines")}: {batchPreview.invalidLines.length}</Badge>
                 )}
               </div>
             )}
@@ -982,7 +1239,7 @@ export default function ProxyPoolsPage() {
             {importing && batchProgress.total > 0 && (
               <div className="space-y-1.5 pt-1">
                 <div className="flex items-center justify-between text-xs text-text-muted">
-                  <span>Importing proxies...</span>
+                  <span>{t("Importing proxies...")}</span>
                   <span className="font-mono">{batchProgress.current} / {batchProgress.total}</span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
@@ -1002,26 +1259,22 @@ export default function ProxyPoolsPage() {
               disabled={batchPreview.entries.length === 0 || importing}
             >
               {importing
-                ? `Importing ${batchProgress.current}/${batchProgress.total}...`
-                : `Import ${batchPreview.entries.length || ""} ${batchPreview.entries.length === 1 ? "Proxy" : "Proxies"}`.trim()}
+                ? `${t("Importing")} ${batchProgress.current}/${batchProgress.total}...`
+                : `${t("Import")} ${batchPreview.entries.length || ""} ${batchPreview.entries.length === 1 ? t("Proxy") : t("Proxies")}`.trim()}
             </Button>
             <Button fullWidth variant="ghost" onClick={closeBatchImportModal} disabled={importing}>
-              Cancel
+              {t("Cancel")}
             </Button>
           </div>
         </div>
       </Modal>
 
-      <Modal
-        isOpen={showVercelModal}
-        title="Deploy Vercel Relay"
-        onClose={closeVercelModal}
-      >
+      <Modal isOpen={showVercelModal} title={t("Deploy Vercel Relay")} onClose={closeVercelModal}>
         <div className="flex flex-col gap-4">
           <div className="rounded-lg bg-blue-500/5 border border-blue-500/10 p-3 flex flex-col gap-1.5">
-            <p className="text-sm text-text-main font-medium">What is Vercel Relay?</p>
+            <p className="text-sm text-text-main font-medium">{t("What is Vercel Relay?")}</p>
             <p className="text-xs text-text-muted">
-              Deploys an edge relay function to Vercel. All AI provider requests will be forwarded through Vercel&apos;s edge network, masking your real IP from providers.
+              {t("Deploys an edge relay function to Vercel. All AI provider requests will be forwarded through Vercel's edge network, masking your real IP from providers.")}
             </p>
             <ul className="text-xs text-text-muted list-disc pl-4 space-y-0.5">
               <li>Your IP is replaced by Vercel&apos;s dynamic edge IPs (hundreds of IPs across 20+ global regions)</li>
@@ -1031,7 +1284,7 @@ export default function ProxyPoolsPage() {
             </ul>
           </div>
           <Input
-            label="Vercel API Token"
+            label={t("Vercel API Token")}
             value={vercelForm.vercelToken}
             onChange={(e) => setVercelForm((prev) => ({ ...prev, vercelToken: e.target.value }))}
             placeholder="your-vercel-api-token"
@@ -1039,183 +1292,129 @@ export default function ProxyPoolsPage() {
             type="password"
           />
           <Input
-            label="Project Name"
+            label={t("Project Name")}
             value={vercelForm.projectName}
             onChange={(e) => setVercelForm((prev) => ({ ...prev, projectName: e.target.value }))}
             placeholder="my-relay"
-            hint="Unique name for your Vercel project. Leave empty for auto-generated name."
+            hint={t("Unique name for your Vercel project. Leave empty for auto-generated name.")}
           />
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Button
-              fullWidth
-              onClick={handleVercelDeploy}
-              disabled={!vercelForm.vercelToken.trim() || deploying}
-            >
-              {deploying ? "Deploying... (may take ~1 min)" : "Deploy"}
+            <Button fullWidth onClick={handleVercelDeploy} disabled={!vercelForm.vercelToken.trim() || deploying}>
+              {deploying ? t("Deploying... (may take ~1 min)") : t("Deploy")}
             </Button>
             <Button fullWidth variant="ghost" onClick={closeVercelModal} disabled={deploying}>
-              Cancel
+              {t("Cancel")}
             </Button>
           </div>
         </div>
       </Modal>
 
-      <Modal
-        isOpen={showCloudflareModal}
-        title="Deploy Cloudflare Relay"
-        onClose={closeCloudflareModal}
-      >
+      <Modal isOpen={showCloudflareModal} title={t("Deploy Cloudflare Relay")} onClose={closeCloudflareModal}>
         <div className="flex flex-col gap-4">
           <div className="rounded-lg bg-orange-500/5 border border-orange-500/10 p-3 flex flex-col gap-1.5">
-            <p className="text-sm text-text-main font-medium">What is Cloudflare Relay?</p>
+            <p className="text-sm text-text-main font-medium">{t("What is Cloudflare Relay?")}</p>
             <p className="text-xs text-text-muted">
-              Deploys a Cloudflare Worker as a proxy relay. All AI provider requests will be forwarded through Cloudflare&apos;s global edge network.
+              {t("Deploys a Cloudflare Worker as a proxy relay. All AI provider requests will be forwarded through Cloudflare's global edge network.")}
             </p>
             <ul className="text-xs text-text-muted list-disc pl-4 space-y-0.5">
               <li>High performance global routing and IP masking via Cloudflare Workers</li>
               <li>Free tier: 100,000 requests per day</li>
               <li>Requires Cloudflare Account ID and a Workers API Token (Edit Workers permission)</li>
             </ul>
-            <div className="mt-2 pt-2 border-t border-orange-500/10 text-xs text-text-muted">
-              <p className="font-medium text-text-main mb-1">How to generate your API Token:</p>
-              <ol className="list-decimal pl-4 space-y-0.5">
-                <li>Go to <b>My Profile</b> → <b>API Tokens</b> → <b>Create Token</b></li>
-                <li>Scroll down to <b>Custom Token</b> and click <b>Get started</b></li>
-                <li>Under <b>Permissions</b>: Account | Workers Scripts | Edit</li>
-                <li>Under <b>Account Resources</b>: Include | Account | <i>Your Account Name</i></li>
-                <li>Click <b>Continue to summary</b> → <b>Create Token</b></li>
-              </ol>
-            </div>
           </div>
           <Input
-            label="Account ID"
+            label={t("Account ID")}
             value={cloudflareForm.accountId}
             onChange={(e) => setCloudflareForm((prev) => ({ ...prev, accountId: e.target.value }))}
             placeholder="your-cloudflare-account-id"
-            hint={<>Found on the right side of the Cloudflare dashboard overview page.</>}
+            hint={t("Found on the right side of the Cloudflare dashboard overview page.")}
           />
           <Input
-            label="API Token"
+            label={t("API Token")}
             value={cloudflareForm.apiToken}
             onChange={(e) => setCloudflareForm((prev) => ({ ...prev, apiToken: e.target.value }))}
             placeholder="your-cloudflare-api-token"
-            hint={<>Requires "Workers Scripts: Edit" permission. <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Get token →</a></>}
+            hint={<>Requires &quot;Workers Scripts: Edit&quot; permission. <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Get token →</a></>}
             type="password"
           />
           <Input
-            label="Worker Name"
+            label={t("Worker Name")}
             value={cloudflareForm.projectName}
             onChange={(e) => setCloudflareForm((prev) => ({ ...prev, projectName: e.target.value }))}
             placeholder="my-relay"
-            hint="Unique name for your Cloudflare Worker. Leave empty for auto-generated name."
+            hint={t("Unique name for your Cloudflare Worker. Leave empty for auto-generated name.")}
           />
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Button
-              fullWidth
-              onClick={handleCloudflareDeploy}
-              disabled={!cloudflareForm.accountId.trim() || !cloudflareForm.apiToken.trim() || deploying}
-            >
-              {deploying ? "Deploying..." : "Deploy Worker"}
+            <Button fullWidth onClick={handleCloudflareDeploy} disabled={!cloudflareForm.accountId.trim() || !cloudflareForm.apiToken.trim() || deploying}>
+              {deploying ? t("Deploying...") : t("Deploy Worker")}
             </Button>
             <Button fullWidth variant="ghost" onClick={closeCloudflareModal} disabled={deploying}>
-              Cancel
+              {t("Cancel")}
             </Button>
           </div>
         </div>
       </Modal>
 
-      <Modal
-        isOpen={showDenoModal}
-        title="Deploy Deno Relay"
-        onClose={closeDenoModal}
-      >
+      <Modal isOpen={showDenoModal} title={t("Deploy Deno Relay")} onClose={closeDenoModal}>
         <div className="flex flex-col gap-4">
           <div className="rounded-lg bg-black/5 dark:bg-white/5 border border-black/10 dark:border-white/10 p-3 flex flex-col gap-1.5">
-            <p className="text-sm text-text-main font-medium">What is Deno Relay?</p>
+            <p className="text-sm text-text-main font-medium">{t("What is Deno Relay?")}</p>
             <p className="text-xs text-text-muted">
-              Deploys a relay worker to Deno Deploy&apos;s global edge network. All AI provider requests are forwarded through Deno&apos;s edge, masking your real IP.
+              {t("Deploys a relay worker to Deno Deploy's global edge network. All AI provider requests are forwarded through Deno's edge, masking your real IP.")}
             </p>
             <ul className="text-xs text-text-muted list-disc pl-4 space-y-0.5">
               <li>Deno Deploy v2 runs on a high-performance global edge network</li>
-              <li>Free tier: 1M requests & 100GiB outbound traffic per month</li>
-              <li>No per-request CPU time limits (unlike Vercel/Cloudflare)</li>
-              <li>Support up to 20 active apps & 50 custom domains</li>
-              <li>Deploy multiple relays for maximum IP diversity</li>
+              <li>Free tier: 1M requests &amp; 100GiB outbound traffic per month</li>
+              <li>No per-request CPU time limits</li>
             </ul>
-            <div className="mt-2 pt-2 border-t border-black/10 dark:border-white/10 text-xs text-text-muted">
-              <p className="font-medium text-text-main mb-1">How to generate API token:</p>
-              <ol className="list-decimal pl-4 space-y-0.5">
-                <li>Go to <b>console.deno.com</b></li>
-                <li>Select your <b>Organization</b> → <b>Settings</b> → <b>Organization Tokens</b></li>
-                <li>Create a <b>Organization Token</b> (prefix <b>ddo_</b>)</li>
-              </ol>
-            </div>
           </div>
           <Input
-            label="Deno Deploy API Token"
+            label={t("Deno Deploy API Token")}
             value={denoForm.denoToken}
             onChange={(e) => setDenoForm((prev) => ({ ...prev, denoToken: e.target.value }))}
             placeholder="ddo_xxxxxxxxxxxxxxxx"
-            hint={<>Token is used once for deployment, not stored. Found in Organization Settings.</>}
+            hint={t("Token is used once for deployment, not stored. Found in Organization Settings.")}
             type="password"
           />
           <Input
-            label="Organization Domain"
+            label={t("Organization Domain")}
             value={denoForm.orgDomain}
             onChange={(e) => setDenoForm((prev) => ({ ...prev, orgDomain: e.target.value }))}
             placeholder="your-org.deno.net"
-            hint="Organization's default domain. Your relay URL will be in the format: https://my-relay.your-org.deno.net"
+            hint={t("Organization's default domain.")}
           />
           <Input
-            label="App Name"
+            label={t("App Name")}
             value={denoForm.projectName}
             onChange={(e) => setDenoForm((prev) => ({ ...prev, projectName: e.target.value }))}
             placeholder="deno-relay"
-            hint="Unique app name. Leave empty for auto-generated name."
+            hint={t("Unique app name. Leave empty for auto-generated name.")}
           />
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Button
-              fullWidth
-              onClick={handleDenoDeploy}
-              disabled={!denoForm.denoToken.trim() || !denoForm.orgDomain.trim() || deploying}
-            >
-              {deploying ? "Deploying..." : "Deploy Relay"}
+            <Button fullWidth onClick={handleDenoDeploy} disabled={!denoForm.denoToken.trim() || !denoForm.orgDomain.trim() || deploying}>
+              {deploying ? t("Deploying...") : t("Deploy Relay")}
             </Button>
             <Button fullWidth variant="ghost" onClick={closeDenoModal} disabled={deploying}>
-              Cancel
+              {t("Cancel")}
             </Button>
           </div>
         </div>
       </Modal>
 
-      <Modal
-        isOpen={showNetlifyModal}
-        title="Deploy Netlify Relay"
-        onClose={closeNetlifyModal}
-      >
+      <Modal isOpen={showNetlifyModal} title={t("Deploy Netlify Relay")} onClose={closeNetlifyModal}>
         <div className="flex flex-col gap-4">
           <div className="rounded-lg bg-teal-500/5 border border-teal-500/10 p-3 flex flex-col gap-1.5">
-            <p className="text-sm text-text-main font-medium">What is Netlify Relay?</p>
+            <p className="text-sm text-text-main font-medium">{t("What is Netlify Relay?")}</p>
             <p className="text-xs text-text-muted">
-              Deploys a serverless relay function to Netlify&apos;s global edge network. All AI provider requests are forwarded through Netlify&apos;s edge, masking your real IP.
+              {t("Deploys a serverless relay function to Netlify's global edge network. All AI provider requests are forwarded through Netlify's edge, masking your real IP.")}
             </p>
             <ul className="text-xs text-text-muted list-disc pl-4 space-y-0.5">
               <li>Runs on Netlify Functions with a 60-second execution limit and streaming support</li>
               <li>Free tier: 125,000 function invocations and 100GB bandwidth per month</li>
-              <li>Relay URL format: https://your-site.netlify.app/.netlify/functions/relay</li>
-              <li>Deploy multiple relays on different accounts for more IP diversity</li>
             </ul>
-            <div className="mt-2 pt-2 border-t border-teal-500/10 text-xs text-text-muted">
-              <p className="font-medium text-text-main mb-1">How to generate API token:</p>
-              <ol className="list-decimal pl-4 space-y-0.5">
-                <li>Go to <b>User Settings</b> → <b>Applications</b> → <b>Personal access tokens</b></li>
-                <li>Select <b>New access token</b> and generate a token</li>
-                <li>Copy the token — you won&apos;t see it again after leaving the page</li>
-              </ol>
-            </div>
           </div>
           <Input
-            label="Netlify API Token"
+            label={t("Netlify API Token")}
             value={netlifyForm.netlifyToken}
             onChange={(e) => setNetlifyForm((prev) => ({ ...prev, netlifyToken: e.target.value }))}
             placeholder="nfp_xxxxxxxxxxxxxxxx"
@@ -1223,22 +1422,18 @@ export default function ProxyPoolsPage() {
             type="password"
           />
           <Input
-            label="Site Name"
+            label={t("Site Name")}
             value={netlifyForm.projectName}
             onChange={(e) => setNetlifyForm((prev) => ({ ...prev, projectName: e.target.value }))}
             placeholder="netlify-relay"
-            hint="Unique site name (lowercase letters, numbers, hyphens). Your relay URL will be https://site-name.netlify.app/.netlify/functions/relay"
+            hint={t("Unique site name (lowercase letters, numbers, hyphens).")}
           />
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Button
-              fullWidth
-              onClick={handleNetlifyDeploy}
-              disabled={!netlifyForm.netlifyToken.trim() || deploying}
-            >
-              {deploying ? "Deploying... (may take ~1 min)" : "Deploy"}
+            <Button fullWidth onClick={handleNetlifyDeploy} disabled={!netlifyForm.netlifyToken.trim() || deploying}>
+              {deploying ? t("Deploying... (may take ~1 min)") : t("Deploy")}
             </Button>
             <Button fullWidth variant="ghost" onClick={closeNetlifyModal} disabled={deploying}>
-              Cancel
+              {t("Cancel")}
             </Button>
           </div>
         </div>
@@ -1246,34 +1441,34 @@ export default function ProxyPoolsPage() {
 
       <Modal
         isOpen={showFormModal}
-        title={editingProxyPool ? "Edit Proxy Pool" : "Add Proxy Pool"}
+        title={editingProxyPool ? t("Edit Proxy Pool") : t("Add Proxy Pool")}
         onClose={closeFormModal}
       >
         <div className="flex flex-col gap-4">
           <Input
-            label="Name"
+            label={t("Name")}
             value={formData.name}
             onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
             placeholder="Office Proxy"
           />
           <Input
-            label="Proxy URL"
+            label={t("Proxy URL")}
             value={formData.proxyUrl}
             onChange={(e) => setFormData((prev) => ({ ...prev, proxyUrl: e.target.value }))}
             placeholder="http://127.0.0.1:7897"
           />
           <Input
-            label="No Proxy"
+            label={t("No Proxy")}
             value={formData.noProxy}
             onChange={(e) => setFormData((prev) => ({ ...prev, noProxy: e.target.value }))}
             placeholder="localhost,127.0.0.1,.internal"
-            hint="Comma-separated hosts/domains to bypass proxy"
+            hint={t("Comma-separated hosts/domains to bypass proxy")}
           />
 
           <div className="flex flex-col gap-3 rounded-lg border border-border/50 p-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="font-medium text-sm">Active</p>
-              <p className="text-xs text-text-muted">Inactive pools are ignored by runtime resolution.</p>
+              <p className="font-medium text-sm">{t("Active")}</p>
+              <p className="text-xs text-text-muted">{t("Inactive pools are ignored by runtime resolution.")}</p>
             </div>
             <Toggle
               checked={formData.isActive === true}
@@ -1284,8 +1479,8 @@ export default function ProxyPoolsPage() {
 
           <div className="flex flex-col gap-3 rounded-lg border border-border/50 p-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="font-medium text-sm">Strict Proxy</p>
-              <p className="text-xs text-text-muted">Fail request if proxy is unreachable instead of falling back to direct.</p>
+              <p className="font-medium text-sm">{t("Strict Proxy")}</p>
+              <p className="text-xs text-text-muted">{t("Fail request if proxy is unreachable instead of falling back to direct.")}</p>
             </div>
             <Toggle
               checked={formData.strictProxy === true}
@@ -1300,10 +1495,10 @@ export default function ProxyPoolsPage() {
               onClick={handleSave}
               disabled={!formData.name.trim() || !formData.proxyUrl.trim() || saving}
             >
-              {saving ? "Saving..." : "Save"}
+              {saving ? t("Saving...") : t("Save")}
             </Button>
             <Button fullWidth variant="ghost" onClick={closeFormModal} disabled={saving}>
-              Cancel
+              {t("Cancel")}
             </Button>
           </div>
         </div>
@@ -1313,7 +1508,7 @@ export default function ProxyPoolsPage() {
         isOpen={!!confirmState}
         onClose={() => setConfirmState(null)}
         onConfirm={confirmState?.onConfirm}
-        title={confirmState?.title || "Confirm"}
+        title={confirmState?.title || t("Confirm")}
         message={confirmState?.message}
         variant="danger"
       />

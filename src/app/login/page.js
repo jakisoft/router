@@ -202,7 +202,7 @@ export default function LoginPage() {
         <div className="mb-7 space-y-2.5">
           <div className="flex items-center gap-3">
             {is2faPending ? (
-              <div className="size-11 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 shadow-[0_10px_28px_-6px_rgba(229,106,74,0.55)] ring-1 ring-white/25 flex items-center justify-center text-white shrink-0">
+              <div className="size-11 rounded-2xl shadow-[0_10px_28px_-6px_rgba(229,106,74,0.55)] flex items-center justify-center text-primary shrink-0">
                 <ShieldCheck className="size-5" />
               </div>
             ) : (
@@ -341,7 +341,7 @@ export default function LoginPage() {
 
       <div className="hidden lg:flex relative z-10 flex-col gap-4 w-full max-w-[420px] xl:max-w-[460px] select-none">
         <div className="glass-card rounded-3xl p-5 flex items-start gap-4 translate-x-6">
-          <div className="size-10 rounded-2xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+          <div className="size-10 rounded-2xl text-primary flex items-center justify-center shrink-0">
             <Layers className="size-5" />
           </div>
           <div className="min-w-0">
@@ -353,7 +353,7 @@ export default function LoginPage() {
         </div>
 
         <div className="glass-card rounded-3xl p-5 flex items-start gap-4 -translate-x-4">
-          <div className="size-10 rounded-2xl bg-emerald-500/14 text-emerald-500 flex items-center justify-center shrink-0">
+          <div className="size-10 rounded-2xl text-emerald-500 flex items-center justify-center shrink-0">
             <Gauge className="size-5" />
           </div>
           <div className="min-w-0">
@@ -365,7 +365,7 @@ export default function LoginPage() {
         </div>
 
         <div className="glass-card rounded-3xl p-5 flex items-start gap-4 translate-x-10">
-          <div className="size-10 rounded-2xl bg-sky-500/14 text-sky-500 flex items-center justify-center shrink-0">
+          <div className="size-10 rounded-2xl text-sky-500 flex items-center justify-center shrink-0">
             <ShieldBan className="size-5" />
           </div>
           <div className="min-w-0">

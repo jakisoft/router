@@ -4,6 +4,7 @@ import { useParams, notFound, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, Button, Input, Toggle, ModelSelectModal } from "@/shared/components";
+import { dialog } from "@/store/dialogStore";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { AI_PROVIDERS, MEDIA_PROVIDER_KINDS } from "@/shared/constants/providers";
 
@@ -104,7 +105,7 @@ export default function ComboDetailPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
-    if (!res.ok) { const err = await res.json(); alert(err.error || "Failed to save"); return false; }
+    if (!res.ok) { const err = await res.json(); await dialog.alert({ title: "Error", message: err.error || "Failed to save", variant: "danger" }); return false; }
     return true;
   };
 
@@ -161,7 +162,13 @@ export default function ComboDetailPage() {
   };
 
   const handleDelete = async () => {
-    if (!confirm(`Delete combo "${combo.name}"?`)) return;
+    const ok = await dialog.confirm({
+      title: "Delete Combo",
+      message: `Delete combo "${combo.name}"?`,
+      confirmText: "Delete",
+      variant: "danger",
+    });
+    if (!ok) return;
     const res = await fetch(`/api/combos/${id}`, { method: "DELETE" });
     if (res.ok) router.push(getListingHref(combo.kind));
   };
@@ -239,7 +246,7 @@ export default function ComboDetailPage() {
           <Link href={backHref} className="text-text-muted hover:text-primary shrink-0">
             <span className="material-symbols-outlined">arrow_back</span>
           </Link>
-          <div className="size-10 shrink-0 rounded-lg bg-primary/10 flex items-center justify-center">
+          <div className="size-10 shrink-0 rounded-lg flex items-center justify-center">
             <span className="material-symbols-outlined text-primary">layers</span>
           </div>
           <div className="min-w-0 flex-1">

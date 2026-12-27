@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { UPDATER_CONFIG } from "@/shared/constants/config";
 import Select from "@/shared/components/Select";
 import { readPresets, upsertPreset, deletePreset, subscribePresets, stripSlash } from "./cliEndpointPresets";
+import { dialog } from "@/store/dialogStore";
 
 const CUSTOM_VALUE = "__custom__";
 const SAVE_VALUE = "__save__";
@@ -114,14 +115,19 @@ export default function BaseUrlSelect({
     }
   }, [presetsLoaded, options, onChange, currentUrl, withV1]);
 
-  const handleSelect = (e) => {
+  const handleSelect = async (e) => {
     const next = e.target.value;
     if (next === SAVE_VALUE) {
       const trimmed = (value || "").trim();
       if (!trimmed) return;
       let defaultName = trimmed;
       try { defaultName = new URL(trimmed).host; } catch {}
-      const name = window.prompt("Save endpoint as:", defaultName);
+      const name = await dialog.prompt({
+        title: "Save Endpoint",
+        message: "Save endpoint as:",
+        defaultValue: defaultName,
+        placeholder: defaultName,
+      });
       const saved = name?.trim() ? upsertPreset(trimmed, name.trim()) : null;
       if (saved) setMode(`saved:${saved}`);
       return;

@@ -46,6 +46,36 @@ function extractMessageText(content) {
   return "";
 }
 
+function parseSseStreamText(rawText) {
+  let content = "";
+  let reasoning = "";
+  let usage = null;
+  let finishReason = null;
+  let chunkCount = 0;
+
+  for (const line of String(rawText || "").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) continue;
+    const payload = trimmed.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    try {
+      const obj = JSON.parse(payload);
+      chunkCount += 1;
+      if (obj.usage) usage = obj.usage;
+      const choice = obj.choices?.[0];
+      if (!choice) continue;
+      if (choice.finish_reason) finishReason = choice.finish_reason;
+      const delta = choice.delta || choice.message || {};
+      if (typeof delta.content === "string") content += delta.content;
+      const r = delta.reasoning || delta.reasoning_content || delta.thinking || delta.thinking_content;
+      if (typeof r === "string") reasoning += r;
+    } catch {
+    }
+  }
+
+  return { content: content.trim(), reasoning: reasoning.trim(), usage, finishReason, chunkCount };
+}
+
 function createSilentWavFile() {
   const sampleRate = 16000;
   const channels = 1;
@@ -79,7 +109,7 @@ function createSilentWavFile() {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-async function getInternalHeaders() {
+async function getInternalHeaders(connectionId = null) {
   let apiKey = null;
   try {
     const keys = await getApiKeys();
@@ -90,21 +120,31 @@ async function getInternalHeaders() {
   const headers = { "Content-Type": "application/json" };
   if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
   headers["x-9r-cli-token"] = await getConsistentMachineId(CLI_TOKEN_SALT);
+  if (connectionId) headers["x-9r-preferred-connection"] = String(connectionId);
   return headers;
 }
 
-export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:${process.env.PORT || UPDATER_CONFIG.appPort}`) {
-  const headers = await getInternalHeaders();
+export async function pingModelByKind(
+  model,
+  kind,
+  baseUrl = `http://127.0.0.1:${process.env.PORT || UPDATER_CONFIG.appPort}`,
+  options = {}
+) {
+  const safeOptions = options && typeof options === "object" ? options : {};
+  const headers = await getInternalHeaders(safeOptions.connectionId || null);
   const start = Date.now();
   const rawPrefix = String(model || "").split("/")[0];
   const providerId = resolveProviderId(rawPrefix) || rawPrefix;
   const timeoutMs = resolvePingTimeoutMs(providerId, kind || "llm");
 
   if (kind === "embedding") {
+    const inputText = typeof safeOptions.prompt === "string" && safeOptions.prompt.trim()
+      ? safeOptions.prompt.trim()
+      : "test";
     const res = await fetch(`${baseUrl}/api/v1/embeddings`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ model, input: "test" }),
+      body: JSON.stringify({ model, input: inputText }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     const latencyMs = Date.now() - start;
@@ -136,10 +176,13 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
   }
 
   if (kind === "image") {
+    const promptText = typeof safeOptions.prompt === "string" && safeOptions.prompt.trim()
+      ? safeOptions.prompt.trim()
+      : "test";
     const res = await fetch(`${baseUrl}/api/v1/images/generations`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ model, prompt: "test" }),
+      body: JSON.stringify({ model, prompt: promptText }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     const latencyMs = Date.now() - start;
@@ -198,7 +241,9 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
       headers,
       body: JSON.stringify({
         model,
-        state: "Customer: I was charged twice for my order this morning.",
+        state: typeof safeOptions.prompt === "string" && safeOptions.prompt.trim()
+          ? safeOptions.prompt.trim()
+          : "Customer: I was charged twice for my order this morning.",
         questions: {
           probe: { type: "noul", instructions: "Is the customer reporting a billing problem?" },
         },
@@ -232,15 +277,41 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
     };
   }
 
+  const userPrompt = typeof safeOptions.prompt === "string" && safeOptions.prompt.trim()
+    ? safeOptions.prompt.trim()
+    : "hi";
+  const systemPrompt = typeof safeOptions.systemPrompt === "string" && safeOptions.systemPrompt.trim()
+    ? safeOptions.systemPrompt.trim()
+    : "";
+  const messages = [
+    ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
+    { role: "user", content: userPrompt },
+  ];
+  const parsedMaxTokens = Number(safeOptions.maxTokens);
+  const maxTokens = Number.isFinite(parsedMaxTokens) && parsedMaxTokens > 0
+    ? Math.min(Math.floor(parsedMaxTokens), 65536)
+    : 1024;
+  const parsedTemp = safeOptions.temperature !== undefined && safeOptions.temperature !== null && safeOptions.temperature !== ""
+    ? Number(safeOptions.temperature)
+    : null;
+  const wantStream = safeOptions.stream === true;
+  const extraBody = safeOptions.extraBody && typeof safeOptions.extraBody === "object" && !Array.isArray(safeOptions.extraBody)
+    ? safeOptions.extraBody
+    : null;
+
+  const requestPayload = {
+    ...(extraBody || {}),
+    model,
+    max_tokens: maxTokens,
+    stream: wantStream,
+    messages,
+    ...(parsedTemp !== null && Number.isFinite(parsedTemp) ? { temperature: parsedTemp } : {}),
+  };
+
   const res = await fetch(`${baseUrl}/api/v1/chat/completions`, {
     method: "POST",
     headers,
-    body: JSON.stringify({
-      model,
-      max_tokens: 1024,
-      stream: false,
-      messages: [{ role: "user", content: "hi" }],
-    }),
+    body: JSON.stringify(requestPayload),
     signal: AbortSignal.timeout(timeoutMs),
   });
   const latencyMs = Date.now() - start;
@@ -248,6 +319,24 @@ export async function pingModelByKind(model, kind, baseUrl = `http://127.0.0.1:$
   const rawText = await res.text().catch(() => "");
   let parsed = null;
   try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
+
+  if (wantStream && res.ok && !parsed && rawText.includes("data:")) {
+    const streamed = parseSseStreamText(rawText);
+    const okStream = streamed.chunkCount > 0 && (Boolean(streamed.content) || Boolean(streamed.reasoning));
+    return {
+      ok: okStream,
+      latencyMs,
+      error: okStream ? null : "Stream returned no completion content",
+      status: res.status,
+      model,
+      kind: kind || "llm",
+      responseText: truncateText(streamed.content, MAX_RESPONSE_TEXT_CHARS),
+      ...(streamed.reasoning ? { reasoning: truncateText(streamed.reasoning, MAX_RESPONSE_TEXT_CHARS) } : {}),
+      finishReason: streamed.finishReason,
+      usage: streamed.usage,
+      rawResponse: truncateText(rawText, MAX_RAW_RESPONSE_CHARS),
+    };
+  }
 
   parsed = unwrapClineEnvelope(parsed, providerId);
   const rawResponse = formatRawResponse(parsed, rawText);

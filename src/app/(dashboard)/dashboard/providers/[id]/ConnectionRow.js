@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { memo, useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
 import {
@@ -75,7 +75,7 @@ function quotaTextColor(pct) {
   return "text-emerald-600 dark:text-emerald-400";
 }
 
-export default function ConnectionRow({
+const ConnectionRow = memo(function ConnectionRow({
   connection,
   providerId,
   providerInfo,
@@ -108,7 +108,7 @@ export default function ConnectionRow({
 
   useEffect(() => onLocaleChange(() => setLocaleTick((v) => v + 1)), []);
 
-  const proxyPoolMap = new Map((proxyPools || []).map((pool) => [pool.id, pool]));
+  const proxyPoolMap = useMemo(() => new Map((proxyPools || []).map((pool) => [pool.id, pool])), [proxyPools]);
   const boundProxyPoolId = connection.providerSpecificData?.proxyPoolId || null;
   const boundProxyPool = boundProxyPoolId ? proxyPoolMap.get(boundProxyPoolId) : null;
   const hasLegacyProxy =
@@ -326,7 +326,7 @@ export default function ConnectionRow({
 
   return (
     <div
-      className={`group flex h-full min-w-0 flex-col justify-between gap-3.5 rounded-2xl glass-subcard p-4 sm:p-5 transition-all duration-200 ${
+      className={`list-virtual-item group flex h-full min-w-0 flex-col justify-between gap-3.5 rounded-2xl glass-subcard p-4 sm:p-5 transition-colors ${
         selected ? "ring-1 ring-primary/50 border-primary/40 bg-primary/[0.04]" : "hover:border-primary/30"
       } ${connection.isActive === false ? "opacity-65" : ""}`}
     >
@@ -343,15 +343,12 @@ export default function ConnectionRow({
               </div>
             )}
 
-            <div
-              className="size-10 rounded-xl flex items-center justify-center shrink-0 border border-border/60 overflow-hidden shadow-2xs"
-              style={{ backgroundColor: `${providerColor}18` }}
-            >
+            <div className="flex items-center justify-center shrink-0 pt-0.5">
               <ProviderIcon
                 src={iconSrc}
                 fallbackSrc={fallbackIconSrc}
                 alt={providerInfo?.name || resolvedProviderId || "Provider"}
-                size={26}
+                size={28}
                 className="object-contain max-w-7 max-h-7 rounded-md"
                 fallbackText={fallbackText}
                 fallbackColor={providerColor}
@@ -514,15 +511,15 @@ export default function ConnectionRow({
 
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-border/50">
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={onMoveUp}
               disabled={isFirst}
-              className={`size-8 inline-flex items-center justify-center rounded-xl glass-pill transition-colors ${
+              className={`size-8 inline-flex items-center justify-center rounded-lg transition-colors ${
                 isFirst
                   ? "opacity-35 cursor-not-allowed"
-                  : "text-text-muted hover:text-primary hover:border-primary/35 cursor-pointer"
+                  : "text-text-muted hover:text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer"
               }`}
               aria-label="Move connection up"
               title="Higher priority"
@@ -533,10 +530,10 @@ export default function ConnectionRow({
               type="button"
               onClick={onMoveDown}
               disabled={isLast}
-              className={`size-8 inline-flex items-center justify-center rounded-xl glass-pill transition-colors ${
+              className={`size-8 inline-flex items-center justify-center rounded-lg transition-colors ${
                 isLast
                   ? "opacity-35 cursor-not-allowed"
-                  : "text-text-muted hover:text-primary hover:border-primary/35 cursor-pointer"
+                  : "text-text-muted hover:text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.07] cursor-pointer"
               }`}
               aria-label="Move connection down"
               title="Lower priority"
@@ -620,7 +617,7 @@ export default function ConnectionRow({
             <button
               type="button"
               onClick={onEdit}
-              className="h-8 inline-flex items-center gap-1.5 rounded-xl px-2.5 text-xs text-text-muted hover:text-text-main glass-pill hover:border-primary/35 transition-all cursor-pointer"
+              className="h-8 inline-flex items-center gap-1.5 rounded-lg px-2 text-xs text-text-muted hover:text-primary hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors cursor-pointer"
             >
               <Pencil className="size-3.5" />
               <span>Edit</span>
@@ -629,10 +626,10 @@ export default function ConnectionRow({
             <button
               type="button"
               onClick={onDelete}
-              className="h-8 inline-flex items-center justify-center rounded-xl px-2.5 text-xs text-rose-500 hover:bg-rose-500/15 border border-rose-500/20 bg-rose-500/8 transition-colors cursor-pointer"
+              className="size-8 inline-flex items-center justify-center rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
               title="Delete connection"
             >
-              <Trash2 className="size-3.5" />
+              <Trash2 className="size-4" />
             </button>
           </div>
         </div>
@@ -647,7 +644,7 @@ export default function ConnectionRow({
       </div>
     </div>
   );
-}
+});
 
 ConnectionRow.propTypes = {
   connection: PropTypes.shape({
@@ -693,3 +690,5 @@ ConnectionRow.propTypes = {
   onRefreshQuota: PropTypes.func,
   localUsage: PropTypes.object,
 };
+
+export default ConnectionRow;

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Card, Button } from "@/shared/components";
+import { dialog } from "@/store/dialogStore";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import dynamic from "next/dynamic";
 import { MONACO_VS_PATH } from "@/shared/constants/monaco";
@@ -60,10 +61,10 @@ export default function TranslatorPage() {
         setContent(stepId, data.content);
         if (stepId === 1) await detectMeta(data.content);
       } else {
-        alert(data.error || "File not found");
+        await dialog.alert({ title: "Error", message: data.error || "File not found", variant: "danger" });
       }
     } catch (e) {
-      alert(e.message);
+      await dialog.alert({ title: "Error", message: e.message, variant: "danger" });
     }
     setLoad(`load-${stepId}`, false);
   };
@@ -101,11 +102,11 @@ export default function TranslatorPage() {
         body: JSON.stringify({ step: 2, body })
       });
       const data = await res.json();
-      if (!data.success) { alert(data.error); return; }
+      if (!data.success) { await dialog.alert({ title: "Error", message: data.error, variant: "danger" }); return; }
       const str = JSON.stringify(data.result.body, null, 2);
       setContent(3, str);
       openNext(3);
-    } catch (e) { alert(e.message); }
+    } catch (e) { await dialog.alert({ title: "Error", message: e.message, variant: "danger" }); }
     setLoad("toOpenAI", false);
   };
 
@@ -122,11 +123,11 @@ export default function TranslatorPage() {
         body: JSON.stringify({ step: 3, body: { ...openaiBody, provider: meta?.provider, model: meta?.model } })
       });
       const data = await res.json();
-      if (!data.success) { alert(data.error); return; }
+      if (!data.success) { await dialog.alert({ title: "Error", message: data.error, variant: "danger" }); return; }
       const step4Content = { ...data.result, provider: meta?.provider, model: meta?.model };
       setContent(4, JSON.stringify(step4Content, null, 2));
       openNext(4);
-    } catch (e) { alert(e.message); }
+    } catch (e) { await dialog.alert({ title: "Error", message: e.message, variant: "danger" }); }
     setLoad("toTarget", false);
   };
 
@@ -141,7 +142,7 @@ export default function TranslatorPage() {
       const model = step4.model || meta?.model;
 
       if (!provider || !model) {
-        alert("Missing provider or model. Please run step 1 first to detect them.");
+        await dialog.alert({ title: "Warning", message: "Missing provider or model. Please run step 1 first to detect them." });
         return;
       }
 
@@ -153,7 +154,7 @@ export default function TranslatorPage() {
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: res.statusText }));
-        alert(err.error || "Send failed");
+        await dialog.alert({ title: "Error", message: err.error || "Send failed", variant: "danger" });
         return;
       }
 
@@ -175,7 +176,7 @@ export default function TranslatorPage() {
         body: JSON.stringify({ file: "5_res_provider.txt", content: full })
       });
     } catch (e) {
-      alert(e.message);
+      await dialog.alert({ title: "Error", message: e.message, variant: "danger" });
     } finally {
       setLoad("send", false);
     }
@@ -207,7 +208,7 @@ export default function TranslatorPage() {
       <Card padding="sm">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <div className="size-8 rounded-xl text-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]">translate</span>
             </div>
             <div className="min-w-0">

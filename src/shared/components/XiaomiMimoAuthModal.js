@@ -211,7 +211,7 @@ export default function XiaomiMimoAuthModal({ isOpen, onSuccess, onClose }) {
       <div className="flex flex-col gap-3.5">
         {phase === "detecting" && (
           <div className="text-center py-6">
-            <div className="size-12 mx-auto mb-3 rounded-full bg-primary/10 flex items-center justify-center">
+            <div className="size-12 mx-auto mb-3 rounded-full flex items-center justify-center">
               <span className="material-symbols-outlined text-2xl text-primary animate-spin">
                 progress_activity
               </span>
@@ -222,7 +222,7 @@ export default function XiaomiMimoAuthModal({ isOpen, onSuccess, onClose }) {
 
         {phase === "importing" && (
           <div className="text-center py-6">
-            <div className="size-12 mx-auto mb-3 rounded-full bg-primary/10 flex items-center justify-center">
+            <div className="size-12 mx-auto mb-3 rounded-full flex items-center justify-center">
               <span className="material-symbols-outlined text-2xl text-primary animate-spin">
                 progress_activity
               </span>

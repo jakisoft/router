@@ -843,7 +843,7 @@ export default function APIPageClient({ machineId }) {
       <Card>
         <div className="mb-4 pb-3 border-b border-border/60 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="size-9 rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
+            <div className="size-9 rounded-2xl text-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[19px]">api</span>
             </div>
             <div className="min-w-0">
@@ -1199,7 +1199,7 @@ export default function APIPageClient({ machineId }) {
       <Card id="require-api-key">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-border/60">
           <div className="flex items-center gap-2.5">
-            <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <div className="size-8 rounded-xl text-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]">vpn_key</span>
             </div>
             <div>
@@ -1248,7 +1248,7 @@ export default function APIPageClient({ machineId }) {
 
         {keys.length === 0 ? (
           <div className="text-center py-12 rounded-2xl border border-dashed border-border/70 glass-subcard">
-            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/12 text-primary mb-3 ring-1 ring-primary/20">
+            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl text-primary mb-3">
               <KeyRound className="size-6" />
             </div>
             <p className="text-text-main font-medium mb-1">No API keys yet</p>
@@ -1275,7 +1275,7 @@ export default function APIPageClient({ machineId }) {
                 <div>
                   <div className="flex items-start justify-between gap-2.5 mb-2.5">
                     <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                      <div className="size-9 rounded-xl bg-primary/12 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0 mt-0.5">
+                      <div className="size-9 rounded-xl text-primary flex items-center justify-center shrink-0 mt-0.5">
                         <KeyRound className="size-4" />
                       </div>
                       <div className="min-w-0 flex-1">

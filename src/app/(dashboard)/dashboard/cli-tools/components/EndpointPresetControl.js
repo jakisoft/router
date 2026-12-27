@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Select from "@/shared/components/Select";
+import { dialog } from "@/store/dialogStore";
 
 const STORAGE_KEY = "9router.cliToolEndpointPresets";
 
@@ -56,7 +57,7 @@ export default function EndpointPresetControl({
     onApiKeyChange(preset.apiKey);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const trimmedBaseUrl = (baseUrl || "").trim();
     const trimmedApiKey = (apiKey || "").trim();
     if (!trimmedBaseUrl || !trimmedApiKey) return;
@@ -67,7 +68,12 @@ export default function EndpointPresetControl({
     } catch {
       defaultName = selectedPreset?.name || trimmedBaseUrl;
     }
-    const name = window.prompt("Preset name", defaultName);
+    const name = await dialog.prompt({
+      title: "Save Preset",
+      message: "Preset name",
+      defaultValue: defaultName,
+      placeholder: defaultName,
+    });
     if (!name?.trim()) return;
 
     const nextPreset = { name: name.trim(), baseUrl: trimmedBaseUrl, apiKey: trimmedApiKey };

@@ -673,7 +673,7 @@ export default function PromptInjectionPage() {
         <div className="min-w-0 rounded-2xl glass-card border-primary/25 bg-gradient-to-br from-primary/[0.09] via-transparent to-transparent p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Global Rules</span>
-            <div className="size-7 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+            <div className="size-7 rounded-xl text-primary flex items-center justify-center shrink-0">
               <Globe className="size-3.5" />
             </div>
           </div>
@@ -686,7 +686,7 @@ export default function PromptInjectionPage() {
         <div className="min-w-0 rounded-2xl glass-card p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Custom Rules</span>
-            <div className="size-7 rounded-xl bg-sky-500/14 text-sky-500 flex items-center justify-center shrink-0">
+            <div className="size-7 rounded-xl text-sky-500 flex items-center justify-center shrink-0">
               <Filter className="size-3.5" />
             </div>
           </div>
@@ -699,7 +699,7 @@ export default function PromptInjectionPage() {
         <div className="min-w-0 rounded-2xl glass-card p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Total Rules</span>
-            <div className="size-7 rounded-xl bg-indigo-500/14 text-indigo-500 flex items-center justify-center shrink-0">
+            <div className="size-7 rounded-xl text-indigo-500 flex items-center justify-center shrink-0">
               <Layers className="size-3.5" />
             </div>
           </div>
@@ -712,7 +712,7 @@ export default function PromptInjectionPage() {
         <div className="min-w-0 rounded-2xl glass-card p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">Model Variants</span>
-            <div className="size-7 rounded-xl bg-amber-500/14 text-amber-500 flex items-center justify-center shrink-0">
+            <div className="size-7 rounded-xl text-amber-500 flex items-center justify-center shrink-0">
               <Sparkles className="size-3.5" />
             </div>
           </div>
@@ -745,7 +745,7 @@ export default function PromptInjectionPage() {
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/60">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="size-8 rounded-xl bg-primary/14 text-primary flex items-center justify-center shrink-0">
+            <div className="size-8 rounded-xl text-primary flex items-center justify-center shrink-0">
               <SlidersHorizontal className="size-4" />
             </div>
             <div className="min-w-0">
@@ -966,7 +966,7 @@ export default function PromptInjectionPage() {
                   </div>
                   <p className="text-[11px] font-mono text-text-muted truncate mt-1">{legacyGlobal.content}</p>
                 </div>
-                <button type="button" onClick={() => handleDeleteLegacy("global", "global")} className="size-7 rounded-lg bg-red-500/10 text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer">
+                <button type="button" onClick={() => handleDeleteLegacy("global", "global")} className="size-7 rounded-lg text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer hover:bg-black/[0.05] dark:hover:bg-white/[0.07]">
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
@@ -977,7 +977,7 @@ export default function PromptInjectionPage() {
                   <code className="text-xs font-mono font-semibold text-purple-500">{r.target}/*</code>
                   <p className="text-[11px] font-mono text-text-muted truncate mt-1">{r.content}</p>
                 </div>
-                <button type="button" onClick={() => handleDeleteLegacy("prefix", r.target)} className="size-7 rounded-lg bg-red-500/10 text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer">
+                <button type="button" onClick={() => handleDeleteLegacy("prefix", r.target)} className="size-7 rounded-lg text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer hover:bg-black/[0.05] dark:hover:bg-white/[0.07]">
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
@@ -988,7 +988,7 @@ export default function PromptInjectionPage() {
                   <code className="text-xs font-mono font-semibold text-sky-500">{r.target}</code>
                   <p className="text-[11px] font-mono text-text-muted truncate mt-1">{r.content}</p>
                 </div>
-                <button type="button" onClick={() => handleDeleteLegacy("model", r.target)} className="size-7 rounded-lg bg-red-500/10 text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer">
+                <button type="button" onClick={() => handleDeleteLegacy("model", r.target)} className="size-7 rounded-lg text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer hover:bg-black/[0.05] dark:hover:bg-white/[0.07]">
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
@@ -999,7 +999,7 @@ export default function PromptInjectionPage() {
                   <span className="text-xs font-semibold text-amber-500">{keyNameById[r.target] || r.target}</span>
                   <p className="text-[11px] font-mono text-text-muted truncate mt-1">{r.content}</p>
                 </div>
-                <button type="button" onClick={() => handleDeleteLegacy("key", r.target)} className="size-7 rounded-lg bg-red-500/10 text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer">
+                <button type="button" onClick={() => handleDeleteLegacy("key", r.target)} className="size-7 rounded-lg text-red-500 inline-flex items-center justify-center shrink-0 cursor-pointer hover:bg-black/[0.05] dark:hover:bg-white/[0.07]">
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
@@ -1011,7 +1011,7 @@ export default function PromptInjectionPage() {
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/60">
           <div className="flex items-center gap-3">
-            <div className="size-8 rounded-xl bg-amber-500/12 text-amber-500 flex items-center justify-center shrink-0">
+            <div className="size-8 rounded-xl text-amber-500 flex items-center justify-center shrink-0">
               <Sparkles className="size-4" />
             </div>
             <div>
@@ -1108,7 +1108,7 @@ export default function PromptInjectionPage() {
 
       <Card className="space-y-4">
         <div className="flex items-center gap-2.5 pb-3 border-b border-border/60">
-          <div className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+          <div className="size-8 rounded-xl text-primary flex items-center justify-center shrink-0">
             <Eye className="size-4" />
           </div>
           <div>
@@ -1192,7 +1192,7 @@ export default function PromptInjectionPage() {
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/60">
           <div className="flex items-center gap-3">
-            <div className="size-8 rounded-xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
+            <div className="size-8 rounded-xl text-emerald-500 flex items-center justify-center shrink-0">
               <ShieldCheck className="size-4" />
             </div>
             <div>

@@ -1974,7 +1974,7 @@ export default function WorkspacePanel({
     if (isAudio && mediaSrc) {
       return (
         <div className={`h-full p-6 flex flex-col items-center justify-center gap-4 ${surface}`}>
-          <div className="size-16 rounded-2xl bg-primary/14 text-primary flex items-center justify-center"><Music className="size-8" /></div>
+          <div className="size-16 rounded-2xl text-primary flex items-center justify-center"><Music className="size-8" /></div>
           <p className={`text-sm font-semibold ${strongTxt}`}>{item.name}</p>
           <audio src={mediaSrc} controls className="w-full max-w-md" />
         </div>
@@ -2149,11 +2149,11 @@ export default function WorkspacePanel({
                   className={`flex-1 min-w-0 bg-transparent text-xs font-mono focus:outline-none ${strongTxt}`}
                 />
               </div>
-              <button type="button" onClick={reloadActivePreviewTab} className={`size-8 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer shrink-0`} title="Reload">
+              <button type="button" onClick={reloadActivePreviewTab} className={`size-8 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.07] ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer shrink-0`} title="Reload">
                 <RotateCw className="size-3.5" />
               </button>
               {activePreviewExternalUrl && (
-                <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-8 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} shrink-0`} title={t("Open in new tab")}>
+                <a href={activePreviewExternalUrl} target="_blank" rel="noreferrer" className={`size-8 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.07] ${borderCol} inline-flex items-center justify-center ${mutedTxt} shrink-0`} title={t("Open in new tab")}>
                   <ExternalLink className="size-3.5" />
                 </a>
               )}
@@ -2230,12 +2230,12 @@ export default function WorkspacePanel({
                   </button>
                 )}
                 {activeCodeItem && !codeIsBinary && (
-                  <button type="button" onClick={handleCopyCode} className={`size-8.5 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer`} title={t("Copy")}>
+                  <button type="button" onClick={handleCopyCode} className={`size-8.5 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.07] ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer`} title={t("Copy")}>
                     {copiedKey === activeCodeKey ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
                   </button>
                 )}
                 {activeCodeItem && (
-                  <button type="button" onClick={() => handleDownloadItem(activeCodeItem, activeCodeDirty ? activeCodeText : null)} className={`size-8.5 rounded-xl border ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer`} title={t("Download")}>
+                  <button type="button" onClick={() => handleDownloadItem(activeCodeItem, activeCodeDirty ? activeCodeText : null)} className={`size-8.5 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.07] ${borderCol} inline-flex items-center justify-center ${mutedTxt} cursor-pointer`} title={t("Download")}>
                     <Download className="size-3.5" />
                   </button>
                 )}

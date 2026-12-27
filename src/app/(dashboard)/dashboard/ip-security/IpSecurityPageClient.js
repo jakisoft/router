@@ -174,6 +174,7 @@ export default function IpSecurityPageClient() {
   const [savingConfig, setSavingConfig] = useState(false);
   const [configSavedNotice, setConfigSavedNotice] = useState(false);
   const [currentClientIp, setCurrentClientIp] = useState("");
+  const [protectedIps, setProtectedIps] = useState([]);
 
   const [showBlockModal, setShowBlockModal] = useState(false);
   const [blockIpInput, setBlockIpInput] = useState("");
@@ -204,6 +205,7 @@ export default function IpSecurityPageClient() {
         setSecurityThreats(data.securityThreats || []);
         setBlockedIps(data.blockedIps || []);
         setCurrentClientIp(data.currentClientIp || "");
+        setProtectedIps(Array.isArray(data.protectedIps) ? data.protectedIps : []);
         if (data.securityConfig) {
           setSecurityConfig(data.securityConfig);
           setConfigDraft((prev) => prev || data.securityConfig);
@@ -499,12 +501,15 @@ export default function IpSecurityPageClient() {
     const v = blockIpInput.trim().toLowerCase();
     if (!v) return false;
     const base = v.split("/")[0];
+    const normalizedProtected = new Set(protectedIps.map((x) => String(x || "").toLowerCase()));
     return (
       base === "127.0.0.1" ||
       base === "::1" ||
-      ((blockScope === "all" || blockScope === "dashboard") && currentClientIp && base === currentClientIp.toLowerCase())
+      base.startsWith("127.") ||
+      (currentClientIp && base === currentClientIp.toLowerCase()) ||
+      normalizedProtected.has(base)
     );
-  }, [blockIpInput, blockScope, currentClientIp]);
+  }, [blockIpInput, currentClientIp, protectedIps]);
 
   if (loading) {
     return <IpSecuritySkeleton />;
@@ -519,7 +524,7 @@ export default function IpSecurityPageClient() {
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Unique IPs</p>
               <AdaptiveNumber value={stats.uniqueIps} className="text-2xl font-bold text-text-main mt-1 font-mono tabular-nums" data-i18n-skip="true" />
             </div>
-            <div className="size-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+            <div className="size-9 rounded-xl text-primary flex items-center justify-center shrink-0">
               <Globe className="size-4.5" />
             </div>
           </div>
@@ -532,7 +537,7 @@ export default function IpSecurityPageClient() {
               <AdaptiveNumber value={stats.totalWebRequests} className="text-2xl font-bold text-sky-500 mt-1 font-mono tabular-nums" data-i18n-skip="true" />
               <p className="text-[10px] text-text-muted truncate tabular-nums" data-i18n-skip="true">{fmtNum(stats.uniqueWebIps)} visitors</p>
             </div>
-            <div className="size-9 rounded-xl bg-sky-500/12 text-sky-500 flex items-center justify-center shrink-0">
+            <div className="size-9 rounded-xl text-sky-500 flex items-center justify-center shrink-0">
               <Monitor className="size-4.5" />
             </div>
           </div>
@@ -545,7 +550,7 @@ export default function IpSecurityPageClient() {
               <AdaptiveNumber value={stats.totalApiRequests} className="text-2xl font-bold text-emerald-500 mt-1 font-mono tabular-nums" data-i18n-skip="true" />
               <p className="text-[10px] text-text-muted truncate tabular-nums" data-i18n-skip="true">{fmtNum(stats.uniqueApiIps)} clients</p>
             </div>
-            <div className="size-9 rounded-xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
+            <div className="size-9 rounded-xl text-emerald-500 flex items-center justify-center shrink-0">
               <Activity className="size-4.5" />
             </div>
           </div>
@@ -557,7 +562,7 @@ export default function IpSecurityPageClient() {
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Failed Logins</p>
               <AdaptiveNumber value={stats.failedLoginAttempts} className="text-2xl font-bold text-amber-500 mt-1 font-mono tabular-nums" data-i18n-skip="true" />
             </div>
-            <div className="size-9 rounded-xl bg-amber-500/12 text-amber-500 flex items-center justify-center shrink-0">
+            <div className="size-9 rounded-xl text-amber-500 flex items-center justify-center shrink-0">
               <LogIn className="size-4.5" />
             </div>
           </div>
@@ -569,7 +574,7 @@ export default function IpSecurityPageClient() {
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Threats Caught</p>
               <AdaptiveNumber value={stats.totalThreats} className="text-2xl font-bold text-orange-500 mt-1 font-mono tabular-nums" data-i18n-skip="true" />
             </div>
-            <div className="size-9 rounded-xl bg-orange-500/12 text-orange-500 flex items-center justify-center shrink-0">
+            <div className="size-9 rounded-xl text-orange-500 flex items-center justify-center shrink-0">
               <Flame className="size-4.5" />
             </div>
           </div>
@@ -581,7 +586,7 @@ export default function IpSecurityPageClient() {
               <p className="text-[10px] font-semibold text-text-muted uppercase tracking-wider truncate">Blocked IPs</p>
               <AdaptiveNumber value={stats.activeBlockedIps} className="text-2xl font-bold text-rose-500 mt-1 font-mono tabular-nums" data-i18n-skip="true" />
             </div>
-            <div className="size-9 rounded-xl bg-rose-500/12 text-rose-500 flex items-center justify-center shrink-0">
+            <div className="size-9 rounded-xl text-rose-500 flex items-center justify-center shrink-0">
               <ShieldBan className="size-4.5" />
             </div>
           </div>
@@ -591,7 +596,7 @@ export default function IpSecurityPageClient() {
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-border/60">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="size-9 rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/20 flex items-center justify-center shrink-0">
+            <div className="size-9 rounded-2xl text-primary flex items-center justify-center shrink-0">
               <ShieldBan className="size-4" />
             </div>
             <div className="min-w-0">
@@ -784,7 +789,7 @@ export default function IpSecurityPageClient() {
         {activeTab === "web" && (
           filteredWebIps.length === 0 ? (
             <div className="text-center py-12 rounded-2xl border border-dashed border-border/70 glass-subcard">
-              <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-sky-500/12 text-sky-500 mb-3">
+              <div className="inline-flex items-center justify-center size-12 rounded-2xl text-sky-500 mb-3">
                 <Monitor className="size-6" />
               </div>
               <p className="text-sm font-medium text-text-main mb-1">No web frontend visitors recorded yet</p>
@@ -926,7 +931,7 @@ export default function IpSecurityPageClient() {
         {activeTab === "requests" && (
           filteredRequestIps.length === 0 ? (
             <div className="text-center py-12 rounded-xl border border-dashed border-border/70 bg-bg/40">
-              <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-primary/10 text-primary mb-3">
+              <div className="inline-flex items-center justify-center size-12 rounded-2xl text-primary mb-3">
                 <Globe className="size-6" />
               </div>
               <p className="text-sm font-medium text-text-main mb-1">No API client IPs recorded yet</p>
@@ -1107,7 +1112,7 @@ export default function IpSecurityPageClient() {
         {activeTab === "logins" && (
           filteredLogins.length === 0 ? (
             <div className="text-center py-12 rounded-xl border border-dashed border-border/70 bg-bg/40">
-              <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-amber-500/10 text-amber-500 mb-3">
+              <div className="inline-flex items-center justify-center size-12 rounded-2xl text-amber-500 mb-3">
                 <LogIn className="size-6" />
               </div>
               <p className="text-sm font-medium text-text-main mb-1">No login attempts recorded yet</p>
@@ -1224,7 +1229,7 @@ export default function IpSecurityPageClient() {
         {activeTab === "threats" && (
           filteredThreats.length === 0 ? (
             <div className="text-center py-12 rounded-xl border border-dashed border-border/70 bg-bg/40">
-              <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-emerald-500/10 text-emerald-500 mb-3">
+              <div className="inline-flex items-center justify-center size-12 rounded-2xl text-emerald-500 mb-3">
                 <ShieldCheck className="size-6" />
               </div>
               <p className="text-sm font-medium text-text-main mb-1">No security threats detected</p>
@@ -1329,7 +1334,7 @@ export default function IpSecurityPageClient() {
         {activeTab === "blocked" && (
           filteredBlockedIps.length === 0 ? (
             <div className="text-center py-12 rounded-xl border border-dashed border-border/70 bg-bg/40">
-              <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-red-500/10 text-red-500 mb-3">
+              <div className="inline-flex items-center justify-center size-12 rounded-2xl text-red-500 mb-3">
                 <ShieldCheck className="size-6" />
               </div>
               <p className="text-sm font-medium text-text-main mb-1">No blocked IPs</p>
